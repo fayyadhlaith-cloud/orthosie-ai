@@ -1,0 +1,564 @@
+// Orthosie AI - the code that runs the website and the AI.
+// The AI runs in the visitor's browser: WebLLM on the GPU, or Transformers.js on the CPU as a backup. No servers.
+(()=>{
+"use strict";
+
+// ================= CONFIG: edit these =================
+const CONFIG={
+ adminCode:"orthosie-admin",       // 🔑 change this to your own secret code
+ announcement:"",                  // text shown at the top of the site for everyone ("" = no banner)
+ payLinks:{pro:"",ultra:""},       // paste your Stripe Payment Links here, e.g. "https://buy.stripe.com/..."
+ lockProModels:true,               // true = Orthosie Max needs Pro or Ultra
+ newsProxy:"https://api.rss2json.com/v1/api.json?rss_url="
+};
+
+const MODELS=[
+ {id:"Qwen2.5-0.5B-Instruct-q4f16_1-MLC",name:"Orthosie Lite",size:"~0.5 GB",desc:"Fastest. Great for quick questions and simple tasks.",pro:false},
+ {id:"Llama-3.2-1B-Instruct-q4f16_1-MLC",name:"Orthosie Core",size:"~1 GB",desc:"Balanced speed and quality. Recommended for most people.",pro:false},
+ {id:"Llama-3.2-3B-Instruct-q4f16_1-MLC",name:"Orthosie Max",size:"~2 GB",desc:"Our smartest model. Best for writing, coding and harder questions.",pro:true}
+];
+const CPU_MODEL="onnx-community/Qwen2.5-0.5B-Instruct";
+// ☁️ Cloud models run through Puter.js (https://puter.com): free, no API key, no download.
+const CLOUD_MODELS=[
+ {id:"",name:"Phobos 1.1",desc:"Smart, fast answers with no download. Great for everyday questions.",pro:false},
+ {id:"gpt-4o",name:"Phobos 1.1 Max",desc:"Our most powerful AI for writing, coding and tough questions.",pro:true}
+];
+const PLANS=[
+ {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["Phobos 1.1, no download","Unlimited chats","Live news on Home","Private on-device mode"]},
+ {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who want the best answers.",feats:["Everything in Free","Phobos 1.1 Max, our smartest AI","Longer, more detailed answers","Priority support"],hot:true},
+ {id:"ultra",name:"Ultra",price:"$10",per:"/month",blurb:"The complete Orthosie experience.",feats:["Everything in Pro","Early access to new models","New features first","Ultra badge on your account"]}
+];
+const FEEDS={
+ Top:"https://feeds.bbci.co.uk/news/rss.xml",
+ World:"https://feeds.bbci.co.uk/news/world/rss.xml",
+ Tech:"https://feeds.bbci.co.uk/news/technology/rss.xml",
+ Science:"https://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
+ Sports:"https://feeds.bbci.co.uk/sport/rss.xml"
+};
+const QUESTIONS=[
+ {cat:"Learn",q:"How does the internet actually work?"},
+ {cat:"Code",q:"Write a Roblox script that makes a part change color when touched"},
+ {cat:"Write",q:"Help me write a short speech about teamwork"},
+ {cat:"Study",q:"Quiz me with 5 questions about the solar system"},
+ {cat:"Ideas",q:"Give me 5 ideas for a new Roblox game"},
+ {cat:"Explain",q:"What is artificial intelligence, explained simply?"},
+ {cat:"Health",q:"What are some easy ways to sleep better?"},
+ {cat:"Money",q:"How does saving money with interest work?"},
+ {cat:"Code",q:"Explain what a JavaScript function is with an example"},
+ {cat:"Learn",q:"Why is the sky blue?"}
+];
+const TITLES={home:"Home",chat:"Chat",models:"Models",plans:"Plans",settings:"Settings",admin:"Admin"};
+const VIEWS=Object.keys(TITLES);
+
+// ================= helpers =================
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store={get(k,d){try{const v=JSON.parse(localStorage.getItem("orthosie-"+k));return v??d}catch{return d}},set(k,v){try{localStorage.setItem("orthosie-"+k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem("orthosie-"+k)}catch{}}};
+const sess={get(k){try{return JSON.parse(sessionStorage.getItem("orthosie-"+k))}catch{return null}},set(k,v){try{sessionStorage.setItem("orthosie-"+k,JSON.stringify(v))}catch{}}};
+let toastT;
+function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,2600)}
+const strip=h=>{try{return new DOMParser().parseFromString(String(h||""),"text/html").body.textContent.trim()}catch{return ""}};
+function ago(d){if(!d)return "";const s=String(d);const t=/^\d{4}-\d\d-\d\d \d/.test(s)?new Date(s.replace(" ","T")+"Z"):new Date(s);const m=Math.round((Date.now()-t)/60000);if(!isFinite(m))return "";if(m<60)return Math.max(m,1)+" min ago";const h=Math.round(m/60);if(h<24)return h+" hr ago";return Math.round(h/24)+" days ago"}
+
+// ================= state =================
+const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,custom:"",model:MODELS[1].id,engine:"cloud",cloudModel:""};
+let S={...DEFAULTS,...store.get("settings",{})};
+let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,forceCpu:false,banner:""});
+let cur=null,busy=false,view="home",newsTab="Top",authMode="signup";
+let cloudStop=false,mode=null,webllm=null,engine=null,loaded=null,tf=null,cpuGen=null,cpuStopper=null;
+const saveS=()=>store.set("settings",S),saveChats=()=>store.set("chats",chats);
+const isPro=()=>!!user&&(user.plan==="pro"||user.plan==="ultra");
+const modelOK=m=>!m.pro||!CONFIG.lockProModels||isPro();
+if(!MODELS.some(m=>m.id===S.model&&modelOK(m)))S.model=MODELS[1].id;
+
+// ================= AI personality =================
+function systemPrompt(){
+ const len={short:"Keep answers brief: a few sentences at most.",normal:"Keep answers concise. Add detail only when it helps.",long:"Give thorough, detailed answers with examples."}[S.length]||"";
+ const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
+ return `You are Orthosie AI, a warm, friendly and helpful AI assistant. You talk like a kind, patient friend who is great at explaining things. You run on the Phobos 1.1 model. If asked what model you are, say Phobos 1.1. Today is ${today}.
+- Answer the question directly first, then add useful detail.
+- ${len}
+- Explain things clearly and simply, with examples when useful.
+- Use markdown: short paragraphs, bullet lists when they help, and code blocks for code. You know Luau for Roblox, JavaScript, Python and HTML.
+- For homework, help the user understand the steps instead of only giving the answer.
+- You have no internet access and your knowledge may be out of date. If the user shares a news story, answer using that text. If you are not sure, say so instead of guessing.
+- Be warm, positive and encouraging. Show you care about helping. An occasional friendly emoji is fine, but don't overdo it.
+- Stay on topic. Only tell jokes when the user asks for a joke.
+- Be kind and keep everything family-friendly. Never pretend to be a human. Politely refuse anything dangerous or harmful.${S.custom.trim()?`\n\nThe user's custom instructions:\n${S.custom.trim()}`:""}`;
+}
+
+// ================= markdown =================
+function mdBlock(t){
+ const inline=s=>s.replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
+ let html="",list=null,para=[];
+ const flush=()=>{if(para.length){html+=`<p>${para.map(inline).join("<br>")}</p>`;para=[]}};
+ const close=()=>{if(list){html+=`</${list}>`;list=null}};
+ for(const l of esc(t).split("\n")){
+  let m=l.match(/^\s*[-*•]\s+(.*)/);
+  if(m){flush();if(list!=="ul"){close();html+="<ul>";list="ul"}html+=`<li>${inline(m[1])}</li>`;continue}
+  m=l.match(/^\s*\d+[.)]\s+(.*)/);
+  if(m){flush();if(list!=="ol"){close();html+="<ol>";list="ol"}html+=`<li>${inline(m[1])}</li>`;continue}
+  m=l.match(/^#{1,4}\s+(.*)/);
+  if(m){flush();close();html+=`<h4>${inline(m[1])}</h4>`;continue}
+  if(!l.trim()){flush();close();continue}
+  close();para.push(l);
+ }
+ flush();close();return html;
+}
+const md=t=>String(t).split("```").map((p,i)=>i%2?`<pre><code>${esc(p.slice(p.indexOf("\n")+1))}</code></pre>`:mdBlock(p)).join("");
+
+// ================= routing =================
+function route(){let v=location.hash.slice(1);if(!VIEWS.includes(v))v="home";show(v)}
+function go(v){if(location.hash==="#"+v)route();else location.hash=v}
+function show(v){
+ view=v;
+ for(const x of VIEWS)$("#v-"+x).hidden=x!==v;
+ document.querySelectorAll(".nav").forEach(a=>a.classList.toggle("on",a.dataset.v===v));
+ $("#topTitle").textContent=TITLES[v];
+ ({home:renderHome,chat:renderChat,models:renderModels,plans:renderPlans,settings:renderSettings,admin:renderAdmin})[v]();
+ closeSide();
+}
+window.addEventListener("hashchange",route);
+
+// ================= sidebar, account, top bar =================
+function renderList(){
+ $("#list").innerHTML=chats.length?chats.map(c=>`<div class="item${c===cur&&view==="chat"?" on":""}" data-id="${esc(c.id)}"><span>${esc(c.title)}</span><button class="x" data-del="${esc(c.id)}" aria-label="Delete chat">✕</button></div>`).join(""):`<p class="muted small" style="padding:4px 10px">No chats yet.</p>`;
+}
+function initials(n){return esc(String(n||"?").trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase())}
+function planName(){return (PLANS.find(p=>p.id===(user?.plan||"free"))||PLANS[0]).name}
+function renderAccount(){
+ $("#acct").innerHTML=user
+  ?`<button class="acct" id="acctBtn"><span class="av">${initials(user.name)}</span><span><b>${esc(user.name)}</b><small>${esc(planName())} plan</small></span></button>`
+  :`<button class="btn pri" style="width:100%" data-auth="signup">Sign up free</button>`;
+ $("#topAuth").innerHTML=user?"":`<button class="btn sm ghost" data-auth="login">Log in</button><button class="btn sm pri" data-auth="signup">Sign up</button>`;
+ $("#adminNav").hidden=!admin.unlocked;
+ const b=CONFIG.announcement||admin.banner;$("#banner").hidden=!b;$("#banner").textContent=b;
+}
+function renderAll(){renderList();renderAccount();route()}
+function closeSide(){$("#side").classList.remove("open");$("#scrim").hidden=true}
+$("#menu").onclick=()=>{$("#side").classList.add("open");$("#scrim").hidden=false};
+$("#scrim").onclick=closeSide;
+$("#newChat").onclick=()=>{if(busy)return;cur=null;go("chat");setTimeout(()=>$("#input").focus(),50)};
+$("#list").onclick=e=>{
+ if(busy)return;
+ const del=e.target.closest("[data-del]")?.dataset.del;
+ if(del){chats=chats.filter(c=>c.id!==del);if(cur?.id===del)cur=null;saveChats();renderList();if(view==="chat")renderChat();return}
+ const it=e.target.closest(".item");if(it){cur=chats.find(c=>c.id===it.dataset.id)||null;go("chat")}
+};
+
+// ================= device status =================
+async function detectMode(){
+ if(mode)return mode;
+ if(admin.forceCpu)mode="cpu";
+ else{try{const a=navigator.gpu&&await navigator.gpu.requestAdapter();mode=a?"gpu":"cpu"}catch{mode="cpu"}}
+ if(S.engine!=="cloud")renderStatus();return mode;
+}
+function renderStatus(){
+ const p=$("#status");
+ if(S.engine==="cloud"){p.className="pill gpu";p.innerHTML="<i></i>Cloud AI · No download";return}
+ p.className="pill "+(mode||"");
+ p.innerHTML=`<i></i>${mode==="gpu"?"On device · Fast (GPU)":mode==="cpu"?"On device · CPU mode":"Checking device…"}`;
+}
+
+// ================= home =================
+function greeting(){const h=new Date().getHours();return h<12?"Good morning":h<18?"Good afternoon":"Good evening"}
+let newsQs=[];
+function renderHome(){
+ $("#greet").textContent=greeting()+(user?`, ${user.name.split(" ")[0]}`:"");
+ renderQuestions();
+ $("#newsTabs").innerHTML=Object.keys(FEEDS).map(t=>`<button class="tab${t===newsTab?" on":""}" data-tab="${t}">${t}</button>`).join("");
+ loadNews(newsTab);
+}
+let shuffled=null;
+function renderQuestions(){
+ if(!shuffled)shuffled=[...QUESTIONS].sort(()=>Math.random()-.5).slice(0,6);
+ const items=[...newsQs.slice(0,2).map((n,i)=>({cat:"In the news",q:`What's going on with: ${n.title}`,news:i})),...shuffled].slice(0,8);
+ $("#questions").innerHTML=items.map((it,i)=>`<button class="q${it.news!==undefined?" news":""}" data-q="${i}"><small>${esc(it.cat)}</small><span>${esc(it.q)}</span></button>`).join("");
+ $("#questions").onclick=e=>{const b=e.target.closest("[data-q]");if(!b)return;const it=items[+b.dataset.q];if(it.news!==undefined)askNews(newsQs[it.news]);else send(it.q)};
+}
+$("#homeAsk").onsubmit=e=>{e.preventDefault();const v=$("#homeInput").value;if(v.trim()){$("#homeInput").value="";send(v)}};
+$("#newsTabs").onclick=e=>{const b=e.target.closest("[data-tab]");if(!b)return;newsTab=b.dataset.tab;document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t===b));loadNews(newsTab)};
+$("#newsRefresh").onclick=()=>loadNews(newsTab,true);
+const newsMem={};
+// News comes from several free sources. If one is down or blocked, the next one is tried.
+async function getJSON(u){const r=await fetch(u,AbortSignal.timeout?{signal:AbortSignal.timeout(9000)}:{});if(!r.ok)throw new Error(r.status);return r.json()}
+async function getText(u){const r=await fetch(u,AbortSignal.timeout?{signal:AbortSignal.timeout(9000)}:{});if(!r.ok)throw new Error(r.status);return r.text()}
+function parseRSS(xml){
+ const d=new DOMParser().parseFromString(xml,"text/xml");
+ const its=[...d.getElementsByTagName("item")];if(!its.length)throw new Error("empty feed");
+ return its.slice(0,9).map(it=>{
+  const g=n=>it.getElementsByTagName(n)[0]?.textContent||"";
+  const th=it.getElementsByTagName("media:thumbnail")[0]||it.getElementsByTagName("media:content")[0];
+  return {title:strip(g("title")),link:g("link").trim(),date:g("pubDate"),text:strip(g("description")).slice(0,240),img:th?.getAttribute("url")||""};
+ });
+}
+const RSS_SOURCES=[
+ async u=>{const j=await getJSON(CONFIG.newsProxy+encodeURIComponent(u));if(j.status!=="ok"||!j.items?.length)throw new Error("rss2json");return j.items.slice(0,9).map(it=>({title:strip(it.title),link:String(it.link||""),date:it.pubDate,text:strip(it.description).slice(0,240),img:String(it.thumbnail||it.enclosure?.link||"")}))},
+ async u=>parseRSS(await getText("https://api.allorigins.win/raw?url="+encodeURIComponent(u))),
+ async u=>parseRSS(await getText("https://corsproxy.io/?url="+encodeURIComponent(u)))
+];
+async function wikiNews(){
+ const d=new Date(),p=n=>String(n).padStart(2,"0");
+ const j=await getJSON(`https://en.wikipedia.org/api/rest_v1/feed/featured/${d.getFullYear()}/${p(d.getMonth()+1)}/${p(d.getDate())}`);
+ if(!j.news?.length)throw new Error("no wiki news");
+ return j.news.slice(0,9).map(n=>{const l=n.links?.[0]||{};return {title:strip(n.story),link:l.content_urls?.desktop?.page||"",date:"",text:strip(l.extract||"").slice(0,240),img:l.thumbnail?.source||""}});
+}
+async function fetchNews(tab){
+ for(const src of RSS_SOURCES){try{return {items:await src(FEEDS[tab]),from:"BBC News"}}catch{}}
+ return {items:await wikiNews(),from:"Wikipedia's In the news"};
+}
+async function loadNews(tab,force){
+ const box=$("#news");
+ box.innerHTML='<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+ try{
+  let res=!force&&newsMem[tab];
+  if(!res){
+   const c=!force&&sess.get("news2-"+tab);
+   if(c&&Date.now()-c.t<15*60000)res=c.res;
+   else{res=await fetchNews(tab);sess.set("news2-"+tab,{t:Date.now(),res})}
+   newsMem[tab]=res;
+  }
+  if(tab!==newsTab)return;
+  const items=res.items;
+  box.innerHTML=items.map((n,i)=>`<article class="nc">${n.img.startsWith("https://")?`<img src="${esc(n.img)}" alt="" loading="lazy">`:""}<div class="b">${n.date?`<span class="muted small">${esc(ago(n.date))}</span>`:""}<h4>${esc(n.title)}</h4>${n.text?`<p>${esc(n.text)}</p>`:""}<div class="acts"><button class="btn sm pri" data-ask="${i}">Ask Orthosie</button>${n.link.startsWith("https://")?`<a class="btn sm ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Read more</a>`:""}</div></div></article>`).join("");
+  box.onclick=e=>{const b=e.target.closest("[data-ask]");if(b)askNews(items[+b.dataset.ask],res.from)};
+  if(tab==="Top"&&newsQs!==items){newsQs=items;newsFrom=res.from;if(view==="home")renderQuestions()}
+  $("#newsSrc").textContent=`From ${res.from}. Updated ${new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}.`;
+ }catch{
+  if(tab===newsTab)box.innerHTML=`<div class="card"><b>Couldn't load the news right now.</b><p class="muted small" style="margin:4px 0 0">Check your internet connection, then press Refresh.</p></div>`;
+ }
+}
+let newsFrom="BBC News";
+function askNews(n,from){
+ if(!n)return;
+ from=from||newsFrom;
+ send(`Explain this news story: "${n.title}"`,`Here is a news story from ${from}${n.date?`, published ${ago(n.date)}`:""}:\nHeadline: ${n.title}${n.text?`\nSummary: ${n.text}`:""}\n\nExplain what this story is about in simple words and why it matters. Only use the information above, and say clearly if more details aren't known.`);
+}
+
+// ================= chat =================
+function renderChat(){
+ renderList();
+ const ms=cur?cur.messages:[];
+ $("#msgs").innerHTML=ms.length?ms.map((m,i)=>msgHTML(m,i,i===ms.length-1)).join("")
+  :`<div class="empty"><svg><use href="#logo"/></svg><h2 style="margin:12px 0 4px">How can I help you today?</h2><p class="muted">Ask a question, or pick one from Home.</p></div>`;
+ $("#chat").scrollTop=$("#chat").scrollHeight;
+}
+function msgHTML(m,i,last){
+ if(m.role==="user")return `<div class="msg user"><div class="bub">${esc(m.show||m.content)}</div></div>`;
+ const live=last&&busy;
+ return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body"><div class="bub${live?" typing":""}">${md(m.content)}</div>${live?"":`<div class="mact"><button data-copy="${i}">Copy</button>${last?`<button data-retry>Retry</button>`:""}</div>`}</div></div>`;
+}
+$("#msgs").onclick=async e=>{
+ const c=e.target.closest("[data-copy]");
+ if(c){try{await navigator.clipboard.writeText(cur.messages[+c.dataset.copy].content);toast("Copied")}catch{toast("Couldn't copy")}return}
+ if(e.target.closest("[data-retry]")&&!busy&&cur){cur.messages.pop();const u=cur.messages.pop();if(u)send(u.show||u.content,u.show?u.content:undefined)}
+};
+function updateLast(text){
+ const b=$("#msgs").lastElementChild?.querySelector(".bub");
+ if(b){b.innerHTML=md(text);b.classList.add("typing")}
+ const c=$("#chat");if(c.scrollHeight-c.scrollTop-c.clientHeight<160)c.scrollTop=c.scrollHeight;
+}
+function setBusy(v){busy=v;$("#send").textContent=v?"■":"➤";$("#send").setAttribute("aria-label",v?"Stop":"Send")}
+function showLoad(on,text,p){$("#load").hidden=!on;if(text)$("#loadText").textContent=text;$("#fill").style.width=Math.round(Math.min(1,p||0)*100)+"%"}
+const maxTokens=()=>({short:200,normal:500,long:900})[S.length]||500;
+
+async function ensureGPU(){
+ if(engine&&loaded===S.model)return;
+ const m=MODELS.find(x=>x.id===S.model);
+ showLoad(true,`Starting ${m.name}… The first time, the AI downloads to your device (${m.size}).`,0);
+ if(!webllm)webllm=await import("https://esm.run/@mlc-ai/web-llm@0.2");
+ const cb=p=>showLoad(true,p.text,p.progress);
+ if(!engine)engine=await webllm.CreateMLCEngine(S.model,{initProgressCallback:cb});
+ else{engine.setInitProgressCallback(cb);await engine.reload(S.model)}
+ loaded=S.model;showLoad(false);
+}
+async function ensureCPU(){
+ if(cpuGen)return;
+ showLoad(true,"Starting Orthosie in compatibility mode (CPU). Downloading the AI…",0);
+ if(!tf)tf=await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3");
+ // Free space taken by the old, heavier CPU model (version 1 used model_q4.onnx, ~756 MB).
+ try{for(const k of await caches.keys()){const c=await caches.open(k);for(const r of await c.keys())if(/model_q4\.onnx/.test(r.url))await c.delete(r)}}catch{}
+ const files={};let tick=null;
+ const memPhase=()=>{if(tick)return;const t0=Date.now();const upd=()=>showLoad(true,`Download done. Loading the AI into memory… ${Math.round((Date.now()-t0)/1000)}s (can take 1–2 minutes the first time)`,1);upd();tick=setInterval(upd,1000)};
+ const cb=p=>{
+  if(p.status!=="progress"||!p.total)return;
+  files[p.file]=[p.loaded,p.total];
+  let got=0,all=0;for(const[a,b]of Object.values(files)){got+=a;all+=b}
+  if(all>50*1048576&&got>=all)memPhase();
+  else if(!tick)showLoad(true,`Downloading the AI… ${Math.round(got/1048576)} of ${Math.round(all/1048576)} MB`,got/all);
+ };
+ const make=()=>tf.pipeline("text-generation",CPU_MODEL,{device:"wasm",dtype:"q8",progress_callback:cb});
+ try{
+  try{cpuGen=await make()}catch{tf.env.useBrowserCache=false;cpuGen=await make()}
+ }finally{clearInterval(tick)}
+ showLoad(false);
+}
+
+// ================= Response engine =================
+// Extra code around the AI that makes answers faster, more accurate and more consistent.
+
+// 1) Instant replies: common short messages get a perfect answer right away, with no AI needed.
+const firstName=()=>user?.name?` ${user.name.split(" ")[0]}`:"";
+const QUICK=[
+ {re:/^(hi+|hello+|hey+|hiya|yo|sup|howdy|greetings|good (morning|afternoon|evening))( there)?( orthosie)?[\s!.?]*$/i,
+  r:()=>`${greeting()}${firstName()}! 😊 It's great to see you. What can I help you with today?`},
+ {re:/^(how are you|how r u|how are u|how's it going|hows it going|what's up|whats up|wyd)( orthosie)?[\s?!.]*$/i,
+  r:()=>"I'm doing great, thanks for asking! 😊 How about you? Is there anything I can help you with today?"},
+ {re:/^(thanks|thank you|thx|ty|thank u|thanks a lot|thank you so much)[\s!.]*$/i,
+  r:()=>"You're so welcome! 😊 I'm always happy to help. Just ask if you need anything else!"},
+ {re:/^(ok|okay|k|cool|nice|great|awesome|got it|alright)[\s!.]*$/i,
+  r:()=>"Awesome! 👍 Is there anything else you'd like to know?"},
+ {re:/^(bye|goodbye|see you|see ya|cya|good night|gn)[\s!.]*$/i,
+  r:()=>"Bye for now! 👋 It was nice chatting with you. Come back anytime!"},
+ {re:/^(who are you|what are you|what('?s| is) your name|who made you|who created you|are you (a )?(human|robot|ai))[\s?!.]*$/i,
+  r:()=>"Hi! I'm **Orthosie AI** 😊, a friendly AI assistant powered by the **Phobos 1.1** model.\n\nI can answer questions, explain ideas, help with writing and homework, and write code."},
+ {re:/^(what can you do|help|what do you do|how do (i|you) use (you|this))[\s?!.]*$/i,
+  r:()=>"I'd love to help! Here's what I can do:\n\n- **Questions:** explain how things work, simply and clearly\n- **Homework:** walk through problems step by step\n- **Writing:** stories, speeches, emails and essays\n- **Code:** Roblox Luau, JavaScript, Python and HTML\n- **Ideas:** brainstorm names, games and projects\n- **News:** open Home and press **Ask Orthosie** on any story\n\nWhat would you like to try first? 😊"},
+ {re:/^what('?s| is) (the )?(date|day)( today| is it)?[\s?!.]*$|^what day is (it|today)[\s?!.]*$/i,
+  r:()=>`Today is **${new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"})}**.`},
+ {re:/^what('?s| is) (the )?time( is it)?( now)?[\s?!.]*$|^what time is it[\s?!.]*$/i,
+  r:()=>`It's **${new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}** right now.`}
+];
+
+// 2) Calculator: small AIs often get math wrong, so plain math is solved exactly.
+function tryMath(text){
+ let t=text.toLowerCase().replace(/^(what('?s| is)|calculate|solve|compute)\s+/,"").replace(/[=?\s]+$/,"")
+  .replace(/×|\bx\b|\btimes\b/g,"*").replace(/÷|\bdivided by\b/g,"/").replace(/\bplus\b/g,"+").replace(/\bminus\b/g,"-").replace(/\^/g,"**").replace(/,/g,"");
+ if(!/^[\d\s+\-*/().%]+$/.test(t)||!/\d/.test(t)||!/[+\-*/%]/.test(t.replace(/^\s*-/,"")))return null;
+ try{
+  const v=Function(`"use strict";return (${t})`)();
+  if(typeof v!=="number"||!isFinite(v))return null;
+  const nice=Number.isInteger(v)?v.toLocaleString("en-US"):(+v.toFixed(8)).toLocaleString("en-US",{maximumFractionDigits:8});
+  const disp=t.replace(/\*\*/g,"^").replace(/\*/g," × ").replace(/\//g," ÷ ").replace(/\s+/g," ").trim();
+  return `${disp} = **${nice}**`;
+ }catch{return null}
+}
+function quickReply(text){
+ const t=text.trim();
+ for(const q of QUICK)if(q.re.test(t))return q.r();
+ return tryMath(t);
+}
+
+// 3) Example answers: show the AI the style we want, so it copies it.
+const EXAMPLES=[
+ {role:"user",content:"hello"},
+ {role:"assistant",content:"Hi there! 😊 It's great to see you. What can I help you with today?"},
+ {role:"user",content:"What is photosynthesis?"},
+ {role:"assistant",content:"Great question! Photosynthesis is how plants make their own food. They use **sunlight, water and carbon dioxide** to make sugar, and they release oxygen into the air. 🌱\n\n- **Where it happens:** in the leaves, inside tiny parts called chloroplasts\n- **Why it matters:** it makes the oxygen we breathe and the food plants need to grow\n\nWant me to explain any part in more detail?"}
+];
+
+// 4) A shorter, simpler instruction set for the small CPU model (long instructions confuse small AIs).
+function smallPrompt(){
+ const len={short:"Answer in 1 to 3 sentences.",normal:"Answer in a short paragraph or a short list.",long:"Give a detailed answer with examples."}[S.length]||"";
+ return `You are Orthosie AI, a warm, friendly and helpful assistant. Today is ${new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"})}.
+Answer the user's question directly and correctly. ${len}
+Be kind, positive and encouraging, like a helpful friend. Stay on topic. Only tell a joke if the user asks for one.
+Use simple words. Use markdown lists and code blocks when helpful.
+If you don't know something, say so honestly.${S.custom.trim()?`\nUser's instructions: ${S.custom.trim().slice(0,400)}`:""}`;
+}
+
+// 5) Answer cleaner: removes glitches small AIs sometimes produce.
+function cleanReply(t){
+ t=String(t).replace(/<\|[^|]*\|>/g,"").replace(/^\s*(Orthosie( AI)?|Assistant)\s*:\s*/i,"");
+ const cut=t.search(/\n\s*(User|Human|You|Assistant|Orthosie( AI)?)\s*:/i);
+ if(cut>0)t=t.slice(0,cut);
+ const out=[];
+ for(const line of t.split("\n")){
+  const k=line.trim();
+  if(k&&k.length>3&&out.slice(-4).some(o=>o.trim()===k))continue;   // skip a line repeated just above
+  out.push(line);
+ }
+ return out.join("\n").replace(/\n{3,}/g,"\n\n").trimEnd();
+}
+function looksStuck(t){const tail=t.slice(-240);return tail.length>=240&&new Set(tail.split(/\s+/)).size<12}
+
+// 6) Typing effect for instant replies, so they feel natural.
+async function typeOut(bot,text){
+ const words=text.split(/(\s+)/);let shown="";
+ for(let i=0;i<words.length;i++){shown+=words[i];bot.content=shown;if(i%3===0){updateLast(shown);await new Promise(r=>setTimeout(r,16))}}
+ bot.content=text;
+}
+
+// ☁️ Cloud AI through Puter.js
+async function cloudChat(msgs,onText){
+ if(!window.puter?.ai)throw new Error("The cloud AI couldn't load. Check your internet connection, then refresh the page.");
+ const m=CLOUD_MODELS.find(x=>x.id===S.cloudModel);
+ const opts={stream:true};
+ if(m?.id&&modelOK(m))opts.model=m.id;
+ let raw="";
+ const textOf=r=>{const c=r?.message?.content;return typeof r==="string"?r:Array.isArray(c)?c.map(x=>x?.text||"").join(""):typeof c==="string"?c:(r?.text||String(r??""))};
+ const run=async o=>{
+  const resp=await puter.ai.chat(msgs,o);
+  if(resp&&typeof resp[Symbol.asyncIterator]==="function"){
+   for await(const part of resp){if(cloudStop)break;raw+=part?.text||"";onText(raw)}
+  }else{raw=textOf(resp);onText(raw)}
+ };
+ try{await run(opts)}
+ catch(e){if(opts.model&&!raw){delete opts.model;await run(opts)}else throw e}
+ return raw;
+}
+const errText=e=>e?.message||e?.error?.message||(typeof e==="string"?e:(()=>{try{return JSON.stringify(e)}catch{return "Unknown error"}})());
+
+async function send(showText,prompt){
+ showText=String(showText||"").trim();if(!showText||busy)return;
+ if(!cur){cur={id:String(Date.now()),title:showText.slice(0,48),messages:[]};chats.unshift(cur)}
+ const um={role:"user",content:prompt||showText};if(prompt)um.show=showText;
+ cur.messages.push(um);
+ const bot={role:"assistant",content:""};cur.messages.push(bot);
+ $("#input").value="";grow();setBusy(true);saveChats();
+ if(view!=="chat")go("chat");else renderChat();
+ try{
+  const quick=!prompt&&quickReply(showText);
+  if(quick){await typeOut(bot,quick)}
+  else if(S.engine==="cloud"){
+   cloudStop=false;
+   const history=cur.messages.slice(0,-1).map(m=>({role:m.role,content:m.content}));
+   const msgs=[{role:"system",content:systemPrompt()},...history.slice(-16)];
+   await cloudChat(msgs,raw=>{bot.content=cleanReply(raw);updateLast(bot.content)});
+  }
+  else{
+   await detectMode();
+   if(mode==="gpu"){
+    try{await ensureGPU()}
+    catch(e){if(/gpu|adapter|webgpu/i.test(e?.message||"")){mode="cpu";renderStatus()}else throw e}
+   }
+   const history=cur.messages.slice(0,-1).map(m=>({role:m.role,content:m.content}));
+   if(mode==="gpu"){
+    const msgs=[{role:"system",content:systemPrompt()},...EXAMPLES,...history.slice(-12)];
+    const stream=await engine.chat.completions.create({messages:msgs,stream:true,temperature:+S.temp,top_p:0.9,frequency_penalty:0.3,max_tokens:maxTokens()});
+    let raw="";
+    for await(const ch of stream){
+     raw+=ch.choices[0]?.delta?.content||"";bot.content=cleanReply(raw);updateLast(bot.content);
+     if(looksStuck(raw)){engine.interruptGenerate();break}
+    }
+   }else{
+    await ensureCPU();
+    const msgs=[{role:"system",content:smallPrompt()},...EXAMPLES,...history.slice(-4)];
+    cpuStopper=tf.InterruptableStoppingCriteria?new tf.InterruptableStoppingCriteria():null;
+    let raw="";
+    const streamer=new tf.TextStreamer(cpuGen.tokenizer,{skip_prompt:true,skip_special_tokens:true,callback_function:t=>{
+     raw+=t;bot.content=cleanReply(raw);updateLast(bot.content);
+     if(looksStuck(raw))cpuStopper?.interrupt();
+    }});
+    const opts={max_new_tokens:Math.min(maxTokens(),400),do_sample:true,temperature:Math.min(Math.max(+S.temp*0.6,0.1),0.6),top_p:0.85,top_k:40,repetition_penalty:1.15,streamer};
+    if(cpuStopper)opts.stopping_criteria=cpuStopper;
+    await cpuGen(msgs,opts);
+    cpuStopper=null;
+   }
+  }
+ }catch(e){
+  showLoad(false);
+  bot.content=bot.content||"Sorry, something went wrong 😕\n\n"+errText(e)+"\n\nTry refreshing the page. If it keeps happening, you can switch how Orthosie runs on the Models page.";
+ }
+ bot.content=cleanReply(bot.content);
+ if(!bot.content.trim())bot.content="(Stopped)";
+ setBusy(false);saveChats();if(view==="chat")renderChat();
+}
+function grow(){const t=$("#input");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px"}
+$("#input").addEventListener("input",grow);
+$("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&S.enter){e.preventDefault();send(e.target.value)}});
+$("#form").addEventListener("submit",e=>{e.preventDefault();if(busy){if(S.engine==="cloud")cloudStop=true;else if(mode==="cpu")cpuStopper?.interrupt();else engine?.interruptGenerate()}else send($("#input").value)});
+
+// ================= models =================
+async function renderModels(){
+ const cloud=S.engine==="cloud";
+ $("#deviceCard").innerHTML=`<b>How should Orthosie run?</b>
+ <div class="grid" style="margin-top:12px">
+  <button class="q${cloud?" on":""}" data-engine="cloud" style="${cloud?"border-color:var(--acc)":""}"><small>${cloud?"IN USE · ":""}RECOMMENDED</small><span>☁️ Cloud AI</span><span class="muted small" style="font-weight:400">No download, smartest answers, works on any device. Chats are processed online by Puter.</span></button>
+  <button class="q" data-engine="local" style="${!cloud?"border-color:var(--acc)":""}"><small>${!cloud?"IN USE · ":""}PRIVATE</small><span>💻 On this device</span><span class="muted small" style="font-weight:400">Works offline and chats never leave your computer, but the AI downloads once (0.5 to 2 GB).</span></button>
+ </div>`;
+ if(cloud){
+  $("#modelList").innerHTML=CLOUD_MODELS.map(m=>{
+   const on=m.id===S.cloudModel,locked=!modelOK(m);
+   return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.pro?'<span class="badge">PRO</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)}</p></div>${locked?`<a class="btn sm" href="#plans">Upgrade to use</a>`:on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-cloud="${esc(m.id)}">Use this model</button>`}</div>`;
+  }).join("");
+  return;
+ }
+ await detectMode();
+ $("#modelList").innerHTML=`<p class="muted small" style="margin:0">${mode==="gpu"?"Your graphics card (GPU) supports fast mode, so you can use every model.":"No supported graphics card (GPU) was found, so Orthosie uses a light model on your processor (CPU). It works, just slower."}</p>`+MODELS.map(m=>{
+  const on=m.id===S.model&&mode==="gpu",locked=!modelOK(m);
+  return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.pro?'<span class="badge">PRO</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)} Download: ${esc(m.size)}.</p></div>${mode==="cpu"?`<button class="btn sm" disabled>Needs a GPU</button>`:locked?`<a class="btn sm" href="#plans">Upgrade to use</a>`:on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-model="${m.id}">Use this model</button>`}</div>`;
+ }).join("")+(mode==="cpu"?`<div class="card model"><div class="info"><h4>Orthosie Lite (CPU)<span class="badge cur">IN USE</span></h4><p class="muted small" style="margin:0">The model used on computers without a supported GPU. Download: ~500 MB.</p></div></div>`:"");
+}
+$("#deviceCard").onclick=e=>{const b=e.target.closest("[data-engine]");if(!b||busy)return;S.engine=b.dataset.engine;saveS();renderStatus();renderModels();toast(S.engine==="cloud"?"Using Cloud AI. No download needed!":"Using on-device AI. It downloads with your next message.")};
+$("#modelList").onclick=e=>{const c=e.target.closest("[data-cloud]");if(c&&!busy){S.cloudModel=c.dataset.cloud;saveS();renderModels();toast("Model changed!");return}const b=e.target.closest("[data-model]");if(!b||busy)return;S.model=b.dataset.model;saveS();renderModels();toast("Model changed. It loads with your next message.")};
+
+// ================= plans =================
+function renderPlans(){
+ const curPlan=user?.plan||"free";
+ $("#planList").innerHTML=PLANS.map(p=>`<div class="card plan${p.hot?" hot":""}">${p.hot?'<span class="badge" style="position:absolute;top:16px;right:16px">MOST POPULAR</span>':""}<h3 style="margin:0">${p.name}</h3><div class="price">${p.price} <small>${p.per}</small></div><p class="muted small" style="margin:0">${p.blurb}</p><ul>${p.feats.map(f=>`<li>${esc(f)}</li>`).join("")}</ul>${p.id===curPlan?`<button class="btn" disabled>Current plan</button>`:p.id==="free"?`<button class="btn" disabled>Included</button>`:`<button class="btn${p.hot?" pri":""}" data-buy="${p.id}">Upgrade to ${p.name}</button>`}</div>`).join("");
+}
+$("#planList").onclick=e=>{
+ const b=e.target.closest("[data-buy]");if(!b)return;
+ if(!user){openAuth("signup");toast("Create an account first.");return}
+ const url=CONFIG.payLinks[b.dataset.buy];
+ if(url&&url.startsWith("https://"))window.open(url,"_blank","noopener");else toast("Payments are coming soon.");
+};
+
+// ================= settings =================
+function applySettings(){document.documentElement.dataset.theme=S.theme;document.documentElement.style.setProperty("--fs",S.size)}
+const tempName=t=>t<=0.4?"Precise":t<=0.8?"Balanced":"Creative";
+function renderSettings(){
+ $("#setAccount").innerHTML=user
+  ?`<div class="row"><div class="t"><b>${esc(user.name)}</b><span>${esc(user.email)} · ${esc(planName())} plan</span></div><div style="display:flex;gap:8px"><a class="btn sm" href="#plans">Manage plan</a><button class="btn sm danger" id="logout">Log out</button></div></div>`
+  :`<div class="row"><div class="t"><b>You're not signed in</b><span>Create a free account to save your name and plan.</span></div><button class="btn sm pri" data-auth="signup">Sign up</button></div>`;
+ $("#sTheme").value=S.theme;$("#sSize").value=S.size;$("#sLength").value=S.length;$("#sTemp").value=S.temp;$("#sTempLabel").textContent=tempName(+S.temp);$("#sEnter").checked=S.enter;$("#sCustom").value=S.custom;
+}
+const bindSet=(id,key,ev="change",fn=v=>v)=>$(id).addEventListener(ev,e=>{S[key]=fn(e.target.type==="checkbox"?e.target.checked:e.target.value);saveS();applySettings();if(key==="temp")$("#sTempLabel").textContent=tempName(S.temp)});
+bindSet("#sTheme","theme");bindSet("#sSize","size");bindSet("#sLength","length");bindSet("#sTemp","temp","input",Number);bindSet("#sEnter","enter");bindSet("#sCustom","custom","input");
+$("#sExport").onclick=async()=>{const txt=chats.map(c=>`# ${c.title}\n\n`+c.messages.map(m=>`${m.role==="user"?"You":"Orthosie"}: ${m.show||m.content}`).join("\n\n")).join("\n\n---\n\n");try{await navigator.clipboard.writeText(txt||"No chats yet.");toast("Chats copied")}catch{toast("Couldn't copy")}};
+$("#sClear").onclick=()=>{if(busy||!confirm("Delete all chats? This can't be undone."))return;chats=[];cur=null;saveChats();renderList();toast("All chats deleted")};
+$("#sClearAI").onclick=async()=>{if(busy||!confirm("Delete the downloaded AI files? They'll download again next time you chat."))return;try{const ks=await caches.keys();await Promise.all(ks.filter(k=>/webllm|transformers|tvmjs|mlc/i.test(k)).map(k=>caches.delete(k)));engine=null;loaded=null;cpuGen=null;toast("AI files deleted")}catch{toast("Couldn't delete the AI files")}};
+
+// ================= auth (preview: saved in this browser only) =================
+function openAuth(m){
+ authMode=m;const su=m==="signup";
+ $("#authTitle").textContent=su?"Create your account":"Welcome back";
+ $("#authSub").textContent=su?"Free forever. No credit card needed.":"Log in to continue to Orthosie.";
+ $("#nameRow").hidden=!su;$("#authGo").textContent=su?"Sign up":"Log in";
+ $("#swText").textContent=su?"Already have an account?":"New to Orthosie?";$("#swBtn").textContent=su?"Log in":"Sign up";
+ $("#aPass").autocomplete=su?"new-password":"current-password";
+ $("#auth").hidden=false;setTimeout(()=>(su?$("#aName"):$("#aEmail")).focus(),30);
+}
+const closeModal=()=>{$("#auth").hidden=true};
+$("#swBtn").onclick=()=>openAuth(authMode==="signup"?"login":"signup");
+$("#authForm").onsubmit=e=>{
+ e.preventDefault();
+ const email=$("#aEmail").value.trim().toLowerCase();
+ const saved=store.get("profile",null);
+ let name=$("#aName").value.trim();
+ if(authMode==="login"||!name)name=saved&&saved.email===email?saved.name:email.split("@")[0];
+ const plan=saved&&saved.email===email&&saved.plan?saved.plan:"free";
+ user={name,email,plan};store.set("user",user);store.set("profile",user);   // the password is never saved
+ $("#authForm").reset();closeModal();renderAccount();route();toast(`Welcome, ${name}!`);
+};
+document.addEventListener("click",e=>{
+ const a=e.target.closest("[data-auth]");if(a){openAuth(a.dataset.auth);return}
+ if(e.target.closest("[data-close]")||e.target.id==="auth")closeModal();
+ if(e.target.closest("#acctBtn"))go("settings");
+ if(e.target.closest("#logout")){user=null;store.del("user");renderAccount();route();toast("Logged out")}
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModal();closeSide()}});
+
+// ================= admin panel =================
+function renderAdmin(){
+ $("#adminLock").hidden=admin.unlocked;$("#adminPanel").hidden=!admin.unlocked;
+ if(!admin.unlocked)return;
+ const msgs=chats.reduce((n,c)=>n+c.messages.length,0);
+ const stats=[[chats.length,"Chats"],[msgs,"Messages"],[user?planName():"None","Account plan"],[S.engine==="cloud"?"Cloud":mode==="gpu"?"GPU":mode==="cpu"?"CPU":"…","AI mode"],[(S.engine==="cloud"?(CLOUD_MODELS.find(m=>m.id===S.cloudModel)||CLOUD_MODELS[0]):(MODELS.find(m=>m.id===S.model)||{})).name||"-","Selected model"]];
+ $("#adminStats").innerHTML=stats.map(([v,l])=>`<div class="card stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+ if(navigator.storage?.estimate)navigator.storage.estimate().then(s=>{$("#adminStats").insertAdjacentHTML("beforeend",`<div class="card stat"><b>${Math.round((s.usage||0)/1048576)} MB</b><span>Storage used (AI files)</span></div>`)}).catch(()=>{});
+ $("#aPlan").value=user?.plan||"free";$("#aCpu").checked=!!admin.forceCpu;$("#aBanner").value=admin.banner||"";
+ const check=[[CONFIG.adminCode!=="orthosie-admin","Change the admin code in app.js"],[!!(CONFIG.payLinks.pro&&CONFIG.payLinks.ultra),"Add Stripe Payment Links in app.js"],[location.protocol==="https:","Put the site online (GitHub Pages)"],[false,"Connect real accounts (Firebase)"]];
+ $("#adminChecklist").innerHTML=check.map(([ok,t])=>`<div class="row"><div class="t"><b>${esc(t)}</b></div><span class="badge${ok?" cur":""}">${ok?"DONE":"TO DO"}</span></div>`).join("");
+}
+$("#adminForm").onsubmit=e=>{e.preventDefault();if($("#adminCode").value===CONFIG.adminCode){admin.unlocked=true;store.set("admin",admin);$("#adminCode").value="";renderAccount();renderAdmin();toast("Admin panel unlocked")}else toast("Wrong code")};
+$("#aPlan").onchange=e=>{if(!user){toast("Sign up first, then pick a plan.");e.target.value="free";openAuth("signup");return}user.plan=e.target.value;store.set("user",user);store.set("profile",user);renderAccount();renderAdmin();toast(`Plan set to ${planName()}`)};
+$("#aCpu").onchange=e=>{admin.forceCpu=e.target.checked;store.set("admin",admin);mode=null;engine=null;loaded=null;detectMode().then(renderAdmin);toast(admin.forceCpu?"CPU mode forced":"CPU mode off")};
+$("#aBanner").oninput=e=>{admin.banner=e.target.value.slice(0,140);store.set("admin",admin);renderAccount()};
+$("#aReset").onclick=()=>{if(!confirm("Reset everything on this browser? Chats, settings and account will be deleted."))return;["chats","settings","user","profile","admin"].forEach(k=>store.del(k));location.hash="";location.reload()};
+$("#aLock").onclick=()=>{admin.unlocked=false;store.set("admin",admin);renderAccount();go("home")};
+
+// ================= start =================
+applySettings();renderAccount();renderList();route();renderStatus();if(S.engine!=="cloud")detectMode();
+})();

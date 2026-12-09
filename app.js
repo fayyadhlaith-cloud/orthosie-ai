@@ -26,9 +26,9 @@ const CLOUD_MODELS=[
  {id:"gpt-4o",name:"Phobos 1.2",desc:"Our newest and smartest model. Better at writing, coding, homework and tough questions.",pro:true,isNew:true}
 ];
 const PLANS=[
- {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["Phobos 1.1, no download","Unlimited chats","Chat history saved","Private on-device mode"]},
- {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who want the best answers.",feats:["Everything in Free","Phobos 1.2, our newest and smartest model","Longer, more detailed answers","Priority support"],hot:true},
- {id:"ultra",name:"Ultra",price:"$10",per:"/month",blurb:"The complete Orthosie experience.",feats:["Everything in Pro","Early access to new models","New features first","Ultra badge on your account"]}
+ {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["30 credits every day","Phobos 1.1, no download","Web search with sources","Create images","Private on-device mode"]},
+ {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who want the best answers.",feats:["Everything in Free","500 credits every day","Phobos 1.2, our newest and smartest model","Longer, more detailed answers","Priority support"],hot:true},
+ {id:"ultra",name:"Ultra",price:"$10",per:"/month",blurb:"The complete Orthosie experience.",feats:["Everything in Pro","Unlimited credits","Early access to new models","New features first","Ultra badge on your account"]}
 ];
 const FEEDS={
  Top:"https://feeds.bbci.co.uk/news/rss.xml",
@@ -68,7 +68,34 @@ let S={...DEFAULTS,...store.get("settings",{})};
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,forceCpu:false,banner:""});
 let cur=null,busy=false,view="home",newsTab="Top",authMode="signup";
 let cloudStopFn=null,cloudStop=false,mode=null,webllm=null,engine=null,loaded=null,tf=null,cpuGen=null,cpuStopper=null;
-const saveS=()=>store.set("settings",S),saveChats=()=>store.set("chats",chats);
+const saveS=()=>store.set("settings",S);
+// Saves chats. Pictures are big, so if storage is full, older pictures are removed first.
+function saveChats(){
+ const put=()=>localStorage.setItem("orthosie-chats",JSON.stringify(chats));
+ try{put();return}catch{}
+ let n=0;for(const c of chats)for(const m of [...c.messages].reverse())if(m.image&&++n>2){m.image=null;m.imgGone=true}
+ try{put();return}catch{}
+ for(const c of chats)for(const m of c.messages)if(m.image){m.image=null;m.imgGone=true}
+ try{put()}catch{}
+}
+
+// ================= credits =================
+// Free: 30 a day, Pro: 500 a day, Ultra: unlimited. They refill at midnight.
+// A chat message costs 1 (2 on Phobos 1.2), a web search costs 2, and an image costs 5. On-device AI is free.
+const LIMITS={free:30,pro:500,ultra:Infinity};
+const COST={chat:1,chatMax:2,search:2,image:5};
+function creditState(){let c=store.get("credits",{day:"",used:0});const d=new Date().toDateString();if(c.day!==d)c={day:d,used:0};return c}
+const creditLimit=()=>LIMITS[user?.plan||"free"]??LIMITS.free;
+function creditsLeft(){const l=creditLimit();return l===Infinity?Infinity:Math.max(0,l-creditState().used)}
+function spend(n){if(creditLimit()===Infinity)return;const c=creditState();c.used+=n;store.set("credits",c);renderCredits()}
+function needCredits(n){if(creditsLeft()<n)throw {noCredits:true,need:n}}
+function renderCredits(){
+ const l=creditLimit(),left=creditsLeft(),box=$("#credits");
+ if(l===Infinity){box.className="credits";box.innerHTML="<b>Unlimited credits</b> · Ultra plan";document.querySelectorAll("[data-cmini]").forEach(e=>e.textContent="");return}
+ box.className="credits"+(left<=5?" low":"");
+ box.innerHTML=`<b>${left}</b> of ${l} credits left today<div class="meter"><i style="width:${Math.round(left/l*100)}%"></i></div>`;
+ document.querySelectorAll("[data-cmini]").forEach(e=>e.textContent=`${left} credits`);
+}
 async function sha256(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function isAdminCode(t){try{return (await sha256(String(t)))===CONFIG.adminHash}catch{return false}}
 const isPro=()=>!!user&&(user.plan==="pro"||user.plan==="ultra");
@@ -137,11 +164,14 @@ window.addEventListener("hashchange",route);
 
 // ================= sidebar, account, top bar =================
 function renderList(){
- $("#list").innerHTML=chats.length?chats.map(c=>`<div class="item${c===cur&&view==="chat"?" on":""}" data-id="${esc(c.id)}"><span>${esc(c.title)}</span><button class="x" data-del="${esc(c.id)}" aria-label="Delete chat">✕</button></div>`).join(""):`<p class="muted small" style="padding:4px 10px">No chats yet.</p>`;
+ const q=($("#chatSearch")?.value||"").trim().toLowerCase();
+ const shown=q?chats.filter(c=>c.title.toLowerCase().includes(q)||c.messages.some(m=>String(m.show||m.content).toLowerCase().includes(q))):chats;
+ $("#list").innerHTML=shown.length?shown.map(c=>`<div class="item${c===cur&&view==="chat"?" on":""}" data-id="${esc(c.id)}"><span>${esc(c.title)}</span><button class="x" data-del="${esc(c.id)}" aria-label="Delete chat">✕</button></div>`).join(""):`<p class="muted small" style="padding:4px 10px">${q?"No chats found.":"No chats yet."}</p>`;
 }
 function initials(n){return esc(String(n||"?").trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase())}
 function planName(){return (PLANS.find(p=>p.id===(user?.plan||"free"))||PLANS[0]).name}
 function renderAccount(){
+ renderCredits();
  $("#acct").innerHTML=user
   ?`<button class="acct" id="acctBtn"><span class="av">${initials(user.name)}</span><span><b>${esc(user.name)}</b><small>${esc(planName())} plan</small></span></button>`
   :`<button class="btn pri" style="width:100%" data-auth="signup">Sign up free</button>`;
@@ -184,12 +214,64 @@ function renderHome(){
 }
 let shuffled=null;
 function renderQuestions(){
- if(!shuffled)shuffled=[...QUESTIONS].sort(()=>Math.random()-.5).slice(0,8);
- const items=[...newsQs.slice(0,2).map((n,i)=>({cat:"In the news",q:`What's going on with: ${n.title}`,news:i})),...shuffled].slice(0,8);
+ if(!shuffled)shuffled=[...QUESTIONS].sort(()=>Math.random()-.5).slice(0,6);
+ const items=[...newsQs.slice(0,2).map((n,i)=>({cat:"In the news",q:`What's going on with: ${n.title}`,news:i})),...shuffled].slice(0,6);
  $("#questions").innerHTML=items.map((it,i)=>`<button class="q${it.news!==undefined?" news":""}" data-q="${i}"><small>${esc(it.cat)}</small><span>${esc(it.q)}</span></button>`).join("");
  $("#questions").onclick=e=>{const b=e.target.closest("[data-q]");if(!b)return;const it=items[+b.dataset.q];if(it.news!==undefined)askNews(newsQs[it.news]);else send(it.q)};
 }
-$("#homeAsk").onsubmit=e=>{e.preventDefault();const v=$("#homeInput").value;if(v.trim()){$("#homeInput").value="";send(v)}};
+$("#homeAsk").onsubmit=e=>{e.preventDefault();const v=$("#homeInput").value;if(v.trim()){$("#homeInput").value="";growEl($("#homeInput"));send(v)}};
+$("#homeInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&S.enter){e.preventDefault();$("#homeAsk").requestSubmit()}});
+$("#homeInput").addEventListener("input",e=>growEl(e.target));
+$("#chatSearch").addEventListener("input",renderList);
+
+// ================= tools: web search + image creation =================
+const tools={search:false,image:false};
+function syncTools(){
+ document.querySelectorAll("[data-tool]").forEach(b=>{const on=!!tools[b.dataset.tool];b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)});
+ const ph=tools.image?"Describe the image you want…":tools.search?"Search the web and ask anything…":null;
+ $("#input").placeholder=ph||"Message Orthosie…";$("#homeInput").placeholder=ph||"Ask Orthosie anything…";
+}
+document.addEventListener("click",e=>{
+ const t=e.target.closest("[data-tool]");if(!t)return;
+ const k=t.dataset.tool;tools[k]=!tools[k];
+ if(tools[k])for(const o in tools)if(o!==k)tools[o]=false;
+ syncTools();
+});
+const IMG_RE=/^(please\s+)?(can you\s+)?(generate|create|make|draw|paint|design)\s+(me\s+)?(an?\s+)?(image|picture|photo|drawing|painting|art|artwork|logo|icon)\b/i;
+async function webSearch(q){
+ const api="https://en.wikipedia.org/w/api.php?origin=*&format=json&";
+ const s=await getJSON(api+"action=query&list=search&srlimit=4&srsearch="+encodeURIComponent(q.slice(0,200)));
+ const titles=(s.query?.search||[]).map(x=>x.title);
+ if(!titles.length)return {context:"",sources:[]};
+ const e=await getJSON(api+"action=query&prop=extracts&exintro=1&explaintext=1&redirects=1&titles="+encodeURIComponent(titles.join("|")));
+ const pages=Object.values(e.query?.pages||{}).filter(p=>p.extract).sort((a,b)=>titles.indexOf(a.title)-titles.indexOf(b.title));
+ return {
+  context:pages.map((p,i)=>`[${i+1}] ${p.title}: ${p.extract.slice(0,1500)}`).join("\n\n"),
+  sources:pages.map(p=>({title:p.title,url:"https://en.wikipedia.org/wiki/"+encodeURIComponent(p.title.replace(/ /g,"_"))}))
+ };
+}
+async function shrinkImage(src){
+ try{
+  const im=new Image();im.crossOrigin="anonymous";im.src=src;await im.decode();
+  const k=Math.min(1,1024/Math.max(im.naturalWidth,im.naturalHeight));
+  const c=document.createElement("canvas");c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+  c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+  return c.toDataURL("image/jpeg",0.86);
+ }catch{return src}
+}
+async function createImage(p){
+ if(location.protocol==="file:")throw new Error("Image creation only works on the website. Open https://fayyadhlaith-cloud.github.io/orthosie-ai/ in Chrome.");
+ if(!window.puter?.ai?.txt2img)throw new Error("Image creation couldn't load. Refresh the page and try again.");
+ try{if(puter.auth?.isSignedIn&&!puter.auth.isSignedIn())throw {needSignIn:true}}catch(e){if(e?.needSignIn)throw e}
+ let timer;
+ const guard=new Promise((_,rej)=>{cloudStopFn=()=>rej(new Error("stopped"));timer=setTimeout(()=>rej(new Error("timeout")),90000)});
+ try{
+  const img=await Promise.race([puter.ai.txt2img(p),guard]);
+  const src=typeof img==="string"?img:(img?.src||"");
+  if(!/^(data:image\/|https:\/\/)/.test(src))throw new Error("No image came back. Try describing it a different way.");
+  return await shrinkImage(src);
+ }finally{clearTimeout(timer)}
+}
 
 const newsMem={};
 // News comes from several free sources. If one is down or blocked, the next one is tried.
@@ -258,25 +340,29 @@ function renderChat(){
 function msgHTML(m,i,last){
  if(m.role==="user")return `<div class="msg user"><div class="bub">${esc(m.show||m.content)}</div></div>`;
  const live=last&&busy;
- return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body"><div class="bub${live?" typing":""}">${md(m.content)}</div>${m.signin&&last&&!live?`<div style="margin-top:10px"><button class="btn sm pri" data-signin>Connect free account</button></div>`:""}${live?"":`<div class="mact"><button data-copy="${i}">Copy</button>${last?`<button data-retry>Retry</button>`:""}</div>`}</div></div>`;
+ const okImg=m.image&&/^(data:image\/|https:\/\/)/.test(m.image);
+ const img=okImg?`<figure class="gen"><img src="${esc(m.image)}" alt="${esc(m.alt||"Image made by Orthosie")}"><figcaption><a class="btn sm" href="${esc(m.image)}" download="orthosie-image.jpg">Download</a></figcaption></figure>`:m.imgGone?`<p class="muted small">(This image was removed to save space.)</p>`:"";
+ const src=m.sources?.length?`<div class="sources">${m.sources.filter(x=>/^https:\/\//.test(x.url)).map((x,j)=>`<a href="${esc(x.url)}" target="_blank" rel="noopener" title="${esc(x.title)}">[${j+1}] ${esc(x.title)}</a>`).join("")}</div>`:"";
+ const up=m.upgrade&&last&&!live?`<div style="margin-top:10px"><a class="btn sm pri" href="#plans">See plans</a></div>`:"";
+ return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body"><div class="bub${live?" typing":""}">${md(m.content)}</div>${img}${src}${up}${m.signin&&last&&!live?`<div style="margin-top:10px"><button class="btn sm pri" data-signin>Connect free account</button></div>`:""}${live?"":`<div class="mact"><button data-copy="${i}">Copy</button>${last?`<button data-retry>Retry</button>`:""}</div>`}</div></div>`;
 }
 $("#msgs").onclick=async e=>{
  if(e.target.closest("[data-signin]")&&!busy&&cur){
   try{await puter.auth.signIn()}catch{toast("Sign-in was closed. Try again when you're ready.");return}
   cur.messages.pop();const u=cur.messages.pop();renderChat();
-  if(u)send(u.show||u.content,u.show?u.content:undefined);
+  if(u)send(u.show||u.content,u.show?u.content:undefined,u.tool);
   return;
  }
  const c=e.target.closest("[data-copy]");
  if(c){try{await navigator.clipboard.writeText(cur.messages[+c.dataset.copy].content);toast("Copied")}catch{toast("Couldn't copy")}return}
- if(e.target.closest("[data-retry]")&&!busy&&cur){cur.messages.pop();const u=cur.messages.pop();if(u)send(u.show||u.content,u.show?u.content:undefined)}
+ if(e.target.closest("[data-retry]")&&!busy&&cur){cur.messages.pop();const u=cur.messages.pop();if(u)send(u.show||u.content,u.show?u.content:undefined,u.tool)}
 };
 function updateLast(text){
  const b=$("#msgs").lastElementChild?.querySelector(".bub");
  if(b){b.innerHTML=md(text);b.classList.add("typing")}
  const c=$("#chat");if(c.scrollHeight-c.scrollTop-c.clientHeight<160)c.scrollTop=c.scrollHeight;
 }
-function setBusy(v){busy=v;$("#send").textContent=v?"■":"➤";$("#send").setAttribute("aria-label",v?"Stop":"Send")}
+function setBusy(v){busy=v;$("#send").textContent=v?"■":"↑";$("#send").setAttribute("aria-label",v?"Stop":"Send")}
 function showLoad(on,text,p){$("#load").hidden=!on;if(text)$("#loadText").textContent=text;$("#fill").style.width=Math.round(Math.min(1,p||0)*100)+"%"}
 const maxTokens=()=>({short:200,normal:500,long:900})[S.length]||500;
 
@@ -427,22 +513,45 @@ async function cloudChat(msgs,onText){
 }
 const errText=e=>e?.message||e?.error?.message||(typeof e==="string"?e:(()=>{try{return JSON.stringify(e)}catch{return "Unknown error"}})());
 
-async function send(showText,prompt){
+async function send(showText,prompt,forceTool){
  showText=String(showText||"").trim();if(!showText||busy)return;
+ const tool=forceTool||(!prompt&&(tools.image||IMG_RE.test(showText))?"image":!prompt&&tools.search?"search":null);
  if(!cur){cur={id:String(Date.now()),title:showText.slice(0,48),messages:[]};chats.unshift(cur)}
- const um={role:"user",content:prompt||showText};if(prompt)um.show=showText;
+ const um={role:"user",content:prompt||showText};if(prompt)um.show=showText;if(tool)um.tool=tool;
  cur.messages.push(um);
  const bot={role:"assistant",content:""};cur.messages.push(bot);
  $("#input").value="";grow();setBusy(true);saveChats();
  if(view!=="chat")go("chat");else renderChat();
  try{
-  const quick=!prompt&&quickReply(showText);
+  const quick=!prompt&&!tool&&quickReply(showText);
   if(quick){await typeOut(bot,quick)}
+  else if(tool&&S.engine!=="cloud"){
+   bot.content="Search and image creation need **Cloud AI**. You can turn it on in **Models**. 😊";
+  }
+  else if(tool==="image"){
+   needCredits(COST.image);cloudStop=false;
+   bot.content="*Creating your image… this can take up to a minute.*";updateLast(bot.content);
+   const p=showText.replace(IMG_RE,"").replace(/^\s*(of|showing|with|for)\s+/i,"").trim()||showText;
+   bot.image=await createImage(p);bot.alt=p;
+   bot.content=`Here's your image of **${p.replace(/\*/g,"")}**. Want me to change anything? 🎨`;
+   spend(COST.image);tools.image=false;syncTools();
+  }
   else if(S.engine==="cloud"){
-   cloudStop=false;
+   const cost=(tool==="search"?COST.search:0)+(S.cloudModel==="gpt-4o"&&modelOK(CLOUD_MODELS[1])?COST.chatMax:COST.chat);
+   needCredits(cost);cloudStop=false;
    const history=cur.messages.slice(0,-1).map(m=>({role:m.role,content:m.content}));
+   if(tool==="search"){
+    bot.content="*Searching the web…*";updateLast(bot.content);
+    let r={context:"",sources:[]};
+    try{r=await webSearch(showText)}catch{}
+    bot.sources=r.sources;bot.content="";
+    history[history.length-1]={role:"user",content:r.context
+     ?`${showText}\n\nHere are web search results (from Wikipedia) that may help:\n\n${r.context}\n\nUse these results to answer. When you use a fact from them, cite it like [1]. If they don't answer the question, say so and answer from what you know.`
+     :`${showText}\n\n(A web search found nothing useful. Answer from what you know, and say that you couldn't find search results.)`};
+   }
    const msgs=[{role:"system",content:systemPrompt()},...history.slice(-16)];
    await cloudChat(msgs,raw=>{bot.content=cleanReply(raw);updateLast(bot.content)});
+   spend(cost);
   }
   else{
    await detectMode();
@@ -476,16 +585,19 @@ async function send(showText,prompt){
   }
  }catch(e){
   showLoad(false);
-  if(e?.needSignIn){bot.content="To chat with Phobos, connect your free account first. It only takes a few seconds and you only do it once. 😊";bot.signin=true}
+  if(/^\*[^*]+\*$/.test(bot.content.trim()))bot.content="";   // clear "Searching…" / "Creating…" status text
+  if(e?.noCredits){bot.content=`You've used your credits for today. They refill at midnight. 🌙\n\nWant more right now? **Pro** gives you 500 credits a day, and **Ultra** is unlimited.`;bot.upgrade=true}
+  else if(e?.needSignIn){bot.content="To chat with Phobos, connect your free account first. It only takes a few seconds and you only do it once. 😊";bot.signin=true}
   else if(errText(e)==="stopped"){}
-  else if(errText(e)==="timeout"){bot.content=bot.content||"Sorry, the AI is taking too long to answer right now. 😕 Press **Retry** below to try again.";}
+  else if(errText(e)==="timeout"){bot.content=bot.image?bot.content:"Sorry, the AI is taking too long to answer right now. 😕 Press **Retry** below to try again.";}
   else bot.content=bot.content||"Sorry, something went wrong 😕\n\n"+errText(e)+"\n\nTry refreshing the page. If it keeps happening, you can switch how Orthosie runs on the Models page.";
  }
  bot.content=cleanReply(bot.content);
  if(!bot.content.trim())bot.content="(Stopped)";
  setBusy(false);saveChats();if(view==="chat")renderChat();
 }
-function grow(){const t=$("#input");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px"}
+function growEl(t){t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px"}
+function grow(){growEl($("#input"))}
 $("#input").addEventListener("input",grow);
 $("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&S.enter){e.preventDefault();send(e.target.value)}});
 $("#form").addEventListener("submit",e=>{e.preventDefault();if(busy){if(S.engine==="cloud"){cloudStop=true;cloudStopFn?.()}else if(mode==="cpu")cpuStopper?.interrupt();else engine?.interruptGenerate()}else send($("#input").value)});
@@ -591,6 +703,7 @@ $("#aPlan").onchange=e=>{if(!user){toast("Sign up first, then pick a plan.");e.t
 $("#aCpu").onchange=e=>{admin.forceCpu=e.target.checked;store.set("admin",admin);mode=null;engine=null;loaded=null;detectMode().then(renderAdmin);toast(admin.forceCpu?"CPU mode forced":"CPU mode off")};
 $("#aBanner").oninput=e=>{admin.banner=e.target.value.slice(0,140);store.set("admin",admin);renderAccount()};
 $("#aReset").onclick=()=>{if(!confirm("Reset everything on this browser? Chats, settings and account will be deleted."))return;["chats","settings","user","profile","admin"].forEach(k=>store.del(k));location.hash="";location.reload()};
+$("#aCredits").onclick=()=>{store.del("credits");renderCredits();toast("Credits refilled")};
 $("#aLock").onclick=()=>{admin.unlocked=false;store.set("admin",admin);renderAccount();go("home")};
 
 // ================= start =================

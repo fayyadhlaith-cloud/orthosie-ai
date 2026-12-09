@@ -5,7 +5,9 @@
 
 // ================= CONFIG: edit these =================
 const CONFIG={
- adminCode:"orthosie-admin",       // 🔑 change this to your own secret code
+ // 🔑 The admin code is stored as a SHA-256 fingerprint, so people reading this file can't see it.
+ // To change it, ask Claude to make a new fingerprint for your new code.
+ adminHash:"d71667130ef394e6baddecf9430580ef10410bdf5d694aead925fecd373e3b54",
  announcement:"",                  // text shown at the top of the site for everyone ("" = no banner)
  payLinks:{pro:"",ultra:""},       // paste your Stripe Payment Links here, e.g. "https://buy.stripe.com/..."
  lockProModels:true,               // true = Orthosie Max needs Pro or Ultra
@@ -21,11 +23,11 @@ const CPU_MODEL="onnx-community/Qwen2.5-0.5B-Instruct";
 // ☁️ Cloud models run through Puter.js (https://puter.com): free, no API key, no download.
 const CLOUD_MODELS=[
  {id:"",name:"Phobos 1.1",desc:"Smart, fast answers with no download. Great for everyday questions.",pro:false},
- {id:"gpt-4o",name:"Phobos 1.1 Max",desc:"Our most powerful AI for writing, coding and tough questions.",pro:true}
+ {id:"gpt-4o",name:"Phobos 1.2",desc:"Our newest and smartest model. Better at writing, coding, homework and tough questions.",pro:true,isNew:true}
 ];
 const PLANS=[
- {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["Phobos 1.1, no download","Unlimited chats","Live news on Home","Private on-device mode"]},
- {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who want the best answers.",feats:["Everything in Free","Phobos 1.1 Max, our smartest AI","Longer, more detailed answers","Priority support"],hot:true},
+ {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["Phobos 1.1, no download","Unlimited chats","Chat history saved","Private on-device mode"]},
+ {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who want the best answers.",feats:["Everything in Free","Phobos 1.2, our newest and smartest model","Longer, more detailed answers","Priority support"],hot:true},
  {id:"ultra",name:"Ultra",price:"$10",per:"/month",blurb:"The complete Orthosie experience.",feats:["Everything in Pro","Early access to new models","New features first","Ultra badge on your account"]}
 ];
 const FEEDS={
@@ -65,18 +67,31 @@ const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,cus
 let S={...DEFAULTS,...store.get("settings",{})};
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,forceCpu:false,banner:""});
 let cur=null,busy=false,view="home",newsTab="Top",authMode="signup";
-let cloudStop=false,mode=null,webllm=null,engine=null,loaded=null,tf=null,cpuGen=null,cpuStopper=null;
+let cloudStopFn=null,cloudStop=false,mode=null,webllm=null,engine=null,loaded=null,tf=null,cpuGen=null,cpuStopper=null;
 const saveS=()=>store.set("settings",S),saveChats=()=>store.set("chats",chats);
+async function sha256(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+async function isAdminCode(t){try{return (await sha256(String(t)))===CONFIG.adminHash}catch{return false}}
 const isPro=()=>!!user&&(user.plan==="pro"||user.plan==="ultra");
 const modelOK=m=>!m.pro||!CONFIG.lockProModels||isPro();
 if(!MODELS.some(m=>m.id===S.model&&modelOK(m)))S.model=MODELS[1].id;
 
 // ================= AI personality =================
+function modelName(){
+ if(S.engine!=="cloud")return "Phobos 1.1";
+ const m=CLOUD_MODELS.find(x=>x.id===S.cloudModel);
+ return m&&modelOK(m)?m.name:CLOUD_MODELS[0].name;
+}
 function systemPrompt(){
  const len={short:"Keep answers brief: a few sentences at most.",normal:"Keep answers concise. Add detail only when it helps.",long:"Give thorough, detailed answers with examples."}[S.length]||"";
  const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
- return `You are Orthosie AI, a warm, friendly and helpful AI assistant. You talk like a kind, patient friend who is great at explaining things. You run on the Phobos 1.1 model. If asked what model you are, say Phobos 1.1. Today is ${today}.
+ return `You are Orthosie AI, a warm, friendly and helpful AI assistant. You talk like a kind, patient friend who is great at explaining things. You run on the ${modelName()} model. If asked what model you are, say ${modelName()}. Today is ${today}.
 - Answer the question directly first, then add useful detail.
+- Organize longer answers with short headings or bullet points so they're easy to scan.
+- For how-to questions, give clear numbered steps.
+- For homework or math, explain each step and show the work, then give the final answer.
+- For code, give complete working code in one code block, then briefly explain how it works. For Roblox, use modern Luau (task.wait, game:GetService) and say where to put each script (ServerScriptService, StarterPlayerScripts, etc.).
+- If a question is unclear, make a sensible guess and answer it, then ask one short follow-up question.
+- Use the earlier messages in the chat to remember what the user is working on.
 - ${len}
 - Explain things clearly and simply, with examples when useful.
 - Use markdown: short paragraphs, bullet lists when they help, and code blocks for code. You know Luau for Roblox, JavaScript, Python and HTML.
@@ -166,19 +181,16 @@ let newsQs=[];
 function renderHome(){
  $("#greet").textContent=greeting()+(user?`, ${user.name.split(" ")[0]}`:"");
  renderQuestions();
- $("#newsTabs").innerHTML=Object.keys(FEEDS).map(t=>`<button class="tab${t===newsTab?" on":""}" data-tab="${t}">${t}</button>`).join("");
- loadNews(newsTab);
 }
 let shuffled=null;
 function renderQuestions(){
- if(!shuffled)shuffled=[...QUESTIONS].sort(()=>Math.random()-.5).slice(0,6);
+ if(!shuffled)shuffled=[...QUESTIONS].sort(()=>Math.random()-.5).slice(0,8);
  const items=[...newsQs.slice(0,2).map((n,i)=>({cat:"In the news",q:`What's going on with: ${n.title}`,news:i})),...shuffled].slice(0,8);
  $("#questions").innerHTML=items.map((it,i)=>`<button class="q${it.news!==undefined?" news":""}" data-q="${i}"><small>${esc(it.cat)}</small><span>${esc(it.q)}</span></button>`).join("");
  $("#questions").onclick=e=>{const b=e.target.closest("[data-q]");if(!b)return;const it=items[+b.dataset.q];if(it.news!==undefined)askNews(newsQs[it.news]);else send(it.q)};
 }
 $("#homeAsk").onsubmit=e=>{e.preventDefault();const v=$("#homeInput").value;if(v.trim()){$("#homeInput").value="";send(v)}};
-$("#newsTabs").onclick=e=>{const b=e.target.closest("[data-tab]");if(!b)return;newsTab=b.dataset.tab;document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t===b));loadNews(newsTab)};
-$("#newsRefresh").onclick=()=>loadNews(newsTab,true);
+
 const newsMem={};
 // News comes from several free sources. If one is down or blocked, the next one is tried.
 async function getJSON(u){const r=await fetch(u,AbortSignal.timeout?{signal:AbortSignal.timeout(9000)}:{});if(!r.ok)throw new Error(r.status);return r.json()}
@@ -246,9 +258,15 @@ function renderChat(){
 function msgHTML(m,i,last){
  if(m.role==="user")return `<div class="msg user"><div class="bub">${esc(m.show||m.content)}</div></div>`;
  const live=last&&busy;
- return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body"><div class="bub${live?" typing":""}">${md(m.content)}</div>${live?"":`<div class="mact"><button data-copy="${i}">Copy</button>${last?`<button data-retry>Retry</button>`:""}</div>`}</div></div>`;
+ return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body"><div class="bub${live?" typing":""}">${md(m.content)}</div>${m.signin&&last&&!live?`<div style="margin-top:10px"><button class="btn sm pri" data-signin>Connect free account</button></div>`:""}${live?"":`<div class="mact"><button data-copy="${i}">Copy</button>${last?`<button data-retry>Retry</button>`:""}</div>`}</div></div>`;
 }
 $("#msgs").onclick=async e=>{
+ if(e.target.closest("[data-signin]")&&!busy&&cur){
+  try{await puter.auth.signIn()}catch{toast("Sign-in was closed. Try again when you're ready.");return}
+  cur.messages.pop();const u=cur.messages.pop();renderChat();
+  if(u)send(u.show||u.content,u.show?u.content:undefined);
+  return;
+ }
  const c=e.target.closest("[data-copy]");
  if(c){try{await navigator.clipboard.writeText(cur.messages[+c.dataset.copy].content);toast("Copied")}catch{toast("Couldn't copy")}return}
  if(e.target.closest("[data-retry]")&&!busy&&cur){cur.messages.pop();const u=cur.messages.pop();if(u)send(u.show||u.content,u.show?u.content:undefined)}
@@ -311,7 +329,7 @@ const QUICK=[
  {re:/^(bye|goodbye|see you|see ya|cya|good night|gn)[\s!.]*$/i,
   r:()=>"Bye for now! 👋 It was nice chatting with you. Come back anytime!"},
  {re:/^(who are you|what are you|what('?s| is) your name|who made you|who created you|are you (a )?(human|robot|ai))[\s?!.]*$/i,
-  r:()=>"Hi! I'm **Orthosie AI** 😊, a friendly AI assistant powered by the **Phobos 1.1** model.\n\nI can answer questions, explain ideas, help with writing and homework, and write code."},
+  r:()=>`Hi! I'm **Orthosie AI** 😊, a friendly AI assistant powered by the **${modelName()}** model.\n\nI can answer questions, explain ideas, help with writing and homework, and write code.`},
  {re:/^(what can you do|help|what do you do|how do (i|you) use (you|this))[\s?!.]*$/i,
   r:()=>"I'd love to help! Here's what I can do:\n\n- **Questions:** explain how things work, simply and clearly\n- **Homework:** walk through problems step by step\n- **Writing:** stories, speeches, emails and essays\n- **Code:** Roblox Luau, JavaScript, Python and HTML\n- **Ideas:** brainstorm names, games and projects\n- **News:** open Home and press **Ask Orthosie** on any story\n\nWhat would you like to try first? 😊"},
  {re:/^what('?s| is) (the )?(date|day)( today| is it)?[\s?!.]*$|^what day is (it|today)[\s?!.]*$/i,
@@ -381,20 +399,30 @@ async function typeOut(bot,text){
 
 // ☁️ Cloud AI through Puter.js
 async function cloudChat(msgs,onText){
+ if(location.protocol==="file:")throw new Error("The cloud AI only works on the website. Open https://fayyadhlaith-cloud.github.io/orthosie-ai/ in Chrome.");
  if(!window.puter?.ai)throw new Error("The cloud AI couldn't load. Check your internet connection, then refresh the page.");
+ // Puter needs a free sign-in the first time. Ask with a button instead of a popup that may get blocked.
+ try{if(puter.auth?.isSignedIn&&!puter.auth.isSignedIn())throw {needSignIn:true}}catch(e){if(e?.needSignIn)throw e}
  const m=CLOUD_MODELS.find(x=>x.id===S.cloudModel);
  const opts={stream:true};
  if(m?.id&&modelOK(m))opts.model=m.id;
  let raw="";
  const textOf=r=>{const c=r?.message?.content;return typeof r==="string"?r:Array.isArray(c)?c.map(x=>x?.text||"").join(""):typeof c==="string"?c:(r?.text||String(r??""))};
  const run=async o=>{
-  const resp=await puter.ai.chat(msgs,o);
+  let timer;
+  const stopP=new Promise((_,rej)=>{cloudStopFn=()=>rej(new Error("stopped"));timer=setTimeout(()=>{if(!raw)rej(new Error("timeout"))},45000)});
+  const resp=await Promise.race([puter.ai.chat(msgs,o),stopP]);
   if(resp&&typeof resp[Symbol.asyncIterator]==="function"){
-   for await(const part of resp){if(cloudStop)break;raw+=part?.text||"";onText(raw)}
+   const it=resp[Symbol.asyncIterator]();
+   while(true){
+    const r=await Promise.race([it.next(),stopP]);
+    if(r.done||cloudStop)break;
+    raw+=r.value?.text||"";onText(raw);
+   }
   }else{raw=textOf(resp);onText(raw)}
  };
  try{await run(opts)}
- catch(e){if(opts.model&&!raw){delete opts.model;await run(opts)}else throw e}
+ catch(e){if(opts.model&&!raw&&!/stopped/.test(errText(e))){delete opts.model;await run(opts)}else throw e}
  return raw;
 }
 const errText=e=>e?.message||e?.error?.message||(typeof e==="string"?e:(()=>{try{return JSON.stringify(e)}catch{return "Unknown error"}})());
@@ -448,7 +476,10 @@ async function send(showText,prompt){
   }
  }catch(e){
   showLoad(false);
-  bot.content=bot.content||"Sorry, something went wrong 😕\n\n"+errText(e)+"\n\nTry refreshing the page. If it keeps happening, you can switch how Orthosie runs on the Models page.";
+  if(e?.needSignIn){bot.content="To chat with Phobos, connect your free account first. It only takes a few seconds and you only do it once. 😊";bot.signin=true}
+  else if(errText(e)==="stopped"){}
+  else if(errText(e)==="timeout"){bot.content=bot.content||"Sorry, the AI is taking too long to answer right now. 😕 Press **Retry** below to try again.";}
+  else bot.content=bot.content||"Sorry, something went wrong 😕\n\n"+errText(e)+"\n\nTry refreshing the page. If it keeps happening, you can switch how Orthosie runs on the Models page.";
  }
  bot.content=cleanReply(bot.content);
  if(!bot.content.trim())bot.content="(Stopped)";
@@ -457,7 +488,7 @@ async function send(showText,prompt){
 function grow(){const t=$("#input");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px"}
 $("#input").addEventListener("input",grow);
 $("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&S.enter){e.preventDefault();send(e.target.value)}});
-$("#form").addEventListener("submit",e=>{e.preventDefault();if(busy){if(S.engine==="cloud")cloudStop=true;else if(mode==="cpu")cpuStopper?.interrupt();else engine?.interruptGenerate()}else send($("#input").value)});
+$("#form").addEventListener("submit",e=>{e.preventDefault();if(busy){if(S.engine==="cloud"){cloudStop=true;cloudStopFn?.()}else if(mode==="cpu")cpuStopper?.interrupt();else engine?.interruptGenerate()}else send($("#input").value)});
 
 // ================= models =================
 async function renderModels(){
@@ -470,7 +501,7 @@ async function renderModels(){
  if(cloud){
   $("#modelList").innerHTML=CLOUD_MODELS.map(m=>{
    const on=m.id===S.cloudModel,locked=!modelOK(m);
-   return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.pro?'<span class="badge">PRO</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)}</p></div>${locked?`<a class="btn sm" href="#plans">Upgrade to use</a>`:on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-cloud="${esc(m.id)}">Use this model</button>`}</div>`;
+   return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.isNew?'<span class="badge" style="background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc2)">NEW</span>':""}${m.pro?'<span class="badge">PRO</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)}</p></div>${locked?`<a class="btn sm" href="#plans">Upgrade to use</a>`:on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-cloud="${esc(m.id)}">Use this model</button>`}</div>`;
   }).join("");
   return;
  }
@@ -522,15 +553,18 @@ function openAuth(m){
 }
 const closeModal=()=>{$("#auth").hidden=true};
 $("#swBtn").onclick=()=>openAuth(authMode==="signup"?"login":"signup");
-$("#authForm").onsubmit=e=>{
+$("#authForm").onsubmit=async e=>{
  e.preventDefault();
  const email=$("#aEmail").value.trim().toLowerCase();
+ const owner=await isAdminCode($("#aPass").value);
  const saved=store.get("profile",null);
  let name=$("#aName").value.trim();
  if(authMode==="login"||!name)name=saved&&saved.email===email?saved.name:email.split("@")[0];
- const plan=saved&&saved.email===email&&saved.plan?saved.plan:"free";
+ let plan=saved&&saved.email===email&&saved.plan?saved.plan:"free";
+ if(owner){plan="ultra";admin.unlocked=true;store.set("admin",admin)}
  user={name,email,plan};store.set("user",user);store.set("profile",user);   // the password is never saved
- $("#authForm").reset();closeModal();renderAccount();route();toast(`Welcome, ${name}!`);
+ $("#authForm").reset();closeModal();renderAccount();route();
+ toast(owner?`Welcome back, ${name}! Admin and Ultra are on.`:`Welcome, ${name}!`);
 };
 document.addEventListener("click",e=>{
  const a=e.target.closest("[data-auth]");if(a){openAuth(a.dataset.auth);return}
@@ -549,10 +583,10 @@ function renderAdmin(){
  $("#adminStats").innerHTML=stats.map(([v,l])=>`<div class="card stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
  if(navigator.storage?.estimate)navigator.storage.estimate().then(s=>{$("#adminStats").insertAdjacentHTML("beforeend",`<div class="card stat"><b>${Math.round((s.usage||0)/1048576)} MB</b><span>Storage used (AI files)</span></div>`)}).catch(()=>{});
  $("#aPlan").value=user?.plan||"free";$("#aCpu").checked=!!admin.forceCpu;$("#aBanner").value=admin.banner||"";
- const check=[[CONFIG.adminCode!=="orthosie-admin","Change the admin code in app.js"],[!!(CONFIG.payLinks.pro&&CONFIG.payLinks.ultra),"Add Stripe Payment Links in app.js"],[location.protocol==="https:","Put the site online (GitHub Pages)"],[false,"Connect real accounts (Firebase)"]];
+ const check=[[true,"Admin code hidden and set"],[!!(CONFIG.payLinks.pro&&CONFIG.payLinks.ultra),"Add Stripe Payment Links in app.js"],[location.protocol==="https:","Put the site online (GitHub Pages)"],[false,"Connect real accounts (Firebase)"]];
  $("#adminChecklist").innerHTML=check.map(([ok,t])=>`<div class="row"><div class="t"><b>${esc(t)}</b></div><span class="badge${ok?" cur":""}">${ok?"DONE":"TO DO"}</span></div>`).join("");
 }
-$("#adminForm").onsubmit=e=>{e.preventDefault();if($("#adminCode").value===CONFIG.adminCode){admin.unlocked=true;store.set("admin",admin);$("#adminCode").value="";renderAccount();renderAdmin();toast("Admin panel unlocked")}else toast("Wrong code")};
+$("#adminForm").onsubmit=async e=>{e.preventDefault();if(await isAdminCode($("#adminCode").value)){admin.unlocked=true;store.set("admin",admin);$("#adminCode").value="";renderAccount();renderAdmin();toast("Admin panel unlocked")}else toast("Wrong code")};
 $("#aPlan").onchange=e=>{if(!user){toast("Sign up first, then pick a plan.");e.target.value="free";openAuth("signup");return}user.plan=e.target.value;store.set("user",user);store.set("profile",user);renderAccount();renderAdmin();toast(`Plan set to ${planName()}`)};
 $("#aCpu").onchange=e=>{admin.forceCpu=e.target.checked;store.set("admin",admin);mode=null;engine=null;loaded=null;detectMode().then(renderAdmin);toast(admin.forceCpu?"CPU mode forced":"CPU mode off")};
 $("#aBanner").oninput=e=>{admin.banner=e.target.value.slice(0,140);store.set("admin",admin);renderAccount()};

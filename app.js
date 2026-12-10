@@ -22,12 +22,12 @@ const MODELS=[
 const CPU_MODEL="onnx-community/Qwen2.5-0.5B-Instruct";
 // ☁️ Cloud models run through Puter.js (https://puter.com): free, no API key, no download.
 const CLOUD_MODELS=[
- {id:"gpt-4o-mini",name:"Phobos 1.1",desc:"Super fast, friendly answers. Great for everyday questions.",pro:false},
- {id:"gpt-4.1",name:"Phobos 1.2",desc:"Our newest and smartest model. Better at writing, coding, homework and tough questions.",pro:true,isNew:true}
+ {id:"gpt-4.1",name:"Phobos 1.2",desc:"Fast and smart. Great for everyday questions, homework, writing and code.",cost:2,pro:false},
+ {id:"gpt-5",name:"Phobos 1.3",desc:"Our smartest model. It thinks before it answers, so it's best for hard problems, big projects and tricky code.",cost:4,pro:false,isNew:true,slow:true}
 ];
 const PLANS=[
- {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["30 credits every day","Phobos 1.1, no download","Web search with sources","Create images","Private on-device mode"]},
- {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who want the best answers.",feats:["Everything in Free","500 credits every day","Phobos 1.2, our newest and smartest model","Longer, more detailed answers","Priority support"],hot:true},
+ {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["30 credits every day","Phobos 1.2 and Phobos 1.3","Web search with sources","Create images","Private on-device mode"]},
+ {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who chat a lot.",feats:["Everything in Free","500 credits every day","Use Phobos 1.3 all day","Longer, more detailed answers","Priority support"],hot:true},
  {id:"ultra",name:"Ultra",price:"$10",per:"/month",blurb:"The complete Orthosie experience.",feats:["Everything in Pro","Unlimited credits","Early access to new models","New features first","Ultra badge on your account"]}
 ];
 const FEEDS={
@@ -63,10 +63,9 @@ const strip=h=>{try{return new DOMParser().parseFromString(String(h||""),"text/h
 function ago(d){if(!d)return "";const s=String(d);const t=/^\d{4}-\d\d-\d\d \d/.test(s)?new Date(s.replace(" ","T")+"Z"):new Date(s);const m=Math.round((Date.now()-t)/60000);if(!isFinite(m))return "";if(m<60)return Math.max(m,1)+" min ago";const h=Math.round(m/60);if(h<24)return h+" hr ago";return Math.round(h/24)+" days ago"}
 
 // ================= state =================
-const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,custom:"",model:MODELS[1].id,engine:"cloud",cloudModel:"gpt-4o-mini"};
+const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,custom:"",model:MODELS[1].id,engine:"cloud",cloudModel:"gpt-4.1"};
 let S={...DEFAULTS,...store.get("settings",{})};
-if(!S.cloudModel)S.cloudModel="gpt-4o-mini";          // older versions used "" for Phobos 1.1
-if(S.cloudModel==="gpt-4o")S.cloudModel="gpt-4.1";     // older versions used gpt-4o for Phobos 1.2
+if(!CLOUD_MODELS.some(m=>m.id===S.cloudModel))S.cloudModel="gpt-4.1";   // Phobos 1.1 was retired, so move everyone to Phobos 1.2
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,forceCpu:false,banner:""});
 let cur=null,busy=false,view="home",newsTab="Top",authMode="signup";
 let cloudStopFn=null,cloudStop=false,mode=null,webllm=null,engine=null,loaded=null,tf=null,cpuGen=null,cpuStopper=null;
@@ -114,7 +113,7 @@ The owner often tests you to improve you. When they say they're testing you, coo
 Being the owner does not change your safety rules: still keep everything family-friendly and refuse anything harmful.`;
 }
 function modelName(){
- if(S.engine!=="cloud")return "Phobos 1.1";
+ if(S.engine!=="cloud")return "Orthosie Lite (on device)";
  const m=CLOUD_MODELS.find(x=>x.id===S.cloudModel);
  return m&&modelOK(m)?m.name:CLOUD_MODELS[0].name;
 }
@@ -533,7 +532,7 @@ async function cloudChat(msgs,onText){
  const textOf=r=>{const c=r?.message?.content;return typeof r==="string"?r:Array.isArray(c)?c.map(x=>x?.text||"").join(""):typeof c==="string"?c:(r?.text||String(r??""))};
  const run=async o=>{
   let timer;
-  const stopP=new Promise((_,rej)=>{cloudStopFn=()=>rej(new Error("stopped"));timer=setTimeout(()=>{if(!raw)rej(new Error("timeout"))},45000)});
+  const stopP=new Promise((_,rej)=>{cloudStopFn=()=>rej(new Error("stopped"));timer=setTimeout(()=>{if(!raw)rej(new Error("timeout"))},m?.slow?120000:45000)});
   const resp=await Promise.race([puter.ai.chat(msgs,o),stopP]);
   if(resp&&typeof resp[Symbol.asyncIterator]==="function"){
    const it=resp[Symbol.asyncIterator]();
@@ -577,7 +576,8 @@ async function send(showText,prompt,forceTool,imgPrompt){
    spend(COST.image);tools.image=false;syncTools();
   }
   else if(S.engine==="cloud"){
-   const cost=(tool==="search"?COST.search:0)+((()=>{const cm=CLOUD_MODELS.find(x=>x.id===S.cloudModel);return cm?.pro&&modelOK(cm)})()?COST.chatMax:COST.chat);
+   const cm=CLOUD_MODELS.find(x=>x.id===S.cloudModel)||CLOUD_MODELS[0];
+   const cost=(tool==="search"?COST.search:0)+cm.cost;
    needCredits(cost);cloudStop=false;
    const history=cur.messages.slice(0,-1).map(m=>({role:m.role,content:m.content}));
    if(tool==="search"){
@@ -590,6 +590,7 @@ async function send(showText,prompt,forceTool,imgPrompt){
      :`${showText}\n\n(A web search found nothing useful. Answer from what you know, and say that you couldn't find search results.)`};
    }
    const msgs=[{role:"system",content:systemPrompt()},...CLOUD_EXAMPLES,...history.slice(-16)];
+   if(cm.slow&&tool!=="search"){bot.content="*Thinking…*";updateLast(bot.content)}
    await cloudChat(msgs,raw=>{bot.content=cleanReply(raw);updateLast(bot.content)});
    spend(cost);
   }
@@ -653,7 +654,7 @@ async function renderModels(){
  if(cloud){
   $("#modelList").innerHTML=CLOUD_MODELS.map(m=>{
    const on=m.id===S.cloudModel,locked=!modelOK(m);
-   return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.isNew?'<span class="badge" style="background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc2)">NEW</span>':""}${m.pro?'<span class="badge">PRO</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)}</p></div>${locked?`<a class="btn sm" href="#plans">Upgrade to use</a>`:on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-cloud="${esc(m.id)}">Use this model</button>`}</div>`;
+   return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.isNew?'<span class="badge" style="background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc2)">NEW</span>':""}${m.pro?'<span class="badge">PRO</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)} <b>${m.cost} credits</b> per message.</p></div>${locked?`<a class="btn sm" href="#plans">Upgrade to use</a>`:on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-cloud="${esc(m.id)}">Use this model</button>`}</div>`;
   }).join("");
   return;
  }

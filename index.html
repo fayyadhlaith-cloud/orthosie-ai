@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Orthosie AI</title>
 <meta name="description" content="Orthosie AI is a friendly AI assistant. Ask anything, get help with homework, writing and code, and catch up on the news.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#111113">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -115,6 +119,17 @@ main{display:flex;flex-direction:column;height:100%;overflow:hidden}
 .bub pre code{background:none;padding:0}
 .typing::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ink);margin-left:4px;vertical-align:middle;animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.25}}
+.code{margin:0 0 12px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b0b0d}
+.code-h{display:flex;align-items:center;justify-content:space-between;padding:5px 8px 5px 14px;font-size:12px;color:#9a9aa3;background:#151518;border-bottom:1px solid #26262b}
+.code-h button{background:none;border:0;color:#c9c9d1;cursor:pointer;font-size:12px;padding:3px 8px;border-radius:6px}
+.code-h button:hover{background:#26262b}
+.bub .code pre{border:0;border-radius:0;margin:0}
+.tbl{overflow-x:auto;margin:0 0 12px}
+.bub table{border-collapse:collapse;font-size:14px;min-width:60%}
+.bub th,.bub td{border:1px solid var(--line);padding:7px 11px;text-align:left;vertical-align:top}
+.bub th{background:var(--s2);font-weight:600}
+.bub blockquote{margin:0 0 12px;padding:2px 0 2px 14px;border-left:3px solid var(--line);color:var(--dim)}
+.bub hr{border:0;border-top:1px solid var(--line);margin:16px 0}
 .gen{margin:12px 0 0;max-width:460px}
 .gen img{width:100%;border-radius:12px;border:1px solid var(--line);display:block;background:var(--s2)}
 .gen figcaption{margin-top:8px}
@@ -211,6 +226,7 @@ select,input[type=text],input[type=email],input[type=password],.set textarea{bac
   <label class="search"><svg><use href="#i-search"/></svg><input id="chatSearch" placeholder="Search chats" aria-label="Search chats"></label>
   <div class="label">Recent</div>
   <div class="list" id="list"></div>
+  <button class="newchat" id="installBtn" hidden style="margin:8px 0 0"><svg><use href="#i-plus"/></svg>Install Orthosie app</button>
   <div class="credits" id="credits"></div>
   <div id="acct"></div>
  </aside>
@@ -339,6 +355,6 @@ select,input[type=text],input[type=email],input[type=password],.set textarea{bac
 </div>
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="https://js.puter.com/v2/"></script>
-<script src="app.js"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

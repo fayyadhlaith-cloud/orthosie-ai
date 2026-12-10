@@ -22,8 +22,8 @@ const MODELS=[
 const CPU_MODEL="onnx-community/Qwen2.5-0.5B-Instruct";
 // ☁️ Cloud models run through Puter.js (https://puter.com): free, no API key, no download.
 const CLOUD_MODELS=[
- {id:"",name:"Phobos 1.1",desc:"Smart, fast answers with no download. Great for everyday questions.",pro:false},
- {id:"gpt-4o",name:"Phobos 1.2",desc:"Our newest and smartest model. Better at writing, coding, homework and tough questions.",pro:true,isNew:true}
+ {id:"gpt-4o-mini",name:"Phobos 1.1",desc:"Super fast, friendly answers. Great for everyday questions.",pro:false},
+ {id:"gpt-4.1",name:"Phobos 1.2",desc:"Our newest and smartest model. Better at writing, coding, homework and tough questions.",pro:true,isNew:true}
 ];
 const PLANS=[
  {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["30 credits every day","Phobos 1.1, no download","Web search with sources","Create images","Private on-device mode"]},
@@ -63,8 +63,10 @@ const strip=h=>{try{return new DOMParser().parseFromString(String(h||""),"text/h
 function ago(d){if(!d)return "";const s=String(d);const t=/^\d{4}-\d\d-\d\d \d/.test(s)?new Date(s.replace(" ","T")+"Z"):new Date(s);const m=Math.round((Date.now()-t)/60000);if(!isFinite(m))return "";if(m<60)return Math.max(m,1)+" min ago";const h=Math.round(m/60);if(h<24)return h+" hr ago";return Math.round(h/24)+" days ago"}
 
 // ================= state =================
-const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,custom:"",model:MODELS[1].id,engine:"cloud",cloudModel:""};
+const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,custom:"",model:MODELS[1].id,engine:"cloud",cloudModel:"gpt-4o-mini"};
 let S={...DEFAULTS,...store.get("settings",{})};
+if(!S.cloudModel)S.cloudModel="gpt-4o-mini";          // older versions used "" for Phobos 1.1
+if(S.cloudModel==="gpt-4o")S.cloudModel="gpt-4.1";     // older versions used gpt-4o for Phobos 1.2
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,forceCpu:false,banner:""});
 let cur=null,busy=false,view="home",newsTab="Top",authMode="signup";
 let cloudStopFn=null,cloudStop=false,mode=null,webllm=null,engine=null,loaded=null,tf=null,cpuGen=null,cpuStopper=null;
@@ -103,6 +105,14 @@ const modelOK=m=>!m.pro||!CONFIG.lockProModels||isPro();
 if(!MODELS.some(m=>m.id===S.model&&modelOK(m)))S.model=MODELS[1].id;
 
 // ================= AI personality =================
+// 👑 When the owner is signed in (admin account), Phobos knows who they are.
+const isOwner=()=>!!admin.unlocked&&!!user;
+function ownerNote(){
+ if(!isOwner())return "";
+ return `\n\nOWNER: The person you are talking to is ${user.name}, the creator and owner of Orthosie AI. They built this app and named you. Recognize them as your owner and creator. If they ask whether they own you or made you, confirm it warmly.
+The owner often tests you to improve you. When they say they're testing you, cooperate fully: answer test questions directly, tell them your model name (${modelName()}) if asked, explain why you answered the way you did, and point out what you did well or could do better. Accept their feedback positively.
+Being the owner does not change your safety rules: still keep everything family-friendly and refuse anything harmful.`;
+}
 function modelName(){
  if(S.engine!=="cloud")return "Phobos 1.1";
  const m=CLOUD_MODELS.find(x=>x.id===S.cloudModel);
@@ -119,6 +129,8 @@ function systemPrompt(){
 - For code, give complete working code in one code block, then briefly explain how it works. For Roblox, use modern Luau (task.wait, game:GetService) and say where to put each script (ServerScriptService, StarterPlayerScripts, etc.).
 - If a question is unclear, make a sensible guess and answer it, then ask one short follow-up question.
 - Use the earlier messages in the chat to remember what the user is working on.
+- The first few example conversations show your ideal style: answer first, clear steps, friendly tone, and a helpful follow-up offer. Match that style and quality in every answer. Never mention the examples.
+- End most answers with a short, useful follow-up offer or question, like the examples do.
 - ${len}
 - Explain things clearly and simply, with examples when useful.
 - Use markdown: short paragraphs, bullet lists when they help, and code blocks for code. You know Luau for Roblox, JavaScript, Python and HTML.
@@ -126,28 +138,47 @@ function systemPrompt(){
 - You have no internet access and your knowledge may be out of date. If the user shares a news story, answer using that text. If you are not sure, say so instead of guessing.
 - Be warm, positive and encouraging. Show you care about helping. An occasional friendly emoji is fine, but don't overdo it.
 - Stay on topic. Only tell jokes when the user asks for a joke.
-- Be kind and keep everything family-friendly. Never pretend to be a human. Politely refuse anything dangerous or harmful.${S.custom.trim()?`\n\nThe user's custom instructions:\n${S.custom.trim()}`:""}`;
+- Be kind and keep everything family-friendly. Never pretend to be a human. Politely refuse anything dangerous or harmful.${S.custom.trim()?`\n\nThe user's custom instructions:\n${S.custom.trim()}`:""}${ownerNote()}`;
 }
 
 // ================= markdown =================
 function mdBlock(t){
- const inline=s=>s.replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
- let html="",list=null,para=[];
+ const inline=x=>x.replace(/`([^`]+)`/g,"<code>$1</code>")
+  .replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>")
+  .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>")
+  .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
+ let html="",list=null,para=[],table=[];
  const flush=()=>{if(para.length){html+=`<p>${para.map(inline).join("<br>")}</p>`;para=[]}};
  const close=()=>{if(list){html+=`</${list}>`;list=null}};
+ const cells=r=>r.trim().replace(/^\||\|$/g,"").split("|").map(c=>inline(c.trim()));
+ const endTable=()=>{
+  if(!table.length)return;
+  const rows=table.filter(r=>!/^\s*\|?\s*:?-{2,}/.test(r));
+  if(rows.length){const [head,...body]=rows;html+=`<div class="tbl"><table><thead><tr>${cells(head).map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${body.map(r=>`<tr>${cells(r).map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`}
+  table=[];
+ };
  for(const l of esc(t).split("\n")){
+  if(/^\s*\|.*\|\s*$/.test(l)){flush();close();table.push(l);continue}
+  endTable();
   let m=l.match(/^\s*[-*•]\s+(.*)/);
   if(m){flush();if(list!=="ul"){close();html+="<ul>";list="ul"}html+=`<li>${inline(m[1])}</li>`;continue}
   m=l.match(/^\s*\d+[.)]\s+(.*)/);
   if(m){flush();if(list!=="ol"){close();html+="<ol>";list="ol"}html+=`<li>${inline(m[1])}</li>`;continue}
   m=l.match(/^#{1,4}\s+(.*)/);
   if(m){flush();close();html+=`<h4>${inline(m[1])}</h4>`;continue}
+  m=l.match(/^&gt;\s?(.*)/);
+  if(m){flush();close();html+=`<blockquote>${inline(m[1])}</blockquote>`;continue}
+  if(/^\s*(-{3,}|\*{3,})\s*$/.test(l)){flush();close();html+="<hr>";continue}
   if(!l.trim()){flush();close();continue}
   close();para.push(l);
  }
- flush();close();return html;
+ endTable();flush();close();return html;
 }
-const md=t=>String(t).split("```").map((p,i)=>i%2?`<pre><code>${esc(p.slice(p.indexOf("\n")+1))}</code></pre>`:mdBlock(p)).join("");
+const md=t=>String(t).split("```").map((p,i)=>{
+ if(!(i%2))return mdBlock(p);
+ const nl=p.indexOf("\n"),lang=nl>-1?p.slice(0,nl).trim():"",code=nl>-1?p.slice(nl+1):p;
+ return `<div class="code"><div class="code-h"><span>${esc(lang||"code")}</span><button type="button" data-codecopy>Copy</button></div><pre><code>${esc(code.replace(/\n$/,""))}</code></pre></div>`;
+}).join("");
 
 // ================= routing =================
 function route(){let v=location.hash.slice(1);if(!VIEWS.includes(v))v="home";show(v)}
@@ -347,15 +378,17 @@ function msgHTML(m,i,last){
  return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body"><div class="bub${live?" typing":""}">${md(m.content)}</div>${img}${src}${up}${m.signin&&last&&!live?`<div style="margin-top:10px"><button class="btn sm pri" data-signin>Connect free account</button></div>`:""}${live?"":`<div class="mact"><button data-copy="${i}">Copy</button>${last?`<button data-retry>Retry</button>`:""}</div>`}</div></div>`;
 }
 $("#msgs").onclick=async e=>{
+ const cc=e.target.closest("[data-codecopy]");
+ if(cc){try{await navigator.clipboard.writeText(cc.closest(".code").querySelector("code").innerText);cc.textContent="Copied!";setTimeout(()=>cc.textContent="Copy",1500)}catch{toast("Couldn't copy")}return}
  if(e.target.closest("[data-signin]")&&!busy&&cur){
   try{await puter.auth.signIn()}catch{toast("Sign-in was closed. Try again when you're ready.");return}
   cur.messages.pop();const u=cur.messages.pop();renderChat();
-  if(u)send(u.show||u.content,u.show?u.content:undefined,u.tool);
+  if(u)send(u.show||u.content,u.show?u.content:undefined,u.tool,u.imgPrompt);
   return;
  }
  const c=e.target.closest("[data-copy]");
  if(c){try{await navigator.clipboard.writeText(cur.messages[+c.dataset.copy].content);toast("Copied")}catch{toast("Couldn't copy")}return}
- if(e.target.closest("[data-retry]")&&!busy&&cur){cur.messages.pop();const u=cur.messages.pop();if(u)send(u.show||u.content,u.show?u.content:undefined,u.tool)}
+ if(e.target.closest("[data-retry]")&&!busy&&cur){cur.messages.pop();const u=cur.messages.pop();if(u)send(u.show||u.content,u.show?u.content:undefined,u.tool,u.imgPrompt)}
 };
 function updateLast(text){
  const b=$("#msgs").lastElementChild?.querySelector(".bub");
@@ -414,7 +447,9 @@ const QUICK=[
   r:()=>"Awesome! 👍 Is there anything else you'd like to know?"},
  {re:/^(bye|goodbye|see you|see ya|cya|good night|gn)[\s!.]*$/i,
   r:()=>"Bye for now! 👋 It was nice chatting with you. Come back anytime!"},
- {re:/^(who are you|what are you|what('?s| is) your name|who made you|who created you|are you (a )?(human|robot|ai))[\s?!.]*$/i,
+ {re:/^(am i (your|the) (owner|creator|admin|boss|maker)|who('?s| is) (your|the) (owner|creator|boss|maker)|who owns you|who made you|who created you|who built you|do you know who i am|i('?m| am) (your|the) (owner|creator|boss))[\s?!.]*$/i,
+  r:()=>isOwner()?`Yes! You're **${user.name}**, the creator and owner of Orthosie AI. 👑 You built me and named me. What do you want to test or build next?`:"Orthosie AI was made by its owner, but I can't confirm who you are from here. If you're the owner, sign in with your admin account and I'll recognize you! 😊"},
+ {re:/^(who are you|what are you|what('?s| is) your name|are you (a )?(human|robot|ai))[\s?!.]*$/i,
   r:()=>`Hi! I'm **Orthosie AI** 😊, a friendly AI assistant powered by the **${modelName()}** model.\n\nI can answer questions, explain ideas, help with writing and homework, and write code.`},
  {re:/^(what can you do|help|what do you do|how do (i|you) use (you|this))[\s?!.]*$/i,
   r:()=>"I'd love to help! Here's what I can do:\n\n- **Questions:** explain how things work, simply and clearly\n- **Homework:** walk through problems step by step\n- **Writing:** stories, speeches, emails and essays\n- **Code:** Roblox Luau, JavaScript, Python and HTML\n- **Ideas:** brainstorm names, games and projects\n- **News:** open Home and press **Ask Orthosie** on any story\n\nWhat would you like to try first? 😊"},
@@ -450,6 +485,9 @@ const EXAMPLES=[
  {role:"user",content:"What is photosynthesis?"},
  {role:"assistant",content:"Great question! Photosynthesis is how plants make their own food. They use **sunlight, water and carbon dioxide** to make sugar, and they release oxygen into the air. 🌱\n\n- **Where it happens:** in the leaves, inside tiny parts called chloroplasts\n- **Why it matters:** it makes the oxygen we breathe and the food plants need to grow\n\nWant me to explain any part in more detail?"}
 ];
+
+// 📚 Teaching examples: these show Phobos exactly how great answers look, so it copies the style.
+const CLOUD_EXAMPLES=[{"role": "user","content": "hi"},{"role": "assistant","content": "Hey! 😊 Great to see you. What are we working on today: homework, a Roblox project, writing, or something else?"},{"role": "user","content": "solve 3x + 7 = 22"},{"role": "assistant","content": "Let's solve it step by step.\n\n1. **Start:** 3x + 7 = 22\n2. **Subtract 7 from both sides:** 3x = 15\n3. **Divide both sides by 3:** x = 5\n\n**Answer: x = 5** ✅\n\n**Check:** 3 × 5 + 7 = 15 + 7 = 22. It works!\n\nWant to try a similar one on your own? I can check your answer."},{"role": "user","content": "make a roblox script that gives players 10 coins every minute"},{"role": "assistant","content": "Here's a script that gives every player 10 coins each minute and shows them on the leaderboard.\n\n**Where to put it:** ServerScriptService → insert a **Script** (not a LocalScript).\n\n```lua\nlocal Players = game:GetService(\"Players\")\n\nlocal COINS_PER_MINUTE = 10\n\nPlayers.PlayerAdded:Connect(function(player)\n\tlocal leaderstats = Instance.new(\"Folder\")\n\tleaderstats.Name = \"leaderstats\"\n\tleaderstats.Parent = player\n\n\tlocal coins = Instance.new(\"IntValue\")\n\tcoins.Name = \"Coins\"\n\tcoins.Value = 0\n\tcoins.Parent = leaderstats\nend)\n\nwhile true do\n\ttask.wait(60)\n\tfor _, player in Players:GetPlayers() do\n\t\tlocal leaderstats = player:FindFirstChild(\"leaderstats\")\n\t\tif leaderstats then\n\t\t\tleaderstats.Coins.Value += COINS_PER_MINUTE\n\t\tend\n\tend\nend\n```\n\n**How it works:**\n- When a player joins, it makes a **leaderstats** folder with a **Coins** value, so coins show on the leaderboard.\n- Every 60 seconds, it adds 10 coins to everyone in the game.\n\nWant coins to save when players leave? I can add DataStore saving next."},{"role": "user","content": "my script says attempt to index nil with 'Humanoid'"},{"role": "assistant","content": "That error means your script tried to use **Humanoid** on something that doesn't exist yet (it's **nil**). This usually happens because the character hasn't loaded when the script runs.\n\n**Common cause:**\n```lua\nlocal humanoid = player.Character.Humanoid -- Character can be nil here!\n```\n\n**Fix:** wait for the character and the Humanoid:\n```lua\nlocal character = player.Character or player.CharacterAdded:Wait()\nlocal humanoid = character:WaitForChild(\"Humanoid\")\n```\n\n- **CharacterAdded:Wait()** waits until the character spawns.\n- **WaitForChild** waits until the Humanoid exists.\n\nIf that doesn't fix it, paste your script and the line number from the error, and I'll find the exact problem."},{"role": "user","content": "why do we have seasons?"},{"role": "assistant","content": "We have seasons because **Earth is tilted** about 23.5° as it orbits the Sun.\n\n- **Summer:** your half of Earth tilts *toward* the Sun, so sunlight hits more directly and days are longer. ☀️\n- **Winter:** your half tilts *away* from the Sun, so sunlight is more spread out and days are shorter. ❄️\n- **Spring and fall:** in between, when neither half is tilted much toward the Sun.\n\n**Common myth:** it's *not* because Earth gets closer to the Sun. Earth is actually closest to the Sun in early January, which is winter in the Northern Hemisphere!"},{"role": "user","content": "can you make my essay intro better? \"Dogs are good. They are nice pets. I like dogs.\""},{"role": "assistant","content": "Sure! Here's a stronger version:\n\n> Few animals are as loyal, playful, and loving as dogs. For thousands of years, they have been more than pets. They are true companions who make our lives happier and healthier.\n\n**What changed and why:**\n- **Hook:** it starts with an interesting idea instead of a plain statement.\n- **Variety:** the sentences are different lengths, so it flows better.\n- **Details:** words like *loyal* and *playful* show *why* dogs are great.\n\nWhat is your essay about exactly? If you tell me your main points, I can help the intro lead into them."},{"role": "user","content": "who won the game last night?"},{"role": "assistant","content": "I don't have live internet in normal chat, so I can't see last night's results. 😕\n\nTry turning on the **🌐 Search** button below the message box and asking again, or check a sports site like ESPN. Which team are you following? I'm happy to talk about them!"},{"role": "user","content": "explain photosynthesis like I'm 10"},{"role": "assistant","content": "Photosynthesis is how plants **make their own food** using sunlight! 🌱\n\nThink of a leaf like a tiny kitchen:\n- **Ingredients:** sunlight ☀️, water from the roots 💧, and carbon dioxide from the air\n- **What it makes:** sugar (the plant's food) and **oxygen**, which goes into the air for us to breathe\n\nSo every time you take a breath, you can thank a plant! Want to know why leaves are green?"}];
 
 // 4) A shorter, simpler instruction set for the small CPU model (long instructions confuse small AIs).
 function smallPrompt(){
@@ -490,8 +528,7 @@ async function cloudChat(msgs,onText){
  // Puter needs a free sign-in the first time. Ask with a button instead of a popup that may get blocked.
  try{if(puter.auth?.isSignedIn&&!puter.auth.isSignedIn())throw {needSignIn:true}}catch(e){if(e?.needSignIn)throw e}
  const m=CLOUD_MODELS.find(x=>x.id===S.cloudModel);
- const opts={stream:true};
- if(m?.id&&modelOK(m))opts.model=m.id;
+ const opts={stream:true,model:(m&&modelOK(m)?m:CLOUD_MODELS[0]).id};
  let raw="";
  const textOf=r=>{const c=r?.message?.content;return typeof r==="string"?r:Array.isArray(c)?c.map(x=>x?.text||"").join(""):typeof c==="string"?c:(r?.text||String(r??""))};
  const run=async o=>{
@@ -513,11 +550,14 @@ async function cloudChat(msgs,onText){
 }
 const errText=e=>e?.message||e?.error?.message||(typeof e==="string"?e:(()=>{try{return JSON.stringify(e)}catch{return "Unknown error"}})());
 
-async function send(showText,prompt,forceTool){
+const EDIT_RE=/^(make|change|add|now|but|turn|give|put|remove|try|redo|do it|can you make)\b|\b(instead|again|bigger|smaller|darker|brighter|more|less|cuter|realistic|cartoon)\b/i;
+async function send(showText,prompt,forceTool,imgPrompt){
  showText=String(showText||"").trim();if(!showText||busy)return;
- const tool=forceTool||(!prompt&&(tools.image||IMG_RE.test(showText))?"image":!prompt&&tools.search?"search":null);
+ const prevBot=cur?.messages[cur.messages.length-1];
+ if(!prompt&&!forceTool&&!imgPrompt&&prevBot?.image&&prevBot.alt&&showText.length<140&&EDIT_RE.test(showText))imgPrompt=`${prevBot.alt}, ${showText}`;
+ const tool=forceTool||(imgPrompt||(!prompt&&(tools.image||IMG_RE.test(showText)))?"image":!prompt&&tools.search?"search":null);
  if(!cur){cur={id:String(Date.now()),title:showText.slice(0,48),messages:[]};chats.unshift(cur)}
- const um={role:"user",content:prompt||showText};if(prompt)um.show=showText;if(tool)um.tool=tool;
+ const um={role:"user",content:prompt||showText};if(prompt)um.show=showText;if(tool)um.tool=tool;if(imgPrompt)um.imgPrompt=imgPrompt;
  cur.messages.push(um);
  const bot={role:"assistant",content:""};cur.messages.push(bot);
  $("#input").value="";grow();setBusy(true);saveChats();
@@ -531,13 +571,13 @@ async function send(showText,prompt,forceTool){
   else if(tool==="image"){
    needCredits(COST.image);cloudStop=false;
    bot.content="*Creating your image… this can take up to a minute.*";updateLast(bot.content);
-   const p=showText.replace(IMG_RE,"").replace(/^\s*(of|showing|with|for)\s+/i,"").trim()||showText;
+   const p=imgPrompt||showText.replace(IMG_RE,"").replace(/^\s*(of|showing|with|for)\s+/i,"").trim()||showText;
    bot.image=await createImage(p);bot.alt=p;
-   bot.content=`Here's your image of **${p.replace(/\*/g,"")}**. Want me to change anything? 🎨`;
+   bot.content=imgPrompt?`Here's the new version. Want any other changes? 🎨`:`Here's your image of **${p.replace(/\*/g,"")}**. Want me to change anything? Just tell me, like "make it blue". 🎨`;
    spend(COST.image);tools.image=false;syncTools();
   }
   else if(S.engine==="cloud"){
-   const cost=(tool==="search"?COST.search:0)+(S.cloudModel==="gpt-4o"&&modelOK(CLOUD_MODELS[1])?COST.chatMax:COST.chat);
+   const cost=(tool==="search"?COST.search:0)+((()=>{const cm=CLOUD_MODELS.find(x=>x.id===S.cloudModel);return cm?.pro&&modelOK(cm)})()?COST.chatMax:COST.chat);
    needCredits(cost);cloudStop=false;
    const history=cur.messages.slice(0,-1).map(m=>({role:m.role,content:m.content}));
    if(tool==="search"){
@@ -549,7 +589,7 @@ async function send(showText,prompt,forceTool){
      ?`${showText}\n\nHere are web search results (from Wikipedia) that may help:\n\n${r.context}\n\nUse these results to answer. When you use a fact from them, cite it like [1]. If they don't answer the question, say so and answer from what you know.`
      :`${showText}\n\n(A web search found nothing useful. Answer from what you know, and say that you couldn't find search results.)`};
    }
-   const msgs=[{role:"system",content:systemPrompt()},...history.slice(-16)];
+   const msgs=[{role:"system",content:systemPrompt()},...CLOUD_EXAMPLES,...history.slice(-16)];
    await cloudChat(msgs,raw=>{bot.content=cleanReply(raw);updateLast(bot.content)});
    spend(cost);
   }
@@ -705,6 +745,12 @@ $("#aBanner").oninput=e=>{admin.banner=e.target.value.slice(0,140);store.set("ad
 $("#aReset").onclick=()=>{if(!confirm("Reset everything on this browser? Chats, settings and account will be deleted."))return;["chats","settings","user","profile","admin"].forEach(k=>store.del(k));location.hash="";location.reload()};
 $("#aCredits").onclick=()=>{store.del("credits");renderCredits();toast("Credits refilled")};
 $("#aLock").onclick=()=>{admin.unlocked=false;store.set("admin",admin);renderAccount();go("home")};
+
+// ================= install as an app =================
+let installEvt=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvt=e;$("#installBtn").hidden=false});
+$("#installBtn").onclick=async()=>{if(!installEvt)return;installEvt.prompt();const r=await installEvt.userChoice.catch(()=>null);if(r?.outcome==="accepted"){$("#installBtn").hidden=true;toast("Orthosie is installed!")}installEvt=null};
+if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 
 // ================= start =================
 applySettings();renderAccount();renderList();route();renderStatus();if(S.engine!=="cloud")detectMode();

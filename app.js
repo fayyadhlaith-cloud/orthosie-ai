@@ -21,13 +21,16 @@ const MODELS=[
 ];
 const CPU_MODEL="onnx-community/Qwen2.5-0.5B-Instruct";
 // ☁️ Cloud models run through Puter.js (https://puter.com): free, no API key, no download.
+// ☁️ Phobos 1.2 runs on Pollinations (free, no sign-in). Phobos 1.3 runs on GPT-5 through Puter (free account needed).
 const CLOUD_MODELS=[
- {id:"gpt-4.1",name:"Phobos 1.2",desc:"Fast and smart. Great for everyday questions, homework, writing and code.",cost:2,pro:false},
- {id:"gpt-5",name:"Phobos 1.3",desc:"Our smartest model. It thinks before it answers, so it's best for hard problems, big projects and tricky code.",cost:4,pro:false,isNew:true,slow:true}
+ {id:"pollinations",provider:"pollinations",name:"Phobos 1.2",desc:"Fast and smart, with no sign-in needed. Great for everyday questions, homework, writing and code.",cost:2,pro:false},
+ {id:"gpt-5",provider:"puter",name:"Phobos 1.3",desc:"Our smartest model. It thinks before it answers, so it's best for hard problems, big projects and tricky code. Needs a free Puter account the first time.",cost:4,pro:false,isNew:true,slow:true}
 ];
+const POLL_TEXT="https://text.pollinations.ai/openai";
+const POLL_IMG="https://image.pollinations.ai/prompt/";
 const PLANS=[
- {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["30 credits every day","Phobos 1.2 and Phobos 1.3","Web search with sources","Create images","Private on-device mode"]},
- {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who chat a lot.",feats:["Everything in Free","500 credits every day","Use Phobos 1.3 all day","Longer, more detailed answers","Priority support"],hot:true},
+ {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["100 credits every day","Phobos 1.2 and Phobos 1.3","Web search with sources","Create images","Private on-device mode"]},
+ {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who chat a lot.",feats:["Everything in Free","1,000 credits every day","Use Phobos 1.3 all day","Longer, more detailed answers","Priority support"],hot:true},
  {id:"ultra",name:"Ultra",price:"$10",per:"/month",blurb:"The complete Orthosie experience.",feats:["Everything in Pro","Unlimited credits","Early access to new models","New features first","Ultra badge on your account"]}
 ];
 const FEEDS={
@@ -63,9 +66,9 @@ const strip=h=>{try{return new DOMParser().parseFromString(String(h||""),"text/h
 function ago(d){if(!d)return "";const s=String(d);const t=/^\d{4}-\d\d-\d\d \d/.test(s)?new Date(s.replace(" ","T")+"Z"):new Date(s);const m=Math.round((Date.now()-t)/60000);if(!isFinite(m))return "";if(m<60)return Math.max(m,1)+" min ago";const h=Math.round(m/60);if(h<24)return h+" hr ago";return Math.round(h/24)+" days ago"}
 
 // ================= state =================
-const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,custom:"",model:MODELS[1].id,engine:"cloud",cloudModel:"gpt-4.1"};
+const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,custom:"",model:MODELS[1].id,engine:"cloud",cloudModel:"pollinations"};
 let S={...DEFAULTS,...store.get("settings",{})};
-if(!CLOUD_MODELS.some(m=>m.id===S.cloudModel))S.cloudModel="gpt-4.1";   // Phobos 1.1 was retired, so move everyone to Phobos 1.2
+if(!CLOUD_MODELS.some(m=>m.id===S.cloudModel))S.cloudModel="pollinations";   // older versions used other brains for Phobos 1.2
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,forceCpu:false,banner:""});
 let cur=null,busy=false,view="home",newsTab="Top",authMode="signup";
 let cloudStopFn=null,cloudStop=false,mode=null,webllm=null,engine=null,loaded=null,tf=null,cpuGen=null,cpuStopper=null;
@@ -81,9 +84,9 @@ function saveChats(){
 }
 
 // ================= credits =================
-// Free: 30 a day, Pro: 500 a day, Ultra: unlimited. They refill at midnight.
+// Free: 100 a day, Pro: 1,000 a day, Ultra: unlimited. They refill at midnight.
 // A chat message costs 1 (2 on Phobos 1.2), a web search costs 2, and an image costs 5. On-device AI is free.
-const LIMITS={free:30,pro:500,ultra:Infinity};
+const LIMITS={free:100,pro:1000,ultra:Infinity};
 const COST={chat:1,chatMax:2,search:2,image:5};
 function creditState(){let c=store.get("credits",{day:"",used:0});const d=new Date().toDateString();if(c.day!==d)c={day:d,used:0};return c}
 const creditLimit=()=>LIMITS[user?.plan||"free"]??LIMITS.free;
@@ -290,17 +293,20 @@ async function shrinkImage(src){
  }catch{return src}
 }
 async function createImage(p){
- if(location.protocol==="file:")throw new Error("Image creation only works on the website. Open https://fayyadhlaith-cloud.github.io/orthosie-ai/ in Chrome.");
- if(!window.puter?.ai?.txt2img)throw new Error("Image creation couldn't load. Refresh the page and try again.");
- try{if(puter.auth?.isSignedIn&&!puter.auth.isSignedIn())throw {needSignIn:true}}catch(e){if(e?.needSignIn)throw e}
- let timer;
- const guard=new Promise((_,rej)=>{cloudStopFn=()=>rej(new Error("stopped"));timer=setTimeout(()=>rej(new Error("timeout")),90000)});
- try{
-  const img=await Promise.race([puter.ai.txt2img(p),guard]);
-  const src=typeof img==="string"?img:(img?.src||"");
-  if(!/^(data:image\/|https:\/\/)/.test(src))throw new Error("No image came back. Try describing it a different way.");
-  return await shrinkImage(src);
- }finally{clearTimeout(timer)}
+ let timer;const ctrl=new AbortController();
+ const guard=new Promise((_,rej)=>{cloudStopFn=()=>{ctrl.abort();rej(new Error("stopped"))};timer=setTimeout(()=>{ctrl.abort();rej(new Error("timeout"))},90000)});
+ guard.catch(()=>{});
+ const url=POLL_IMG+encodeURIComponent(p.slice(0,500))+"?width=1024&height=1024&nologo=true&safe=true&seed="+Math.floor(Math.random()*1e9);
+ const job=(async()=>{
+  const r=await fetch(url,{signal:ctrl.signal});
+  if(r.status===429)throw new Error("busy");
+  if(!r.ok)throw new Error("The image service had a problem ("+r.status+"). Try again in a moment.");
+  const b=await r.blob();
+  if(!b.type.startsWith("image/"))throw new Error("No image came back. Try describing it a different way.");
+  return await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(new Error("Couldn't read the image."));fr.readAsDataURL(b)});
+ })();
+ job.catch(()=>{});
+ try{return await shrinkImage(await Promise.race([job,guard]))}finally{clearTimeout(timer)}
 }
 
 const newsMem={};
@@ -380,7 +386,7 @@ $("#msgs").onclick=async e=>{
  const cc=e.target.closest("[data-codecopy]");
  if(cc){try{await navigator.clipboard.writeText(cc.closest(".code").querySelector("code").innerText);cc.textContent="Copied!";setTimeout(()=>cc.textContent="Copy",1500)}catch{toast("Couldn't copy")}return}
  if(e.target.closest("[data-signin]")&&!busy&&cur){
-  try{await puter.auth.signIn()}catch{toast("Sign-in was closed. Try again when you're ready.");return}
+  try{await loadPuter();await puter.auth.signIn()}catch{toast("Sign-in was closed. Try again when you're ready.");return}
   cur.messages.pop();const u=cur.messages.pop();renderChat();
   if(u)send(u.show||u.content,u.show?u.content:undefined,u.tool,u.imgPrompt);
   return;
@@ -521,9 +527,46 @@ async function typeOut(bot,text){
 }
 
 // ☁️ Cloud AI through Puter.js
+// Puter is only loaded when someone uses Phobos 1.3, so nobody else ever sees it.
+let puterP=null;
+function loadPuter(){
+ if(window.puter?.ai)return Promise.resolve();
+ if(!puterP)puterP=new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="https://js.puter.com/v2/";sc.onload=()=>res();sc.onerror=()=>{puterP=null;rej(new Error("Phobos 1.3 couldn't load. Check your internet connection, then try again."))};document.head.appendChild(sc)});
+ return puterP;
+}
+// Reads a streamed answer from Pollinations (no account or key needed).
+async function pollChat(msgs,onText){
+ const ctrl=new AbortController();let raw="",timer;
+ const stopP=new Promise((_,rej)=>{cloudStopFn=()=>{ctrl.abort();rej(new Error("stopped"))};timer=setTimeout(()=>{if(!raw){ctrl.abort();rej(new Error("timeout"))}},45000)});
+ stopP.catch(()=>{});
+ const go=async model=>{
+  const r=await fetch(POLL_TEXT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model,stream:true,messages:msgs}),signal:ctrl.signal});
+  if(r.status===429)throw new Error("busy");
+  if(!r.ok)throw Object.assign(new Error("The AI service had a problem ("+r.status+"). Please try again."),{status:r.status});
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
+  while(true){
+   const {done,value}=await rd.read();if(done)break;
+   buf+=dec.decode(value,{stream:true});
+   let i;
+   while((i=buf.indexOf("\n"))>=0){
+    const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
+    if(!line.startsWith("data:"))continue;
+    const d=line.slice(5).trim();if(!d||d==="[DONE]")continue;
+    try{const t=JSON.parse(d).choices?.[0]?.delta?.content||"";if(t){raw+=t;onText(raw)}}catch{}
+   }
+   if(cloudStop){ctrl.abort();break}
+  }
+ };
+ const job=(async()=>{try{await go("openai-fast")}catch(e){if(e.status>=400&&e.status<500&&!raw)await go("openai");else throw e}})();
+ job.catch(()=>{});
+ try{await Promise.race([job,stopP])}finally{clearTimeout(timer)}
+ return raw;
+}
 async function cloudChat(msgs,onText){
- if(location.protocol==="file:")throw new Error("The cloud AI only works on the website. Open https://fayyadhlaith-cloud.github.io/orthosie-ai/ in Chrome.");
- if(!window.puter?.ai)throw new Error("The cloud AI couldn't load. Check your internet connection, then refresh the page.");
+ const pick=CLOUD_MODELS.find(x=>x.id===S.cloudModel)||CLOUD_MODELS[0];
+ if(pick.provider==="pollinations")return pollChat(msgs,onText);
+ if(location.protocol==="file:")throw new Error("Phobos 1.3 only works on the website. Open https://fayyadhlaith-cloud.github.io/orthosie-ai/ in Chrome.");
+ await loadPuter();
  // Puter needs a free sign-in the first time. Ask with a button instead of a popup that may get blocked.
  try{if(puter.auth?.isSignedIn&&!puter.auth.isSignedIn())throw {needSignIn:true}}catch(e){if(e?.needSignIn)throw e}
  const m=CLOUD_MODELS.find(x=>x.id===S.cloudModel);
@@ -630,6 +673,7 @@ async function send(showText,prompt,forceTool,imgPrompt){
   if(e?.noCredits){bot.content=`You've used your credits for today. They refill at midnight. 🌙\n\nWant more right now? **Pro** gives you 500 credits a day, and **Ultra** is unlimited.`;bot.upgrade=true}
   else if(e?.needSignIn){bot.content="To chat with Phobos, connect your free account first. It only takes a few seconds and you only do it once. 😊";bot.signin=true}
   else if(errText(e)==="stopped"){}
+  else if(errText(e)==="busy"){bot.content="Phobos is getting a lot of questions right now. 😅 Wait a few seconds, then press **Retry** below.";}
   else if(errText(e)==="timeout"){bot.content=bot.image?bot.content:"Sorry, the AI is taking too long to answer right now. 😕 Press **Retry** below to try again.";}
   else bot.content=bot.content||"Sorry, something went wrong 😕\n\n"+errText(e)+"\n\nTry refreshing the page. If it keeps happening, you can switch how Orthosie runs on the Models page.";
  }

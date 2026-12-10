@@ -29,7 +29,7 @@ const CLOUD_MODELS=[
 const POLL_TEXT="https://text.pollinations.ai/openai";
 const POLL_IMG="https://image.pollinations.ai/prompt/";
 const PLANS=[
- {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["100 credits every day","Phobos 1.2 and Phobos 1.3","Web search with sources","Create images","Private on-device mode"]},
+ {id:"free",name:"Free",price:"$0",per:"forever",blurb:"Everything you need to get started.",feats:["100 credits every day","Phobos 1.2 and Phobos 1.3","Web search with sources","Create images","Chat history saved"]},
  {id:"pro",name:"Pro",price:"$5",per:"/month",blurb:"For people who chat a lot.",feats:["Everything in Free","1,000 credits every day","Use Phobos 1.3 all day","Longer, more detailed answers","Priority support"],hot:true},
  {id:"ultra",name:"Ultra",price:"$10",per:"/month",blurb:"The complete Orthosie experience.",feats:["Everything in Pro","Unlimited credits","Early access to new models","New features first","Ultra badge on your account"]}
 ];
@@ -68,8 +68,10 @@ function ago(d){if(!d)return "";const s=String(d);const t=/^\d{4}-\d\d-\d\d \d/.
 // ================= state =================
 const DEFAULTS={theme:"dark",size:"16px",length:"normal",temp:0.7,enter:true,custom:"",model:MODELS[1].id,engine:"cloud",cloudModel:"pollinations"};
 let S={...DEFAULTS,...store.get("settings",{})};
-if(!CLOUD_MODELS.some(m=>m.id===S.cloudModel))S.cloudModel="pollinations";   // older versions used other brains for Phobos 1.2
-let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,forceCpu:false,banner:""});
+if(!CLOUD_MODELS.some(m=>m.id===S.cloudModel))S.cloudModel="pollinations";
+S.engine="cloud";   // on-device (download) mode was removed: Orthosie always runs in the cloud   // older versions used other brains for Phobos 1.2
+let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,banner:""});
+admin.forceCpu=false;
 let cur=null,busy=false,view="home",newsTab="Top",authMode="signup";
 let cloudStopFn=null,cloudStop=false,mode=null,webllm=null,engine=null,loaded=null,tf=null,cpuGen=null,cpuStopper=null;
 const saveS=()=>store.set("settings",S);
@@ -689,26 +691,12 @@ $("#form").addEventListener("submit",e=>{e.preventDefault();if(busy){if(S.engine
 
 // ================= models =================
 async function renderModels(){
- const cloud=S.engine==="cloud";
- $("#deviceCard").innerHTML=`<b>How should Orthosie run?</b>
- <div class="grid" style="margin-top:12px">
-  <button class="q${cloud?" on":""}" data-engine="cloud" style="${cloud?"border-color:var(--acc)":""}"><small>${cloud?"IN USE · ":""}RECOMMENDED</small><span>☁️ Cloud AI</span><span class="muted small" style="font-weight:400">No download, smartest answers, works on any device. Chats are processed online by Puter.</span></button>
-  <button class="q" data-engine="local" style="${!cloud?"border-color:var(--acc)":""}"><small>${!cloud?"IN USE · ":""}PRIVATE</small><span>💻 On this device</span><span class="muted small" style="font-weight:400">Works offline and chats never leave your computer, but the AI downloads once (0.5 to 2 GB).</span></button>
- </div>`;
- if(cloud){
-  $("#modelList").innerHTML=CLOUD_MODELS.map(m=>{
-   const on=m.id===S.cloudModel,locked=!modelOK(m);
-   return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.isNew?'<span class="badge" style="background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc2)">NEW</span>':""}${m.pro?'<span class="badge">PRO</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)} <b>${m.cost} credits</b> per message.</p></div>${locked?`<a class="btn sm" href="#plans">Upgrade to use</a>`:on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-cloud="${esc(m.id)}">Use this model</button>`}</div>`;
-  }).join("");
-  return;
- }
- await detectMode();
- $("#modelList").innerHTML=`<p class="muted small" style="margin:0">${mode==="gpu"?"Your graphics card (GPU) supports fast mode, so you can use every model.":"No supported graphics card (GPU) was found, so Orthosie uses a light model on your processor (CPU). It works, just slower."}</p>`+MODELS.map(m=>{
-  const on=m.id===S.model&&mode==="gpu",locked=!modelOK(m);
-  return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.pro?'<span class="badge">PRO</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)} Download: ${esc(m.size)}.</p></div>${mode==="cpu"?`<button class="btn sm" disabled>Needs a GPU</button>`:locked?`<a class="btn sm" href="#plans">Upgrade to use</a>`:on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-model="${m.id}">Use this model</button>`}</div>`;
- }).join("")+(mode==="cpu"?`<div class="card model"><div class="info"><h4>Orthosie Lite (CPU)<span class="badge cur">IN USE</span></h4><p class="muted small" style="margin:0">The model used on computers without a supported GPU. Download: ~500 MB.</p></div></div>`:"");
+ $("#deviceCard").innerHTML=`<b>☁️ Runs in the cloud</b><p class="muted small" style="margin:4px 0 0">No download and no setup. Orthosie works on any computer, tablet or phone.</p>`;
+ $("#modelList").innerHTML=CLOUD_MODELS.map(m=>{
+  const on=m.id===S.cloudModel;
+  return `<div class="card model"><div class="info"><h4>${esc(m.name)}${m.isNew?'<span class="badge" style="background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc2)">NEW</span>':""}${on?'<span class="badge cur">IN USE</span>':""}</h4><p class="muted small" style="margin:0">${esc(m.desc)} <b>${m.cost} credits</b> per message.</p></div>${on?`<button class="btn sm" disabled>Selected</button>`:`<button class="btn sm pri" data-cloud="${esc(m.id)}">Use this model</button>`}</div>`;
+ }).join("");
 }
-$("#deviceCard").onclick=e=>{const b=e.target.closest("[data-engine]");if(!b||busy)return;S.engine=b.dataset.engine;saveS();renderStatus();renderModels();toast(S.engine==="cloud"?"Using Cloud AI. No download needed!":"Using on-device AI. It downloads with your next message.")};
 $("#modelList").onclick=e=>{const c=e.target.closest("[data-cloud]");if(c&&!busy){S.cloudModel=c.dataset.cloud;saveS();renderModels();toast("Model changed!");return}const b=e.target.closest("[data-model]");if(!b||busy)return;S.model=b.dataset.model;saveS();renderModels();toast("Model changed. It loads with your next message.")};
 
 // ================= plans =================
@@ -736,7 +724,6 @@ const bindSet=(id,key,ev="change",fn=v=>v)=>$(id).addEventListener(ev,e=>{S[key]
 bindSet("#sTheme","theme");bindSet("#sSize","size");bindSet("#sLength","length");bindSet("#sTemp","temp","input",Number);bindSet("#sEnter","enter");bindSet("#sCustom","custom","input");
 $("#sExport").onclick=async()=>{const txt=chats.map(c=>`# ${c.title}\n\n`+c.messages.map(m=>`${m.role==="user"?"You":"Orthosie"}: ${m.show||m.content}`).join("\n\n")).join("\n\n---\n\n");try{await navigator.clipboard.writeText(txt||"No chats yet.");toast("Chats copied")}catch{toast("Couldn't copy")}};
 $("#sClear").onclick=()=>{if(busy||!confirm("Delete all chats? This can't be undone."))return;chats=[];cur=null;saveChats();renderList();toast("All chats deleted")};
-$("#sClearAI").onclick=async()=>{if(busy||!confirm("Delete the downloaded AI files? They'll download again next time you chat."))return;try{const ks=await caches.keys();await Promise.all(ks.filter(k=>/webllm|transformers|tvmjs|mlc/i.test(k)).map(k=>caches.delete(k)));engine=null;loaded=null;cpuGen=null;toast("AI files deleted")}catch{toast("Couldn't delete the AI files")}};
 
 // ================= auth (preview: saved in this browser only) =================
 function openAuth(m){
@@ -776,16 +763,14 @@ function renderAdmin(){
  $("#adminLock").hidden=admin.unlocked;$("#adminPanel").hidden=!admin.unlocked;
  if(!admin.unlocked)return;
  const msgs=chats.reduce((n,c)=>n+c.messages.length,0);
- const stats=[[chats.length,"Chats"],[msgs,"Messages"],[user?planName():"None","Account plan"],[S.engine==="cloud"?"Cloud":mode==="gpu"?"GPU":mode==="cpu"?"CPU":"…","AI mode"],[(S.engine==="cloud"?(CLOUD_MODELS.find(m=>m.id===S.cloudModel)||CLOUD_MODELS[0]):(MODELS.find(m=>m.id===S.model)||{})).name||"-","Selected model"]];
+ const stats=[[chats.length,"Chats"],[msgs,"Messages"],[user?planName():"None","Account plan"],["Cloud","AI mode"],[(S.engine==="cloud"?(CLOUD_MODELS.find(m=>m.id===S.cloudModel)||CLOUD_MODELS[0]):(MODELS.find(m=>m.id===S.model)||{})).name||"-","Selected model"]];
  $("#adminStats").innerHTML=stats.map(([v,l])=>`<div class="card stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
- if(navigator.storage?.estimate)navigator.storage.estimate().then(s=>{$("#adminStats").insertAdjacentHTML("beforeend",`<div class="card stat"><b>${Math.round((s.usage||0)/1048576)} MB</b><span>Storage used (AI files)</span></div>`)}).catch(()=>{});
- $("#aPlan").value=user?.plan||"free";$("#aCpu").checked=!!admin.forceCpu;$("#aBanner").value=admin.banner||"";
+ $("#aPlan").value=user?.plan||"free";$("#aBanner").value=admin.banner||"";
  const check=[[true,"Admin code hidden and set"],[!!(CONFIG.payLinks.pro&&CONFIG.payLinks.ultra),"Add Stripe Payment Links in app.js"],[location.protocol==="https:","Put the site online (GitHub Pages)"],[false,"Connect real accounts (Firebase)"]];
  $("#adminChecklist").innerHTML=check.map(([ok,t])=>`<div class="row"><div class="t"><b>${esc(t)}</b></div><span class="badge${ok?" cur":""}">${ok?"DONE":"TO DO"}</span></div>`).join("");
 }
 $("#adminForm").onsubmit=async e=>{e.preventDefault();if(await isAdminCode($("#adminCode").value)){admin.unlocked=true;store.set("admin",admin);$("#adminCode").value="";renderAccount();renderAdmin();toast("Admin panel unlocked")}else toast("Wrong code")};
 $("#aPlan").onchange=e=>{if(!user){toast("Sign up first, then pick a plan.");e.target.value="free";openAuth("signup");return}user.plan=e.target.value;store.set("user",user);store.set("profile",user);renderAccount();renderAdmin();toast(`Plan set to ${planName()}`)};
-$("#aCpu").onchange=e=>{admin.forceCpu=e.target.checked;store.set("admin",admin);mode=null;engine=null;loaded=null;detectMode().then(renderAdmin);toast(admin.forceCpu?"CPU mode forced":"CPU mode off")};
 $("#aBanner").oninput=e=>{admin.banner=e.target.value.slice(0,140);store.set("admin",admin);renderAccount()};
 $("#aReset").onclick=()=>{if(!confirm("Reset everything on this browser? Chats, settings and account will be deleted."))return;["chats","settings","user","profile","admin"].forEach(k=>store.del(k));location.hash="";location.reload()};
 $("#aCredits").onclick=()=>{store.del("credits");renderCredits();toast("Credits refilled")};

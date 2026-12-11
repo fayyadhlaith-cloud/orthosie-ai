@@ -1,0 +1,32 @@
+HOW TO TRAIN YOUR OWN PHOBOS
+============================
+
+What's in this folder
+- phobos_data.jsonl     302 example conversations that teach Phobos who it is and how to answer
+- Train_Phobos.ipynb    the Google Colab notebook that trains Phobos on Google's free GPU
+- Modelfile             runs your trained Phobos in Ollama on your PC
+- system_prompt.txt     Phobos's personality instructions
+
+PART 1: Train Phobos (about 30-60 minutes, free)
+1. Go to colab.research.google.com and sign in with your Google account.
+2. Click File -> Upload notebook, and pick Train_Phobos.ipynb from this folder.
+3. Click Runtime -> Change runtime type -> T4 GPU -> Save.
+4. Click the play button on each cell, one at a time, from top to bottom.
+   - Step 2 asks you to upload phobos_data.jsonl from this folder.
+   - Step 5 is the training. Watch the "loss" number go down.
+   - Step 6 lets you chat with your new Phobos!
+   - Step 7 downloads your Phobos file (.gguf, about 1 GB).
+
+PART 2: Run Phobos on your PC with Ollama
+1. Put the downloaded .gguf file in this folder and rename it to phobos.gguf
+2. Open this folder in File Explorer, click the address bar, type cmd, and press Enter.
+3. Type:  ollama create phobos -f Modelfile   and press Enter.
+4. Type:  ollama run phobos   and start chatting!
+   (On an older PC it will be slow, but it works, and it's 100% yours.)
+
+PART 3 (optional): Share it on Hugging Face
+- Follow Step 8 in the notebook. Keep your Hugging Face token secret.
+
+Tips
+- Want Phobos to know more? Add more examples to phobos_data.jsonl and train again.
+- Free Colab can disconnect if you leave it idle for a long time. Just run the cells again.

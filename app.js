@@ -467,7 +467,7 @@ function streamOnce(msgs,onText,attempt){
    try{
     const headers={"Content-Type":"application/json"};if(KEY)headers.Authorization="Bearer "+KEY;
     const r=await fetch(TEXT_API,{method:"POST",headers,signal:ctrl.signal,
-     body:JSON.stringify({model:attempt===1?"openai":"openai-fast",messages:msgs,stream:true})});
+     body:JSON.stringify({model:attempt%2?"openai":"openai-fast",messages:msgs,stream:true})});
     if(r.status===402||r.status===429){
      let wait=0;try{const m=(await r.text()).match(/Retry after (\d+)s/i);if(m)wait=+m[1]}catch{}
      return finish(Object.assign(new Error("cooldown"),{kind:wait?"cooldown":"busy",wait}));
@@ -505,13 +505,15 @@ function waitFor(sec,onWait){
 async function streamChat(msgs,onText,onWait){
  const gap=FREE_GAP-(Date.now()-lastAnswerAt);
  if(gap>1000)await waitFor(gap/1000,onWait);
- let last,cooldowns=0;
- for(let a=0;a<3;a++){
+ // Keeps trying for up to about 3 minutes before giving up, so "busy" errors are rare.
+ const started=Date.now();let last;
+ for(let a=0;a<8;a++){
   try{const out=await streamOnce(msgs,onText,a);lastAnswerAt=Date.now();return out}
   catch(e){
-   last=e;if(e.kind==="stopped"||e.partial)throw e;
-   if(e.kind==="cooldown"&&cooldowns<2&&e.wait<=90){cooldowns++;a--;await waitFor(e.wait+1,onWait);continue}
-   if(a<2)await sleep(e.kind==="busy"?2500*(a+1):1200);
+   last=e;if(e.kind==="stopped"||e.partial||e.kind==="offline"&&!navigator.onLine)throw e;
+   if(Date.now()-started>180000)break;
+   let wait=e.kind==="cooldown"?Math.min(e.wait||46,90)+1:e.kind==="busy"?(KEY?4:46):[3,5,8,12,15,20,25][Math.min(a,6)];
+   await waitFor(wait,onWait);
   }
  }
  throw last;
@@ -525,10 +527,10 @@ async function shrinkImage(src){
   return c.toDataURL("image/jpeg",0.86);
  }catch{return src}
 }
-async function makeImage(prompt){
- for(let a=0;a<2;a++){
+async function makeImage(prompt,ctl){
+ for(let a=0;a<3;a++){
   const ctrl=new AbortController();let timer;
-  const guard=new Promise((_,rej)=>{stopFn=()=>{ctrl.abort();rej(Object.assign(new Error("stopped"),{kind:"stopped"}))};timer=setTimeout(()=>{ctrl.abort();rej(Object.assign(new Error("timeout"),{kind:"timeout"}))},90000)});
+  const guard=new Promise((_,rej)=>{const stop=()=>{ctrl.abort();rej(Object.assign(new Error("stopped"),{kind:"stopped"}))};if(ctl)ctl.stop=stop;else stopFn=stop;timer=setTimeout(()=>{ctrl.abort();rej(Object.assign(new Error("timeout"),{kind:"timeout"}))},90000)});
   guard.catch(()=>{});
   const job=(async()=>{
    const [w,h]=SIZES[S.imgSize]||SIZES.square;
@@ -542,8 +544,8 @@ async function makeImage(prompt){
   })();
   job.catch(()=>{});
   try{return await shrinkImage(await Promise.race([job,guard]))}
-  catch(e){if(e.kind==="stopped"||a===1)throw e.kind?e:Object.assign(e,{kind:"offline"});await sleep(e.kind==="busy"?8000:2000)}
-  finally{clearTimeout(timer);stopFn=null}
+  catch(e){if(e.kind==="stopped"||a===2)throw e.kind?e:Object.assign(e,{kind:"offline"});await sleep(e.kind==="busy"?6000*(a+1):2500)}
+  finally{clearTimeout(timer);if(!ctl)stopFn=null}
  }
 }
 
@@ -600,6 +602,7 @@ async function send(text,opt={}){
    bot.status=pickOne(["Creating your image… 🎨","Painting your picture… 🖌️","Bringing your idea to life… ✨","Mixing the colors… 🎨"]);paintLast(bot);
    const p=imgPrompt||cleanImgPrompt(text);
    bot.image=await makeImage(buildImgPrompt(p));bot.alt=p;bot.status="";
+   gdb.put({id:uid(),src:bot.image,prompt:p,style:S.imgStyle,size:S.imgSize,t:Date.now()}).catch(()=>{});
    bot.content=imgPrompt?"Here's the new version! Want any other changes? 🎨":`Here's your image of **${p.replace(/\*/g,"")}**. Want changes? Just tell me, like "make it blue". 🎨`;
    spend(IMAGE_COST);setImgMode(false);
   }else{
@@ -734,13 +737,79 @@ $("#form").addEventListener("submit",e=>{e.preventDefault();if(busy)stopFn?.();e
 $("#imgTool").onclick=()=>{setImgMode(!imgMode);$("#input").focus()};
 $("#styleSeg").onclick=e=>{const b=e.target.closest("[data-style]");if(!b)return;S.imgStyle=b.dataset.style;saveS();renderImgOpts()};
 $("#imgSize").onchange=e=>{S.imgSize=e.target.value;saveS()};
-$("#newChat").onclick=()=>{if(busy)return;cur=null;setImgMode(false);renderList();renderChat();closeSide();$("#input").focus()};
+$("#newChat").onclick=()=>{if(busy)stopFn?.();cur=null;setImgMode(false);showStudio(false);renderList();renderChat();closeSide();$("#input").focus()};
+// ================= image studio (its own tab) =================
+// Pictures are saved in the browser's IndexedDB so they don't fill up chat storage.
+const gdb={
+ open(){return this.p||(this.p=new Promise((res,rej)=>{try{const r=indexedDB.open("orthosie-images",1);r.onupgradeneeded=()=>r.result.createObjectStore("img",{keyPath:"id"});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))},
+ async run(mode,fn){const db=await this.open();return new Promise((res,rej)=>{const tx=db.transaction("img",mode);const out=fn(tx.objectStore("img"));tx.oncomplete=()=>res(out&&out.result);tx.onerror=()=>rej(tx.error)})},
+ all(){return this.run("readonly",s=>s.getAll())},
+ put(v){return this.run("readwrite",s=>s.put(v))},
+ del(id){return this.run("readwrite",s=>s.delete(id))}
+};
+const IDEAS=["a blocky castle floating in the sky at sunset","a cat astronaut exploring the Moon","a dragon made of crystals in a glowing cave","a futuristic city with flying cars at night","a cozy treehouse in a giant forest","a robot chef cooking pancakes","an underwater base with friendly sharks","a pixel art knight fighting a slime","a giant frisbee flying over a stadium","a volcano island with a hidden treasure","a cute fox reading a book under a tree","a space station shaped like a donut orbiting Saturn","a racing car made of candy","a waterfall flowing into the clouds","a superhero hamster saving the city"];
+let studioOn=false,stBusy=false,stCtl=null,gallery=[],lbItem=null;
+function showStudio(on){
+ studioOn=on;$("#studio").hidden=!on;$("#scroll").hidden=on;$(".composer").hidden=on;
+ $("#imagesBtn").classList.toggle("on",on);
+ if(on){$("#pick").parentElement.style.visibility="hidden";renderStudio();renderGallery()}
+ else $("#pick").parentElement.style.visibility="";
+}
+function renderStudio(){
+ $("#stStyles").innerHTML=STYLES.map(([id,label])=>`<button type="button" class="seg${S.imgStyle===id?" on":""}" data-style="${id}">${label}</button>`).join("");
+ $("#stSize").value=S.imgSize;
+ const l=creditsLeft();$("#stCost").textContent=`5 credits · ${l===Infinity?"unlimited":l+" left"}`;
+ $("#stGo").textContent=stBusy?"Stop":"Create";
+}
+async function loadGallery(){try{gallery=(await gdb.all()).sort((a,b)=>b.t-a.t)}catch{gallery=[]}}
+async function renderGallery(){
+ await loadGallery();
+ $("#galCount").textContent=gallery.length?`(${gallery.length})`:"";
+ $("#gal").innerHTML=gallery.length?gallery.map(g=>`<button class="gi" data-gi="${g.id}" title="${esc(g.prompt)}"><img src="${g.src}" alt="${esc(g.prompt)}" loading="lazy"></button>`).join("")
+  :`<p class="gempty">Your pictures will show up here. Try the 🎲 button for an idea!</p>`;
+}
+async function studioCreate(){
+ if(stBusy){stCtl?.stop?.();return}
+ const p=$("#stPrompt").value.trim();if(!p){$("#stPrompt").focus();return}
+ try{need(IMAGE_COST)}catch{toast("You're out of credits for today. They refill at midnight 🌙");return}
+ stBusy=true;stCtl={};renderStudio();
+ const st=$("#stStatus");st.hidden=false;
+ st.innerHTML=`<div class="stload"><div class="spin"></div><span>${pickOne(["Painting your picture… 🖌️","Bringing your idea to life… ✨","Mixing the colors… 🎨"])}</span></div>`;
+ try{
+  const src=await makeImage(buildImgPrompt(p),stCtl);
+  const item={id:uid(),src,prompt:p,style:S.imgStyle,size:S.imgSize,t:Date.now()};
+  try{await gdb.put(item)}catch{toast("Couldn't save to your gallery, but here's your picture")}
+  spend(IMAGE_COST);renderCredits();
+  st.hidden=true;await renderGallery();openLightbox(item);
+ }catch(e){
+  st.innerHTML=e.kind==="stopped"?`<p class="gempty">Stopped.</p>`:`<p class="gempty">The picture maker is busy right now. 😅 Wait a few seconds and press <b>Create</b> again.</p>`;
+ }finally{stBusy=false;stCtl=null;renderStudio()}
+}
+function openLightbox(g){
+ lbItem=g;$("#lbImg").src=g.src;$("#lbImg").alt=g.prompt;$("#lbPrompt").textContent=g.prompt;
+ $("#lbDl").href=g.src;$("#lbDl").download="orthosie-"+g.prompt.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,40)+".jpg";
+ $("#lb").hidden=false;
+}
+function closeLightbox(){$("#lb").hidden=true;lbItem=null}
+$("#imagesBtn").onclick=()=>{if(busy)stopFn?.();showStudio(true);closeSide()};
+$("#stForm").onsubmit=e=>{e.preventDefault();studioCreate()};
+$("#stPrompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();studioCreate()}});
+$("#stIdea").onclick=()=>{$("#stPrompt").value=pickOne(IDEAS);$("#stPrompt").focus()};
+$("#stStyles").onclick=e=>{const b=e.target.closest("[data-style]");if(!b)return;S.imgStyle=b.dataset.style;saveS();renderStudio()};
+$("#stSize").onchange=e=>{S.imgSize=e.target.value;saveS()};
+$("#gal").onclick=e=>{const b=e.target.closest("[data-gi]");if(!b)return;const g=gallery.find(x=>x.id===b.dataset.gi);if(g)openLightbox(g)};
+$("#lb").onclick=e=>{if(e.target.id==="lb"||e.target.closest("[data-lbclose]"))closeLightbox()};
+$("#lbAgain").onclick=()=>{if(!lbItem)return;$("#stPrompt").value=lbItem.prompt;closeLightbox();studioCreate()};
+$("#lbEdit").onclick=()=>{if(!lbItem)return;$("#stPrompt").value=lbItem.prompt;closeLightbox();$("#stPrompt").focus()};
+$("#lbDel").onclick=async()=>{if(!lbItem)return;try{await gdb.del(lbItem.id)}catch{}closeLightbox();renderGallery();toast("Picture deleted")};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#lb").hidden)closeLightbox()});
+
 $("#chatSearch").addEventListener("input",renderList);
 $("#list").onclick=e=>{
  if(busy)return;
  const del=e.target.closest("[data-del]")?.dataset.del;
  if(del){chats=chats.filter(c=>c.id!==del);if(cur?.id===del)cur=null;saveChats();renderList();renderChat();toast("Chat deleted");return}
- const it=e.target.closest(".item");if(it){cur=chats.find(c=>c.id===it.dataset.id)||null;renderList();renderChat();closeSide()}
+ const it=e.target.closest(".item");if(it){if(busy&&cur?.id!==it.dataset.id)stopFn?.();cur=chats.find(c=>c.id===it.dataset.id)||null;showStudio(false);renderList();renderChat();closeSide()}
 };
 $("#msgs").onclick=async e=>{
  const cc=e.target.closest("[data-codecopy]");

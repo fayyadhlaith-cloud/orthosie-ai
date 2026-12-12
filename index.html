@@ -202,6 +202,17 @@ aside,main,#scroll{min-height:0}
   .tool:hover{color:var(--ink)}
   .tool.on{background:color-mix(in srgb,var(--acc) 14%,transparent);border-color:var(--acc);color:var(--acc)}
   .tool svg{width:16px;height:16px}
+  .fups{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .fup{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;color:var(--dim);min-height:32px}
+  .fup:hover{color:var(--ink);border-color:var(--ink)}
+  .wfact{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:14px;color:var(--dim)}
+  .wfact p{display:inline;margin:0}
+  .imgopts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:2px 0 4px}
+  .segs{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+  .seg{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:4px 10px;font-size:12.5px;cursor:pointer;color:var(--dim);min-height:30px}
+  .seg:hover{color:var(--ink)}
+  .seg.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  #imgSize{min-height:30px;padding:4px 8px;font-size:12.5px;border-radius:999px;border:1px solid var(--line);background:var(--bg)}
   .cmini{font-size:12.5px;color:var(--mute);margin-left:auto;white-space:nowrap}
   .micb{width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--dim);display:grid;place-items:center;cursor:pointer;flex:none}
   .micb:hover{background:var(--s2);color:var(--ink)}
@@ -215,6 +226,10 @@ aside,main,#scroll{min-height:0}
   <div class="composer">
    <form class="box" id="form">
     <textarea id="input" rows="1" placeholder="Ask Phobos anything" aria-label="Message"></textarea>
+    <div class="imgopts" id="imgOpts" hidden>
+     <div class="segs" id="styleSeg" role="group" aria-label="Picture style"></div>
+     <select id="imgSize" aria-label="Picture shape"><option value="square">⬛ Square</option><option value="wide">▬ Wide</option><option value="tall">▮ Tall</option></select>
+    </div>
     <div class="row">
      <button type="button" class="tool" id="imgTool" aria-pressed="false"><svg><use href="#i-image"/></svg>Create image</button>
      <span class="cmini" id="cmini"></span>
@@ -329,6 +344,6 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 
 <div class="toast" id="toast" hidden role="status"></div>
 <noscript><p style="padding:24px">Orthosie AI is a free, friendly AI assistant for questions, homework help, writing, Roblox and JavaScript code, and image creation. Please turn on JavaScript to use it.</p></noscript>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

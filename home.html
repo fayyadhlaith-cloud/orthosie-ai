@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orthosie AI – The AI assistant that gets to the point</title>
+<meta name="description" content="Orthosie AI is a free AI assistant with Phobos models: fast answers, coding and Roblox help, an image studio, chat folders, saved prompts, answer styles and memory you control.">
+<link rel="canonical" href="https://fayyadhlaith-cloud.github.io/orthosie-ai/home.html">
+<meta property="og:title" content="Orthosie AI">
+<meta property="og:description" content="The AI assistant that gets to the point. Free to start.">
+<meta property="og:image" content="https://fayyadhlaith-cloud.github.io/orthosie-ai/icon-512.png">
+<meta name="theme-color" content="#111113">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#111113);--s1:light-dark(#f6f6f7,#1a1a1d);--s2:light-dark(#ededef,#242428);
+ --ink:light-dark(#0f0f10,#f2f2f3);--dim:light-dark(#4a4a52,#b6b6be);--mute:light-dark(#7a7a83,#85858e);
+ --line:light-dark(#e6e6e9,#2a2a2f);--acc:light-dark(#2f6bff,#6b9bff);--acc2:light-dark(#7a4dff,#a58bff)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Roboto,Inter,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+svg{display:block}
+/* nav */
+.nav{position:sticky;top:0;z-index:10;backdrop-filter:saturate(1.4) blur(14px);background:color-mix(in srgb,var(--bg) 82%,transparent);border-bottom:1px solid transparent;transition:border-color .2s}
+.nav.scrolled{border-bottom-color:var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:28px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:17px;text-decoration:none;letter-spacing:-.01em}
+.brand svg{width:28px;height:28px}
+.links{display:flex;gap:22px;margin-left:auto}
+.links a{text-decoration:none;color:var(--dim);font-size:15px}
+.links a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;padding:10px 20px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid var(--line);transition:transform .15s,background .15s,box-shadow .15s;min-height:44px}
+.btn:hover{transform:translateY(-1px)}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.pri:hover{box-shadow:0 8px 24px color-mix(in srgb,var(--ink) 22%,transparent)}
+.btn.ghost:hover{background:var(--s1)}
+.btn svg{width:17px;height:17px}
+/* hero */
+.hero{padding:86px 0 40px;text-align:center;position:relative;overflow:hidden}
+.glow{position:absolute;inset:-20% -10% auto;height:620px;background:radial-gradient(40% 50% at 30% 30%,color-mix(in srgb,var(--acc) 18%,transparent),transparent 70%),radial-gradient(35% 45% at 72% 26%,color-mix(in srgb,var(--acc2) 16%,transparent),transparent 70%);pointer-events:none;z-index:-1}
+.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:5px 14px 5px 6px;font-size:13.5px;color:var(--dim);background:var(--bg)}
+.pill b{background:var(--acc);color:#fff;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}
+h1{font-size:clamp(38px,6.4vw,68px);line-height:1.05;letter-spacing:-.035em;margin:22px auto 18px;max-width:880px;font-weight:700}
+h1 span{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(17px,2vw,20px);color:var(--dim);max-width:640px;margin:0 auto 30px}
+.ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.note{font-size:13.5px;color:var(--mute);margin-top:14px}
+/* demo window */
+.demo{margin:56px auto 0;max-width:880px;border:1px solid var(--line);border-radius:22px;background:var(--bg);box-shadow:0 30px 80px -30px color-mix(in srgb,var(--ink) 30%,transparent);overflow:hidden;text-align:left}
+.bar{display:flex;gap:7px;padding:13px 16px;border-bottom:1px solid var(--line);background:var(--s1)}
+.bar i{width:11px;height:11px;border-radius:50%;background:var(--s2)}
+.dbody{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:330px}
+.dside{border-right:1px solid var(--line);padding:14px 10px;font-size:13px;color:var(--dim);display:flex;flex-direction:column;gap:3px}
+.dside .h{font-size:11.5px;color:var(--mute);padding:8px 8px 2px}
+.dside div.c{padding:6px 8px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dside div.on{background:var(--s1);color:var(--ink)}
+.dmain{padding:22px 26px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.u{align-self:flex-end;background:var(--s1);border-radius:18px;padding:9px 15px;font-size:14.5px;max-width:80%}
+.a{font-size:14.5px;color:var(--ink);max-width:92%}
+.a code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.a pre{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0 0;overflow:auto}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips span{border:1px solid var(--line);border-radius:999px;padding:4px 11px;font-size:12.5px;color:var(--dim)}
+.kw{color:var(--acc2)}.st{color:#1aa36f}
+.typing::after{content:"▍";animation:blink 1s steps(1) infinite;color:var(--acc)}
+@keyframes blink{50%{opacity:0}}
+/* sections */
+section{padding:92px 0}
+.eyebrow{font-size:13px;font-weight:600;color:var(--acc);letter-spacing:.06em;text-transform:uppercase}
+h2{font-size:clamp(30px,4vw,44px);letter-spacing:-.03em;line-height:1.1;margin:10px 0 14px;font-weight:700}
+.sub{color:var(--dim);font-size:17px;max-width:620px;margin:0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:44px}
+.card{border:1px solid var(--line);border-radius:18px;padding:24px;background:var(--bg);transition:transform .2s,border-color .2s,box-shadow .2s}
+.card:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--acc) 35%,var(--line));box-shadow:0 18px 40px -24px color-mix(in srgb,var(--acc) 50%,transparent)}
+.ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--acc) 12%,transparent);color:var(--acc);margin-bottom:16px}
+.ic svg{width:21px;height:21px}
+.card h3{margin:0 0 6px;font-size:17px;letter-spacing:-.01em}
+.card p{margin:0;color:var(--dim);font-size:15px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
+.vs{border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.vs .row{display:grid;grid-template-columns:1.3fr 1fr 1fr;border-top:1px solid var(--line);font-size:14.5px}
+.vs .row:first-child{border-top:0;background:var(--s1);font-weight:600;font-size:13px;color:var(--dim)}
+.vs .row div{padding:12px 16px}
+.vs .y{color:#1aa36f;font-weight:600}.vs .n{color:var(--mute)}
+.alt{background:var(--s1)}
+.alt .card{background:var(--bg)}
+/* pricing */
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:44px}
+.plan{border:1px solid var(--line);border-radius:20px;padding:28px;background:var(--bg);display:flex;flex-direction:column}
+.plan.hot{border-color:var(--ink);box-shadow:0 20px 50px -28px color-mix(in srgb,var(--ink) 45%,transparent);position:relative}
+.plan.hot::before{content:"Most popular";position:absolute;top:-12px;left:24px;background:var(--ink);color:var(--bg);font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px}
+.plan h3{margin:0;font-size:18px}
+.price{font-size:40px;font-weight:700;letter-spacing:-.03em;margin:12px 0 2px}
+.price small{font-size:15px;font-weight:400;color:var(--mute)}
+.plan ul{list-style:none;padding:0;margin:18px 0 26px;display:flex;flex-direction:column;gap:9px;font-size:15px;color:var(--dim);flex:1}
+.plan li{display:flex;gap:10px}
+.plan li svg{width:18px;height:18px;color:#1aa36f;flex:none;margin-top:3px}
+/* faq */
+.faq{max-width:760px;margin:40px auto 0}
+details{border-bottom:1px solid var(--line);padding:4px 0}
+summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;padding:16px 0;font-weight:600;font-size:16.5px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:22px;color:var(--mute);transition:transform .2s}
+details[open] summary::after{transform:rotate(45deg)}
+details p{margin:0 0 18px;color:var(--dim)}
+.final{text-align:center;padding:100px 0}
+footer{border-top:1px solid var(--line);padding:30px 0;font-size:14px;color:var(--mute)}
+footer .wrap{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+footer a{color:var(--mute);text-decoration:none}
+footer a:hover{color:var(--ink)}
+.reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.card,.btn{transition:none}html{scroll-behavior:auto}}
+@media (max-width:900px){.grid,.plans{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.dbody{grid-template-columns:minmax(0,1fr)}.dside{display:none}}
+@media (max-width:640px){.links{display:none}.grid,.plans{grid-template-columns:1fr}section{padding:68px 0}.hero{padding-top:56px}.nav .btn{padding:8px 14px}.pill{font-size:12.5px}.dmain{padding:16px}.a pre{font-size:12px}.vs .row{font-size:13.5px}.vs .row div{padding:10px 10px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <defs>
+  <linearGradient id="trail" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#ffb37a"/></linearGradient>
+  <radialGradient id="rock" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#9b7a62"/><stop offset="1" stop-color="#4a3528"/></radialGradient>
+ </defs>
+ <symbol id="logo" viewBox="0 0 100 100"><path d="M4 10 Q30 30 52 44" stroke="url(#trail)" stroke-width="9" stroke-linecap="round" fill="none"/><path d="M44 38 L62 30 L80 36 L92 52 L88 72 L74 88 L54 90 L38 80 L32 62 Z" fill="url(#rock)"/><circle cx="62" cy="52" r="7" fill="#3a2a20" opacity=".7"/><circle cx="76" cy="70" r="5" fill="#3a2a20" opacity=".7"/><circle cx="50" cy="72" r="4" fill="#3a2a20" opacity=".6"/></symbol>
+ <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.7" fill="currentColor"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4.5 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+ <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2H10l2 2h6.5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+ <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4.5a3 3 0 0 0-3 3v.3A3 3 0 0 0 4.5 13a3 3 0 0 0 2 4.5A2.5 2.5 0 0 0 9 20h.5V4.5zM15 4.5a3 3 0 0 1 3 3v.3a3 3 0 0 1 1.5 5.2 3 3 0 0 1-2 4.5A2.5 2.5 0 0 1 15 20h-.5V4.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+ <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+</svg>
+
+<nav class="nav" id="nav">
+ <div class="wrap">
+  <a class="brand" href="./home.html"><svg><use href="#logo"/></svg>Orthosie AI</a>
+  <div class="links"><a href="#features">Features</a><a href="#why">Why Orthosie</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
+  <a class="btn pri" href="./">Open Orthosie</a>
+ </div>
+</nav>
+
+<header class="hero">
+ <div class="glow"></div>
+ <div class="wrap">
+  <span class="pill"><b>New</b>Read files and PDFs, folders, answer styles and memory</span>
+  <h1>The AI assistant that <span>gets to the point.</span></h1>
+  <p class="lead">Meet Phobos. Fast answers, real help with code and homework, an image studio, and an app that stays organized. Free to start, no download needed.</p>
+  <div class="ctas">
+   <a class="btn pri" href="./">Start chatting free<svg><use href="#i-arrow"/></svg></a>
+   <a class="btn ghost" href="#features">See what it can do</a>
+  </div>
+  <p class="note">100 free credits every day. No credit card.</p>
+
+  <div class="demo reveal" aria-label="Preview of the Orthosie AI app">
+   <div class="bar"><i></i><i></i><i></i></div>
+   <div class="dbody">
+    <div class="dside">
+     <div class="h">Pinned</div><div class="c">Science fair plan</div>
+     <div class="h">School</div><div class="c">Volcano homework</div><div class="c">Spanish quiz</div>
+     <div class="h">Recent</div><div class="c on">Roblox jump pad</div><div class="c">Dragon story</div>
+    </div>
+    <div class="dmain">
+     <div class="u">make a jump pad in roblox</div>
+     <div class="a">Put this <b>Script</b> inside the pad part:
+<pre><code><span class="kw">local</span> pad = script.Parent
+<span class="kw">local</span> cooldown = {}
+
+pad.Touched:Connect(<span class="kw">function</span>(hit)
+  <span class="kw">local</span> hum = hit.Parent:FindFirstChildOfClass(<span class="st">"Humanoid"</span>)
+  <span class="kw">if</span> hum <span class="kw">and not</span> cooldown[hum] <span class="kw">then</span>
+    cooldown[hum] = <span class="kw">true</span>
+    hum.RootPart.AssemblyLinearVelocity = Vector3.new(0, 90, 0)
+    task.wait(0.5); cooldown[hum] = <span class="kw">nil</span>
+  <span class="kw">end</span>
+<span class="kw">end</span>)</code></pre><span class="typing"></span></div>
+     <div class="chips"><span>Explain it simpler</span><span>Give an example</span><span>Quiz me on this</span></div>
+    </div>
+   </div>
+  </div>
+ </div>
+</header>
+
+<section id="features">
+ <div class="wrap">
+  <div class="reveal">
+   <div class="eyebrow">Features</div>
+   <h2>Everything you need. Nothing in your way.</h2>
+   <p class="sub">Orthosie is built for people who want answers and results, not walls of text.</p>
+  </div>
+  <div class="grid">
+   <div class="card reveal"><div class="ic"><svg><use href="#i-code"/></svg></div><h3>Code, files and PDFs</h3><p>Working code first, clear explanations after. Drop in a script, notes or a PDF and ask about it.</p></div>
+   <div class="card reveal"><div class="ic"><svg><use href="#i-image"/></svg></div><h3>Image studio</h3><p>Describe it, pick a style and shape, and keep every picture in your own gallery.</p></div>
+   <div class="card reveal"><div class="ic"><svg><use href="#i-folder"/></svg></div><h3>Stays organized</h3><p>Folders, pinned chats, renaming, export to Markdown, and search that looks inside every message.</p></div>
+   <div class="card reveal"><div class="ic"><svg><use href="#i-spark"/></svg></div><h3>Answer styles</h3><p>Switch between Tutor, Coder, Creative, Concise and Coach in one click.</p></div>
+   <div class="card reveal"><div class="ic"><svg><use href="#i-bolt"/></svg></div><h3>Saved prompts</h3><p>Save prompts you use often. Type <b>/</b> in the message box to insert one.</p></div>
+   <div class="card reveal"><div class="ic"><svg><use href="#i-brain"/></svg></div><h3>Memory you control</h3><p>Say "remember that…" and Phobos personalizes answers. See, delete or turn it off any time.</p></div>
+  </div>
+ </div>
+</section>
+
+<section id="why" class="alt">
+ <div class="wrap split">
+  <div class="reveal">
+   <div class="eyebrow">Why Orthosie</div>
+   <h2>Built around what annoys people about other AI apps.</h2>
+   <p class="sub">Instant replies for quick things, follow-up buttons so you never have to retype, and your chats stay in your browser.</p>
+  </div>
+  <div class="vs reveal" role="table" aria-label="Comparison">
+   <div class="row" role="row"><div role="columnheader">Feature</div><div role="columnheader">Orthosie</div><div role="columnheader">Typical AI app</div></div>
+   <div class="row" role="row"><div>Chat folders and pins</div><div class="y">Yes</div><div class="n">Sometimes</div></div>
+   <div class="row" role="row"><div>One-click answer styles</div><div class="y">Yes</div><div class="n">No</div></div>
+   <div class="row" role="row"><div>Saved prompts with /</div><div class="y">Yes</div><div class="n">No</div></div>
+   <div class="row" role="row"><div>Smart follow-up buttons</div><div class="y">Yes</div><div class="n">Rarely</div></div>
+   <div class="row" role="row"><div>Free daily credits</div><div class="y">100 a day</div><div class="n">Limited</div></div>
+   <div class="row" role="row"><div>No download needed</div><div class="y">Yes</div><div class="n">Yes</div></div>
+  </div>
+ </div>
+</section>
+
+<section id="pricing">
+ <div class="wrap">
+  <div class="reveal" style="text-align:center">
+   <div class="eyebrow">Pricing</div>
+   <h2>Every model is free. Plans add credits.</h2>
+   <p class="sub" style="margin:0 auto">Start free. Upgrade only if you need more.</p>
+  </div>
+  <div class="plans">
+   <div class="plan reveal"><h3>Free</h3><div class="price">$0 <small>forever</small></div><ul><li><svg><use href="#i-check"/></svg>100 credits every day</li><li><svg><use href="#i-check"/></svg>Phobos 1.2 and Phobos 1.3</li><li><svg><use href="#i-check"/></svg>Image studio</li><li><svg><use href="#i-check"/></svg>Folders, prompts and memory</li></ul><a class="btn ghost" href="./">Start free</a></div>
+   <div class="plan hot reveal"><h3>Pro</h3><div class="price">$5 <small>/ month</small></div><ul><li><svg><use href="#i-check"/></svg>Everything in Free</li><li><svg><use href="#i-check"/></svg>1,000 credits every day</li><li><svg><use href="#i-check"/></svg>Use Phobos 1.3 all day</li><li><svg><use href="#i-check"/></svg>Priority support</li></ul><a class="btn pri" href="./#plans">Get Pro</a></div>
+   <div class="plan reveal"><h3>Ultra</h3><div class="price">$10 <small>/ month</small></div><ul><li><svg><use href="#i-check"/></svg>Everything in Pro</li><li><svg><use href="#i-check"/></svg>Unlimited credits</li><li><svg><use href="#i-check"/></svg>Early access to new models</li><li><svg><use href="#i-check"/></svg>Ultra badge</li></ul><a class="btn ghost" href="./#plans">Get Ultra</a></div>
+  </div>
+ </div>
+</section>
+
+<section id="faq" class="alt">
+ <div class="wrap">
+  <div class="reveal" style="text-align:center"><div class="eyebrow">FAQ</div><h2>Questions</h2></div>
+  <div class="faq reveal">
+   <details><summary>Is Orthosie AI free?</summary><p>Yes. Every model is free to use, and you get 100 credits every day. A normal message costs 2 credits, a deep-thinking message costs 4, and an image costs 5.</p></details>
+   <details><summary>What is Phobos?</summary><p>Phobos is the name of Orthosie's AI models. Phobos 1.2 is fast and great for everyday questions. Phobos 1.3 thinks more carefully before answering, which helps with hard problems.</p></details>
+   <details><summary>Where are my chats saved?</summary><p>Your chats, folders, prompts and memory are saved in your own browser on your device. They aren't uploaded to an Orthosie account. Messages are sent to the AI service to get an answer. See the <a href="privacy.html">privacy page</a> for details.</p></details>
+   <details><summary>Can Phobos make mistakes?</summary><p>Yes. Like every AI, it can be wrong sometimes, so double-check important things like homework answers, facts and code before you rely on them.</p></details>
+   <details><summary>Do I need to download anything?</summary><p>No. Orthosie runs in your browser on computers, tablets and phones. You can also install it like an app from your browser menu.</p></details>
+  </div>
+ </div>
+</section>
+
+<section class="final">
+ <div class="wrap reveal">
+  <h2>Ready when you are.</h2>
+  <p class="sub" style="margin:0 auto 28px">Ask your first question in seconds.</p>
+  <a class="btn pri" href="./">Open Orthosie AI<svg><use href="#i-arrow"/></svg></a>
+ </div>
+</section>
+
+<footer>
+ <div class="wrap">
+  <a class="brand" href="./home.html" style="font-size:15px"><svg style="width:22px;height:22px"><use href="#logo"/></svg>Orthosie AI</a>
+  <span style="margin-left:auto"></span>
+  <a href="./">App</a><a href="#pricing">Pricing</a><a href="privacy.html">Privacy</a>
+ </div>
+</footer>
+
+<script>
+const nav=document.getElementById("nav");
+addEventListener("scroll",()=>nav.classList.toggle("scrolled",scrollY>8),{passive:true});
+const io="IntersectionObserver" in window?new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}},{threshold:.12}):null;
+document.querySelectorAll(".reveal").forEach((el,i)=>{el.style.transitionDelay=(i%3)*70+"ms";io?io.observe(el):el.classList.add("in")});
+</script>
+</body>
+</html>

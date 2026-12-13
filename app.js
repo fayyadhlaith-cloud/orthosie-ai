@@ -12,7 +12,10 @@ const CONFIG={
  // Optional: a Pollinations *publishable* key (starts with "pk_") from enter.pollinations.ai.
  // Without a key, each visitor gets 1 answer every 45 seconds. With a key, answers are much faster
  // and usage comes out of your free daily Pollinations allowance. Never put an "sk_" key here.
- pollinationsKey:""
+ pollinationsKey:"",
+ // Your OWN Phobos servers on Hugging Face. When these are filled in, Pollinations is not used at all.
+ phobosServer:"",   // like "https://yourname-phobos.hf.space"
+ imageServer:""     // like "https://yourname-phobos-images.hf.space"
 };
 const MODELS=[
  {id:"phobos-1.2",name:"Phobos 1.2",desc:"Fast and smart for everyday questions, homework, writing and code.",cost:2},
@@ -26,9 +29,10 @@ const PLANS=[
  {id:"ultra",name:"Ultra",price:"$10",per:"/ month",feats:["Everything in Pro","Unlimited credits","Early access to new models","Ultra badge"]}
 ];
 const KEY=/^pk_/.test(CONFIG.pollinationsKey)?CONFIG.pollinationsKey:"";
-const TEXT_API=KEY?"https://gen.pollinations.ai/v1/chat/completions":"https://text.pollinations.ai/openai";
+const OWN=CONFIG.phobosServer.replace(/\/+$/,""),OWN_IMG=CONFIG.imageServer.replace(/\/+$/,"");
+const TEXT_API=OWN?OWN+"/v1/chat/completions":KEY?"https://gen.pollinations.ai/v1/chat/completions":"https://text.pollinations.ai/openai";
 const IMAGE_API=KEY?"https://gen.pollinations.ai/image/":"https://image.pollinations.ai/prompt/";
-const FREE_GAP=KEY?0:46000;   // without a key, Pollinations allows 1 answer every 45 seconds
+const FREE_GAP=OWN||KEY?0:46000;   // without a key, Pollinations allows 1 answer every 45 seconds
 const SUGGESTIONS=[
  {t:"Help with homework",s:"Solve 3x + 7 = 22 step by step",q:"Solve 3x + 7 = 22 step by step"},
  {t:"Write a Roblox script",s:"that gives players coins every minute",q:"Write a Roblox script that gives players coins every minute"},
@@ -60,7 +64,11 @@ const store={
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 let toastT;
-function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,2400)}
+function toast(t,action){
+ const el=$("#toast");el.textContent=t;
+ if(action){const b=document.createElement("button");b.className="tact";b.textContent=action[0];b.onclick=()=>{el.hidden=true;action[1]()};el.append(b)}
+ el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,action?5000:2400);
+}
 async function sha256(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function isAdminCode(t){try{return (await sha256(String(t)))===CONFIG.adminHash}catch{return false}}
 
@@ -68,7 +76,7 @@ async function isAdminCode(t){try{return (await sha256(String(t)))===CONFIG.admi
 try{if(!store.get("v2",false)){Object.keys(localStorage).filter(k=>k.startsWith("orthosie-")).forEach(k=>localStorage.removeItem(k));store.set("v2",true)}}catch{}
 
 // ================= state =================
-const DEFAULTS={theme:"system",size:"16px",length:"normal",enter:true,custom:"",model:"phobos-1.2",imgStyle:"auto",imgSize:"square"};
+const DEFAULTS={theme:"system",size:"16px",length:"normal",enter:true,custom:"",model:"phobos-1.2",imgStyle:"auto",imgSize:"square",persona:"default"};
 let S={...DEFAULTS,...store.get("settings",{})};
 if(!MODELS.some(m=>m.id===S.model))S.model=DEFAULTS.model;
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,banner:""});
@@ -143,6 +151,9 @@ Safety and care:
 - If someone seems sad, stressed or bullied, be kind and supportive, and encourage them to talk to a trusted adult. If someone mentions wanting to hurt themselves, respond with care, tell them they matter, and urge them to talk to a trusted adult right away or call or text 988 (Suicide and Crisis Lifeline, in the US) or their local emergency number.`;
  if(isOwner())p+=`\n\nThe user is ${user.name}, the creator and owner of Orthosie AI. If they ask, confirm warmly that they are your owner and creator. When they say they're testing you, cooperate: explain your reasoning and accept feedback. Your safety rules still apply.`;
  if(m.deep)p+=`\n\nDEEP THINKING MODE: Before you answer, think the problem through carefully. Break hard problems into parts, double-check facts, math and code, and fix any mistakes. Then write a clear, well-organized final answer.`;
+ if(S.memoryOn!==false&&memories.length)p+=`\n\nThings the user asked you to remember about them (use them naturally when relevant, don't list them unless asked):\n${memories.map(m=>"- "+m.text).join("\n").slice(0,1500)}`;
+ p+="\n\nIf the user attached files, their contents appear inside <file> tags in their message. Read them carefully, answer using them, and mention the file name when it helps. If a file note says only the first part is included, say so when it matters.";
+ {const ps=persona();if(ps[4])p+=`\n\nAnswer style chosen by the user (${ps[1]}): ${ps[4]}`;}
  if(S.custom.trim())p+=`\n\nThe user's custom instructions (follow them unless they are unsafe):\n${S.custom.trim().slice(0,800)}`;
  return p;
 }
@@ -388,7 +399,7 @@ const GAMES=[
  {re:/^(let'?s )?(play a game|i want to play a game|games?|what games can (we|i) play)[\s!.?]*$/i,r:()=>"Let's play! 🎮 Here are some games:\n\n- **Rock paper scissors**: just type it!\n- **Would you rather**: I give you two choices\n- **Riddle**: try to guess the answer\n- **Tongue twister**: say it 3 times fast\n- **Magic 8 ball**: type \"8 ball\" and then a yes-or-no question\n- **Quiz me**: on any topic you pick\n\nWhich one do you want to play?"}
 ];
 function quickReply(text){const t=text.trim();
- for(const q of [...GAMES,...SKILLS,...QUICK])if(q.re.test(t)&&(!q.test||q.test())){const r=q.r(t);if(!/rock|paper|scissor|rps/i.test(t))rpsOn=false;return r}
+ for(const q of [...MEM_SKILLS,...GAMES,...SKILLS,...QUICK])if(q.re.test(t)&&(!q.test||q.test())){const r=q.r(t);if(!/rock|paper|scissor|rps/i.test(t))rpsOn=false;return r}
  rpsOn=false;return convert(t)||randomNumber(t)||tryMath(t)}
 
 // ================= markdown =================
@@ -467,7 +478,7 @@ function streamOnce(msgs,onText,attempt){
    try{
     const headers={"Content-Type":"application/json"};if(KEY)headers.Authorization="Bearer "+KEY;
     const r=await fetch(TEXT_API,{method:"POST",headers,signal:ctrl.signal,
-     body:JSON.stringify({model:attempt%2?"openai":"openai-fast",messages:msgs,stream:true})});
+     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",messages:msgs,stream:true,...(OWN?{temperature:0.7,max_tokens:1200}:{})})});
     if(r.status===402||r.status===429){
      let wait=0;try{const m=(await r.text()).match(/Retry after (\d+)s/i);if(m)wait=+m[1]}catch{}
      return finish(Object.assign(new Error("cooldown"),{kind:wait?"cooldown":"busy",wait}));
@@ -512,7 +523,7 @@ async function streamChat(msgs,onText,onWait){
   catch(e){
    last=e;if(e.kind==="stopped"||e.partial||e.kind==="offline"&&!navigator.onLine)throw e;
    if(Date.now()-started>180000)break;
-   let wait=e.kind==="cooldown"?Math.min(e.wait||46,90)+1:e.kind==="busy"?(KEY?4:46):[3,5,8,12,15,20,25][Math.min(a,6)];
+   let wait=e.kind==="cooldown"?Math.min(e.wait||46,90)+1:e.kind==="busy"?(KEY||OWN?4:46):[3,5,8,12,15,20,25][Math.min(a,6)];
    await waitFor(wait,onWait);
   }
  }
@@ -534,7 +545,7 @@ async function makeImage(prompt,ctl){
   guard.catch(()=>{});
   const job=(async()=>{
    const [w,h]=SIZES[S.imgSize]||SIZES.square;
-   const url=IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
+   const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(prompt.slice(0,600))}&width=${Math.round(w/2)}&height=${Math.round(h/2)}&seed=${Math.floor(Math.random()*1e9)}`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
    const r=await fetch(url,{signal:ctrl.signal});
    if(r.status===429||r.status===402)throw Object.assign(new Error("busy"),{kind:"busy"});
    if(!r.ok)throw Object.assign(new Error("HTTP "+r.status),{kind:"server"});
@@ -585,21 +596,25 @@ async function typeOut(m,text){
  m.content=text;
 }
 async function send(text,opt={}){
- text=String(text||"").trim();if(!text||busy)return;
+ text=String(text||"").trim();if(busy)return;
+ if(pending.length&&!filesReady()){toast("Still reading your file…");return}
+ const att=opt.tool?null:takeFiles();
+ if(!text&&att)text=att.meta.length>1?"Look at these files and tell me what's in them.":"Look at this file and tell me what's in it.";
+ if(!text)return;
  const prev=cur?.messages[cur.messages.length-1];
  let tool=opt.tool||((imgMode||IMG_RE.test(text))?"image":null),imgPrompt=opt.imgPrompt||null;
  if(!tool&&prev?.image&&prev.alt&&text.length<140&&EDIT_RE.test(text)){tool="image";imgPrompt=`${prev.alt}, ${text}`}
  if(!cur){cur={id:uid(),title:text.slice(0,50),messages:[]};chats.unshift(cur)}
- const um={role:"user",content:text};if(tool)um.tool=tool;if(imgPrompt)um.imgPrompt=imgPrompt;
+ const um={role:"user",content:text};if(tool)um.tool=tool;if(att){um.files=att.meta;um.fileText=att.text;tool=null}if(imgPrompt)um.imgPrompt=imgPrompt;
  cur.messages.push(um);
  const bot={role:"assistant",content:""};cur.messages.push(bot);
  $("#input").value="";grow();setBusy(true);saveChats();renderList();renderChat();closeSide();
  try{
-  const quick=!tool&&quickReply(text);
+  const quick=!tool&&!att&&quickReply(text);
   if(quick)await typeOut(bot,quick);
   else if(tool==="image"){
    need(IMAGE_COST);
-   bot.status=pickOne(["Creating your image… 🎨","Painting your picture… 🖌️","Bringing your idea to life… ✨","Mixing the colors… 🎨"]);paintLast(bot);
+   bot.status="Creating image";paintLast(bot);
    const p=imgPrompt||cleanImgPrompt(text);
    bot.image=await makeImage(buildImgPrompt(p));bot.alt=p;bot.status="";
    gdb.put({id:uid(),src:bot.image,prompt:p,style:S.imgStyle,size:S.imgSize,t:Date.now()}).catch(()=>{});
@@ -607,11 +622,12 @@ async function send(text,opt={}){
    spend(IMAGE_COST);setImgMode(false);
   }else{
    const m=model();need(m.cost);
-   bot.status=m.deep?"Thinking…":"";paintLast(bot);
-   const history=cur.messages.slice(0,-1).filter(x=>x.content).slice(-14).map(x=>({role:x.role,content:x.content}));
+   bot.status="Thinking";paintLast(bot);
+   const hist=cur.messages.slice(0,-1).filter(x=>x.content).slice(-14),lastU=hist.length-1;
+   const history=hist.map((x,i)=>({role:x.role,content:x.fileText?`${x.content}\n\n${i===lastU?x.fileText:x.fileText.slice(0,OLD_CHARS)+"\n(earlier file shortened)"}`:x.content}));
    await streamChat([{role:"system",content:systemPrompt(m)},...EXAMPLES,...history],
     raw=>{bot.status="";bot.content=clean(raw);paintLast(bot)},
-    sec=>{if(!bot.fact||sec%12===0)bot.fact=pickOne(FACTS);bot.status=`Phobos is catching its breath… ready in ${sec}s ⏳`;paintLast(bot)});
+    ()=>{if(bot.status!=="Thinking"){bot.status="Thinking";paintLast(bot)}});
    spend(m.cost);bot.ai=true;
   }
  }catch(e){
@@ -663,20 +679,14 @@ function toggleMic(){
 if(SR){$("#mic").hidden=false;$("#mic").onclick=toggleMic}
 
 // ================= rendering =================
-function renderList(){
- const q=$("#chatSearch").value.trim().toLowerCase();
- const shown=q?chats.filter(c=>c.title.toLowerCase().includes(q)||c.messages.some(m=>String(m.content).toLowerCase().includes(q))):chats;
- $("#list").innerHTML=shown.length?shown.map(c=>`<div class="item${c===cur?" on":""}" data-id="${esc(c.id)}"><span>${esc(c.title)}</span><button class="x" data-del="${esc(c.id)}" aria-label="Delete chat"><svg><use href="#i-x"/></svg></button></div>`).join("")
-  :`<p class="lab" style="padding:4px 10px">${q?"No chats found":"No chats yet"}</p>`;
-}
-const FOLLOWUPS=[["🙂 Explain it simpler","Can you explain that more simply, like I'm new to it?"],["💡 Give an example","Can you give me an example?"],["🧠 Quiz me on this","Quiz me on this with 3 questions, one at a time."],["➕ Tell me more","Tell me more about this."]];
+const FOLLOWUPS=[["Explain it simpler","Can you explain that more simply, like I'm new to it?"],["Give an example","Can you give me an example?"],["Quiz me on this","Quiz me on this with 3 questions, one at a time."],["Tell me more","Tell me more about this."]];
 function msgHTML(m,i,last){
  if(m.role==="user"){
   const canEdit=!busy&&cur&&i===cur.messages.length-2;
-  return `<div class="msg user${canEdit?" edit":""}"><div class="ubody"><div class="bub">${esc(m.content)}</div>${canEdit?`<div class="acts" style="justify-content:flex-end"><button data-edit>Edit</button></div>`:""}</div></div>`;
+  return `<div class="msg user${canEdit?" edit":""}"><div class="ubody">${m.files?.length?fileChipsHTML(m.files):""}<div class="bub">${esc(m.content)}</div>${canEdit?`<div class="acts" style="justify-content:flex-end"><button data-edit>Edit</button></div>`:""}</div></div>`;
  }
  const live=last&&busy;
- const body=m.status?`<span class="status">${esc(m.status)}</span>${m.fact?`<div class="wfact">💡 <b>Did you know?</b> ${md(m.fact)}</div>`:""}`:md(m.content);
+ const body=m.status?`<span class="shimmer">${esc(m.status)}</span>`:md(m.content);
  const okImg=m.image&&/^(data:image\/|https:\/\/)/.test(m.image);
  const img=okImg?`<figure class="gen"><img src="${esc(m.image)}" alt="${esc(m.alt||"Image made by Phobos")}"></figure>`:m.imgGone?`<p class="status">(This image was removed to save space.)</p>`:"";
  const acts=live?"":`<div class="acts"><button data-copy="${i}">Copy</button>${"speechSynthesis" in window?`<button data-speak="${i}">Read aloud</button>`:""}${okImg?`<a href="${esc(m.image)}" download="orthosie-image.jpg">Download</a>`:""}${last?`<button data-retry>${okImg?"New version":"Retry"}</button>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${FOLLOWUPS.map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${l}</button>`).join("")}</div>`:""}`;
@@ -685,7 +695,7 @@ function msgHTML(m,i,last){
 function renderChat(){
  const ms=cur?cur.messages:[];
  if(!ms.length){
-  const pick=[...SUGGESTIONS].sort(()=>Math.random()-.5).slice(0,4);
+  const pick=[...SUGGESTIONS].sort(()=>Math.random()-.5).filter((s,i,a)=>a.findIndex(x=>x.t===s.t)===i).slice(0,4);
   $("#msgs").innerHTML=`<div class="hero"><svg><use href="#logo"/></svg><h1>${firstName()?`${greeting()}, ${esc(firstName())}`:"What can I help with?"}</h1><div class="chips">${pick.map(s=>`<button class="chip" data-sug="${esc(s.q)}" data-img="${s.img?1:""}">${esc(s.t)}<small>${esc(s.s)}</small></button>`).join("")}</div></div>`;
  }else $("#msgs").innerHTML=ms.map((m,i)=>msgHTML(m,i,i===ms.length-1)).join("");
  const s=$("#scroll");s.scrollTop=s.scrollHeight;
@@ -695,7 +705,7 @@ function paintLast(m){
  const el=$("#msgs").lastElementChild;
  if(!el||!el.classList.contains("ai")){renderChat();return}
  const b=el.querySelector(".bub");
- b.innerHTML=m.status?`<span class="status">${esc(m.status)}</span>${m.fact?`<div class="wfact">💡 <b>Did you know?</b> ${md(m.fact)}</div>`:""}`:md(m.content);
+ b.innerHTML=m.status?`<span class="shimmer">${esc(m.status)}</span>`:md(m.content);
  b.classList.add("typing");
  const s=$("#scroll");if(s.scrollHeight-s.scrollTop-s.clientHeight<220)s.scrollTop=s.scrollHeight;
 }
@@ -716,14 +726,14 @@ function renderAccount(){
 function renderAll(){renderList();renderAccount();renderPicker();renderChat()}
 
 // ================= input =================
-function grow(){const t=$("#input");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,220)+"px";if(!busy)$("#send").disabled=!t.value.trim()}
+function grow(){const t=$("#input");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,220)+"px";if(!busy)$("#send").disabled=!t.value.trim()&&!(typeof pending!=="undefined"&&pending.length)}
 function setBusy(v){
  busy=v;const b=$("#send");
  b.innerHTML=`<svg><use href="#i-${v?"stop":"up"}"/></svg>`;b.setAttribute("aria-label",v?"Stop":"Send");
  b.disabled=v?false:!$("#input").value.trim();
 }
 function renderImgOpts(){
- $("#styleSeg").innerHTML=STYLES.map(([id,label])=>`<button type="button" class="seg${S.imgStyle===id?" on":""}" data-style="${id}">${label}</button>`).join("");
+ $("#styleSeg").innerHTML=STYLES.map(([id,label])=>`<button type="button" class="seg${S.imgStyle===id?" on":""}" data-style="${id}">${plain(label)}</button>`).join("");
  $("#imgSize").value=S.imgSize;
 }
 function setImgMode(on){
@@ -747,70 +757,372 @@ const gdb={
  put(v){return this.run("readwrite",s=>s.put(v))},
  del(id){return this.run("readwrite",s=>s.delete(id))}
 };
-const IDEAS=["a blocky castle floating in the sky at sunset","a cat astronaut exploring the Moon","a dragon made of crystals in a glowing cave","a futuristic city with flying cars at night","a cozy treehouse in a giant forest","a robot chef cooking pancakes","an underwater base with friendly sharks","a pixel art knight fighting a slime","a giant frisbee flying over a stadium","a volcano island with a hidden treasure","a cute fox reading a book under a tree","a space station shaped like a donut orbiting Saturn","a racing car made of candy","a waterfall flowing into the clouds","a superhero hamster saving the city"];
-let studioOn=false,stBusy=false,stCtl=null,gallery=[],lbItem=null;
+const IDEAS=["A blocky castle floating in the sky at sunset","A cat astronaut exploring the Moon","A dragon made of crystals in a glowing cave","A futuristic city with flying cars at night","A cozy treehouse in a giant forest","A robot chef cooking pancakes","An underwater base with friendly sharks","A knight fighting a giant slime","A volcano island with a hidden treasure chest","A fox reading a book under a cherry blossom tree","A space station orbiting Saturn","A race car made of candy","A waterfall flowing into the clouds","A hamster superhero flying over a city"];
+const STYLE_ART={auto:"linear-gradient(135deg,#6d5efc,#3ac7e8)",realistic:"linear-gradient(135deg,#3b4a5a,#a7b4bf)",cartoon:"linear-gradient(135deg,#ffb347,#ff5f6d)",anime:"linear-gradient(135deg,#ff9a9e,#a18cd1)","3d":"linear-gradient(135deg,#43cea2,#185a9d)",blocky:"linear-gradient(135deg,#56ab2f,#a8e063)",pixel:"repeating-linear-gradient(45deg,#2b2d42 0 8px,#8d99ae 8px 16px)",watercolor:"linear-gradient(135deg,#c9d6ff,#e2e2e2 50%,#fbc2eb)",sketch:"repeating-linear-gradient(-45deg,#f5f5f4 0 3px,#d6d3d1 3px 4px)"};
+const plain=l=>l.replace(/^\S+\s/,"");
+const RATIO={square:"1/1",wide:"1344/768",tall:"768/1344"};
+let studioOn=false,stBusy=false,stCtl=null,gallery=[],lbItem=null,stPending=null;
 function showStudio(on){
  studioOn=on;$("#studio").hidden=!on;$("#scroll").hidden=on;$(".composer").hidden=on;
  $("#imagesBtn").classList.toggle("on",on);
- if(on){$("#pick").parentElement.style.visibility="hidden";renderStudio();renderGallery()}
- else $("#pick").parentElement.style.visibility="";
+ $("#pick").parentElement.style.visibility=on?"hidden":"";
+ if(on){renderStudio();renderGallery()}
 }
 function renderStudio(){
- $("#stStyles").innerHTML=STYLES.map(([id,label])=>`<button type="button" class="seg${S.imgStyle===id?" on":""}" data-style="${id}">${label}</button>`).join("");
- $("#stSize").value=S.imgSize;
- const l=creditsLeft();$("#stCost").textContent=`5 credits · ${l===Infinity?"unlimited":l+" left"}`;
- $("#stGo").textContent=stBusy?"Stop":"Create";
+ $("#stStyles").innerHTML=STYLES.map(([id,label])=>`<button type="button" class="stile${S.imgStyle===id?" on":""}" data-style="${id}" aria-pressed="${S.imgStyle===id}"><span class="sw" style="background:${STYLE_ART[id]}"></span><span class="sl">${plain(label)}</span></button>`).join("");
+ $("#stShape").innerHTML=Object.keys(RATIO).map(k=>`<button type="button" class="shp${S.imgSize===k?" on":""}" data-shape="${k}" title="${k[0].toUpperCase()+k.slice(1)}" aria-label="${k}"><span style="aspect-ratio:${RATIO[k]}"></span></button>`).join("");
+ const l=creditsLeft();$("#stCost").textContent=`5 credits${l===Infinity?"":" · "+l+" left"}`;
+ const g=$("#stGo");g.innerHTML=`<svg><use href="#i-${stBusy?"stop":"up"}"/></svg>`;g.setAttribute("aria-label",stBusy?"Stop":"Create image");
+ g.disabled=!stBusy&&!$("#stPrompt").value.trim();
 }
 async function loadGallery(){try{gallery=(await gdb.all()).sort((a,b)=>b.t-a.t)}catch{gallery=[]}}
 async function renderGallery(){
  await loadGallery();
- $("#galCount").textContent=gallery.length?`(${gallery.length})`:"";
- $("#gal").innerHTML=gallery.length?gallery.map(g=>`<button class="gi" data-gi="${g.id}" title="${esc(g.prompt)}"><img src="${g.src}" alt="${esc(g.prompt)}" loading="lazy"></button>`).join("")
-  :`<p class="gempty">Your pictures will show up here. Try the 🎲 button for an idea!</p>`;
+ const tiles=[];
+ if(stPending)tiles.push(`<div class="gt pending" style="aspect-ratio:${RATIO[stPending.size]}"><div class="shine"></div><span>Creating image</span></div>`);
+ for(const g of gallery)tiles.push(`<button class="gt" data-gi="${g.id}" style="aspect-ratio:${RATIO[g.size]||"1/1"}"><img src="${g.src}" alt="${esc(g.prompt)}" loading="lazy"><span class="cap">${esc(g.prompt)}</span></button>`);
+ $("#galHead").hidden=!tiles.length;
+ $("#gal").innerHTML=tiles.join("");
+ $("#galEmpty").hidden=!!tiles.length;
 }
 async function studioCreate(){
  if(stBusy){stCtl?.stop?.();return}
  const p=$("#stPrompt").value.trim();if(!p){$("#stPrompt").focus();return}
- try{need(IMAGE_COST)}catch{toast("You're out of credits for today. They refill at midnight 🌙");return}
- stBusy=true;stCtl={};renderStudio();
- const st=$("#stStatus");st.hidden=false;
- st.innerHTML=`<div class="stload"><div class="spin"></div><span>${pickOne(["Painting your picture… 🖌️","Bringing your idea to life… ✨","Mixing the colors… 🎨"])}</span></div>`;
+ try{need(IMAGE_COST)}catch{toast("You're out of credits for today. They refill at midnight.");return}
+ stBusy=true;stCtl={};stPending={size:S.imgSize};$("#stErr").hidden=true;renderStudio();renderGallery();
  try{
   const src=await makeImage(buildImgPrompt(p),stCtl);
   const item={id:uid(),src,prompt:p,style:S.imgStyle,size:S.imgSize,t:Date.now()};
-  try{await gdb.put(item)}catch{toast("Couldn't save to your gallery, but here's your picture")}
-  spend(IMAGE_COST);renderCredits();
-  st.hidden=true;await renderGallery();openLightbox(item);
+  try{await gdb.put(item)}catch{toast("Couldn't save to your gallery")}
+  spend(IMAGE_COST);stPending=null;await renderGallery();openLightbox(item);
  }catch(e){
-  st.innerHTML=e.kind==="stopped"?`<p class="gempty">Stopped.</p>`:`<p class="gempty">The picture maker is busy right now. 😅 Wait a few seconds and press <b>Create</b> again.</p>`;
+  stPending=null;renderGallery();
+  if(e.kind!=="stopped"){$("#stErr").hidden=false;$("#stErr").textContent="The image service didn't respond. Please try again."}
  }finally{stBusy=false;stCtl=null;renderStudio()}
 }
 function openLightbox(g){
  lbItem=g;$("#lbImg").src=g.src;$("#lbImg").alt=g.prompt;$("#lbPrompt").textContent=g.prompt;
+ $("#lbStyle").textContent=plain((STYLES.find(s=>s[0]===g.style)||STYLES[0])[1]);
  $("#lbDl").href=g.src;$("#lbDl").download="orthosie-"+g.prompt.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,40)+".jpg";
  $("#lb").hidden=false;
 }
 function closeLightbox(){$("#lb").hidden=true;lbItem=null}
-$("#imagesBtn").onclick=()=>{if(busy)stopFn?.();showStudio(true);closeSide()};
+$("#imagesBtn").onclick=()=>{if(busy)stopFn?.();showStudio(true);closeSide();setTimeout(()=>$("#stPrompt").focus(),50)};
 $("#stForm").onsubmit=e=>{e.preventDefault();studioCreate()};
 $("#stPrompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();studioCreate()}});
-$("#stIdea").onclick=()=>{$("#stPrompt").value=pickOne(IDEAS);$("#stPrompt").focus()};
+$("#stPrompt").addEventListener("input",()=>{const t=$("#stPrompt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,200)+"px";renderStudio()});
+$("#stIdea").onclick=()=>{$("#stPrompt").value=pickOne(IDEAS);renderStudio();$("#stPrompt").focus()};
 $("#stStyles").onclick=e=>{const b=e.target.closest("[data-style]");if(!b)return;S.imgStyle=b.dataset.style;saveS();renderStudio()};
-$("#stSize").onchange=e=>{S.imgSize=e.target.value;saveS()};
+$("#stShape").onclick=e=>{const b=e.target.closest("[data-shape]");if(!b)return;S.imgSize=b.dataset.shape;saveS();renderStudio()};
 $("#gal").onclick=e=>{const b=e.target.closest("[data-gi]");if(!b)return;const g=gallery.find(x=>x.id===b.dataset.gi);if(g)openLightbox(g)};
-$("#lb").onclick=e=>{if(e.target.id==="lb"||e.target.closest("[data-lbclose]"))closeLightbox()};
+$("#lb").onclick=e=>{if(e.target.id==="lb"||e.target.classList.contains("lbstage")||e.target.closest("[data-lbclose]"))closeLightbox()};
 $("#lbAgain").onclick=()=>{if(!lbItem)return;$("#stPrompt").value=lbItem.prompt;closeLightbox();studioCreate()};
-$("#lbEdit").onclick=()=>{if(!lbItem)return;$("#stPrompt").value=lbItem.prompt;closeLightbox();$("#stPrompt").focus()};
-$("#lbDel").onclick=async()=>{if(!lbItem)return;try{await gdb.del(lbItem.id)}catch{}closeLightbox();renderGallery();toast("Picture deleted")};
+$("#lbEdit").onclick=()=>{if(!lbItem)return;$("#stPrompt").value=lbItem.prompt;closeLightbox();renderStudio();$("#stPrompt").focus()};
+$("#lbDel").onclick=async()=>{if(!lbItem)return;try{await gdb.del(lbItem.id)}catch{}closeLightbox();renderGallery();toast("Image deleted")};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#lb").hidden)closeLightbox()});
+
+
+// ================= chat organization: pins, folders, rename, export =================
+let folders=store.get("folders",[]);
+const saveFolders=()=>store.set("folders",folders);
+let lastDeleted=null;
+function chatSnippet(c,q){
+ for(const m of c.messages){const t=String(m.content||"");const i=t.toLowerCase().indexOf(q);if(i>=0)return (i>30?"…":"")+t.slice(Math.max(0,i-30),i+60).replace(/\s+/g," ")}
+ return "";
+}
+function itemHTML(c,q){
+ const snip=q&&!c.title.toLowerCase().includes(q)?chatSnippet(c,q):"";
+ return `<div class="item${c===cur?" on":""}" data-id="${esc(c.id)}" role="button" tabindex="0">${c.pinned?`<svg class="pin"><use href="#i-pin"/></svg>`:""}<span class="it"><span class="tt">${esc(c.title)}</span>${snip?`<small>${esc(snip)}</small>`:""}</span><button class="x" data-more="${esc(c.id)}" aria-label="Chat options"><svg><use href="#i-dots"/></svg></button></div>`;
+}
+function renderList(){
+ const q=$("#chatSearch").value.trim().toLowerCase();
+ const match=c=>!q||c.title.toLowerCase().includes(q)||c.messages.some(m=>String(m.content||"").toLowerCase().includes(q));
+ const shown=chats.filter(match);
+ if(!shown.length&&!folders.length){$("#list").innerHTML=`<p class="lab" style="padding:4px 10px">${q?"No chats found":"No chats yet"}</p>`;return}
+ const out=[];
+ const pinned=shown.filter(c=>c.pinned);
+ if(pinned.length)out.push(`<div class="lab">Pinned</div>`,...pinned.map(c=>itemHTML(c,q)));
+ for(const f of folders){
+  const inF=shown.filter(c=>!c.pinned&&c.folder===f.id);
+  if(q&&!inF.length)continue;
+  out.push(`<div class="fold${f.open===false?" shut":""}" data-fold="${esc(f.id)}" role="button" tabindex="0" aria-expanded="${f.open!==false}"><svg class="chev"><use href="#i-down"/></svg><svg class="fi"><use href="#i-folder"/></svg><span class="tt">${esc(f.name)}</span><em>${inF.length||""}</em><button class="x" data-fmore="${esc(f.id)}" aria-label="Folder options"><svg><use href="#i-dots"/></svg></button></div>`);
+  if(f.open!==false||q)out.push(`<div class="fkids">${inF.map(c=>itemHTML(c,q)).join("")||`<p class="fempty">Empty folder</p>`}</div>`);
+ }
+ const rest=shown.filter(c=>!c.pinned&&!folders.some(f=>f.id===c.folder));
+ if(rest.length)out.push(...(pinned.length||folders.length?[`<div class="lab">Recent</div>`]:[]),...rest.map(c=>itemHTML(c,q)));
+ $("#list").innerHTML=out.join("");
+}
+function closeCtx(){$("#ctx").hidden=true;$("#ctx").innerHTML=""}
+function openCtx(anchor,items){
+ const m=$("#ctx");
+ m.innerHTML=items.map(it=>it==="-"?`<hr>`:`<button type="button" data-act="${it[0]}"${it[3]?` class="danger"`:""}>${it[2]?`<svg><use href="#i-${it[2]}"/></svg>`:"<i></i>"}${esc(it[1])}</button>`).join("");
+ m.hidden=false;
+ const r=anchor.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
+ m.style.left=Math.max(8,Math.min(innerWidth-w-8,r.right-w))+"px";
+ m.style.top=(r.bottom+h+8>innerHeight?Math.max(8,r.top-h-4):r.bottom+4)+"px";
+ m.querySelector("button")?.focus();
+}
+function chatMenu(id,anchor){
+ const c=chats.find(x=>x.id===id);if(!c)return;
+ const items=[["pin",c.pinned?"Unpin":"Pin","pin"],["rename","Rename","new"]];
+ items.push("-");
+ for(const f of folders)if(c.folder!==f.id)items.push(["move:"+f.id,"Move to "+f.name,"folder"]);
+ if(c.folder&&folders.some(f=>f.id===c.folder))items.push(["move:","Remove from folder","folder"]);
+ items.push(["newfolder","New folder with this chat","plus"],"-",["export","Export as Markdown","dl"],["delete","Delete","trash",true]);
+ openCtx(anchor,items);
+ $("#ctx").onclick=e=>{
+  const a=e.target.closest("[data-act]")?.dataset.act;if(!a)return;closeCtx();
+  if(a==="pin"){c.pinned=!c.pinned;saveChats();renderList();toast(c.pinned?"Pinned":"Unpinned")}
+  else if(a==="rename")startRename(c);
+  else if(a.startsWith("move:")){c.folder=a.slice(5)||undefined;saveChats();renderList();toast(c.folder?"Moved":"Removed from folder")}
+  else if(a==="newfolder"){const f=addFolder();c.folder=f.id;saveChats();renderList();startFolderRename(f)}
+  else if(a==="export")exportChat(c);
+  else if(a==="delete")deleteChat(c.id);
+ };
+}
+function folderMenu(id,anchor){
+ const f=folders.find(x=>x.id===id);if(!f)return;
+ openCtx(anchor,[["rename","Rename folder","new"],["delete","Delete folder","trash",true]]);
+ $("#ctx").onclick=e=>{
+  const a=e.target.closest("[data-act]")?.dataset.act;if(!a)return;closeCtx();
+  if(a==="rename")startFolderRename(f);
+  else{folders=folders.filter(x=>x!==f);for(const c of chats)if(c.folder===f.id)delete c.folder;saveFolders();saveChats();renderList();toast("Folder deleted. Its chats were kept.")}
+ };
+}
+function inlineEdit(el,value,done){
+ const inp=document.createElement("input");inp.className="ren";inp.value=value;inp.maxLength=80;inp.setAttribute("aria-label","New name");
+ el.replaceWith(inp);inp.focus();inp.select();
+ let fin=false;const end=ok=>{if(fin)return;fin=true;done(ok?inp.value.trim():"")};
+ inp.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();end(true)}else if(e.key==="Escape")end(false);e.stopPropagation()};
+ inp.onblur=()=>end(true);inp.onclick=e=>e.stopPropagation();
+}
+function startRename(c){
+ const el=$(`#list .item[data-id="${CSS.escape(c.id)}"] .tt`);if(!el)return;
+ inlineEdit(el,c.title,v=>{if(v)c.title=v;saveChats();renderList()});
+}
+function startFolderRename(f){
+ const el=$(`#list .fold[data-fold="${CSS.escape(f.id)}"] .tt`);if(!el)return;
+ inlineEdit(el,f.name,v=>{if(v)f.name=v;saveFolders();renderList()});
+}
+function addFolder(){const f={id:uid(),name:"New folder",open:true};folders.push(f);saveFolders();renderList();return f}
+function deleteChat(id){
+ const i=chats.findIndex(c=>c.id===id);if(i<0)return;
+ lastDeleted={chat:chats[i],i};chats.splice(i,1);if(cur?.id===id)cur=null;
+ saveChats();renderList();renderChat();
+ toast("Chat deleted",["Undo",()=>{if(!lastDeleted)return;chats.splice(Math.min(lastDeleted.i,chats.length),0,lastDeleted.chat);lastDeleted=null;saveChats();renderList()}]);
+}
+function chatMarkdown(c){
+ const lines=[`# ${c.title}`,"",`*Exported from Orthosie AI on ${new Date().toLocaleString()}*`,""];
+ for(const m of c.messages){
+  if(m.role==="system")continue;
+  lines.push(m.role==="user"?"## You":"## Phobos","",m.image?`*(Image: ${m.alt||"made by Phobos"})*`:String(m.content||""),"");
+ }
+ return lines.join("\n");
+}
+function download(name,text,type="text/markdown"){
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();
+ setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
+function exportChat(c){download((c.title.replace(/[^\w\- ]+/g,"").trim().slice(0,60)||"chat")+".md",chatMarkdown(c));toast("Chat exported")}
+$("#newFolder").onclick=()=>{const f=addFolder();startFolderRename(f)};
+document.addEventListener("click",e=>{if(e.target.isConnected&&!$("#ctx").hidden&&!e.target.closest("#ctx")&&!e.target.closest("[data-more],[data-fmore],#personaBtn,#promptBtn"))closeCtx()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#ctx").hidden)closeCtx()});
+addEventListener("resize",closeCtx);
+$("#list").addEventListener("scroll",closeCtx);
+// ================= personalities and saved prompts =================
+const PERSONAS=[
+ ["default","Default","Balanced and friendly","spark",""],
+ ["tutor","Tutor","Teaches step by step","cap","Act as a patient tutor. Teach step by step, check understanding with a quick question at the end, and guide the user to the answer instead of only giving it, unless they ask for the answer directly."],
+ ["coder","Coder","Code first, fewer words","code","Act as a senior software engineer. Lead with working code, keep explanations short and precise, point out bugs and edge cases, and prefer modern best practices. For Roblox, write clean Luau that follows the tips above."],
+ ["creative","Creative","Stories, ideas, fun","pen","Be imaginative and playful. Use vivid descriptions, surprising ideas and a fun voice, while staying family-friendly."],
+ ["concise","Concise","Shortest useful answer","bolt","Be as brief as possible. Answer in the fewest words that fully answer the question. No intro, no outro, no follow-up question."],
+ ["coach","Coach","Motivating and practical","flag","Act as an encouraging coach. Be positive and practical, break goals into small steps, and end with one clear next action."]
+];
+const persona=()=>PERSONAS.find(p=>p[0]===S.persona)||PERSONAS[0];
+const DEFAULT_PROMPTS=[
+ {id:"p1",title:"Explain like I'm new",text:"Explain this simply, like I'm completely new to it: "},
+ {id:"p2",title:"Fix my code",text:"Find and fix the bug in this code, then explain what was wrong:\n\n"},
+ {id:"p3",title:"Summarize",text:"Summarize this in 5 short bullet points:\n\n"},
+ {id:"p4",title:"Quiz me",text:"Quiz me with 5 questions about "},
+ {id:"p5",title:"Improve my writing",text:"Improve this writing. Keep my voice, fix grammar, and make it clearer:\n\n"}
+];
+let prompts=store.get("prompts",null)||DEFAULT_PROMPTS.map(p=>({...p}));
+const savePrompts=()=>store.set("prompts",prompts);
+function renderPersona(){
+ const p=persona();
+ $("#personaBtn").innerHTML=`<svg><use href="#i-${p[3]}"/></svg><span>${p[0]==="default"?"Style":p[1]}</span>`;
+ $("#personaBtn").classList.toggle("on",p[0]!=="default");
+ $("#personaBtn").setAttribute("aria-label","Answer style: "+p[1]);
+}
+function openPersonaMenu(){
+ const m=$("#ctx");
+ m.innerHTML=`<div class="mh">Answer style</div>`+PERSONAS.map(p=>`<button type="button" data-persona="${p[0]}" class="two${S.persona===p[0]||(!S.persona&&p[0]==="default")?" sel":""}"><svg><use href="#i-${p[3]}"/></svg><span><b>${p[1]}</b><small>${p[2]}</small></span>${(S.persona||"default")===p[0]?`<svg class="ck"><use href="#i-check"/></svg>`:""}</button>`).join("");
+ placeCtx($("#personaBtn"));
+ m.onclick=e=>{const b=e.target.closest("[data-persona]");if(!b)return;S.persona=b.dataset.persona;saveS();renderPersona();closeCtx();toast("Style: "+persona()[1]);$("#input").focus()};
+}
+function placeCtx(anchor,focus=true){
+ const m=$("#ctx");m.hidden=false;
+ const r=anchor.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
+ m.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left))+"px";
+ m.style.top=(r.top-h-6>8?r.top-h-6:r.bottom+6)+"px";
+ if(focus)m.querySelector("button")?.focus({preventScroll:true});
+}
+function openPromptMenu(filter="",fromSlash=false){
+ const m=$("#ctx"),f=filter.toLowerCase();
+ const list=prompts.filter(p=>!f||p.title.toLowerCase().includes(f)||p.text.toLowerCase().includes(f));
+ const cur=$("#input").value.trim();
+ m.innerHTML=`<div class="mh">Saved prompts</div>`+(list.length?list.map(p=>`<div class="prow"><button type="button" data-use="${esc(p.id)}" class="two"><svg><use href="#i-bookmark"/></svg><span><b>${esc(p.title)}</b><small>${esc(p.text.replace(/\s+/g," ").slice(0,60))}</small></span></button><button type="button" class="pdel" data-pdel="${esc(p.id)}" aria-label="Delete ${esc(p.title)}"><svg><use href="#i-x"/></svg></button></div>`).join(""):`<p class="mnote">No prompts match.</p>`)
+  +`<hr><button type="button" data-psave${cur&&!cur.startsWith("/")?"":" disabled"}><svg><use href="#i-plus"/></svg>${cur&&!cur.startsWith("/")?"Save what I typed as a prompt":"Type something to save it as a prompt"}</button>`;
+ placeCtx($("#promptBtn"),!fromSlash);
+ m.onclick=e=>{
+  const u=e.target.closest("[data-use]");
+  if(u){const p=prompts.find(x=>x.id===u.dataset.use);closeCtx();if(p){const i=$("#input");i.value=p.text;i.dispatchEvent(new Event("input"));i.focus();i.setSelectionRange(i.value.length,i.value.length)}return}
+  const d=e.target.closest("[data-pdel]");
+  if(d){prompts=prompts.filter(x=>x.id!==d.dataset.pdel);savePrompts();openPromptMenu(filter,fromSlash);return}
+  if(e.target.closest("[data-psave]:not([disabled])")){
+   const text=$("#input").value.trim();const title=text.replace(/\s+/g," ").slice(0,40)+(text.length>40?"…":"");
+   prompts.unshift({id:uid(),title,text:text+(/[:\s]$/.test(text)?"":" ")});savePrompts();closeCtx();toast("Prompt saved");
+  }
+ };
+}
+$("#personaBtn").onclick=e=>{e.stopPropagation();$("#ctx").hidden?openPersonaMenu():closeCtx()};
+$("#promptBtn").onclick=e=>{e.stopPropagation();$("#ctx").hidden?openPromptMenu():closeCtx()};
+// Typing "/" at the start opens saved prompts
+$("#input").addEventListener("input",()=>{
+ const v=$("#input").value;
+ if(/^\/\S*$/.test(v))openPromptMenu(v.slice(1),true);
+ else if(!$("#ctx").hidden&&$("#ctx .mh")?.textContent==="Saved prompts"&&v.startsWith("/")===false&&document.activeElement===$("#input"))closeCtx();
+});
+$("#input").addEventListener("keydown",e=>{
+ if($("#ctx").hidden||!$("#input").value.startsWith("/"))return;
+ if(e.key==="Enter"){const first=$("#ctx [data-use]");if(first){e.preventDefault();e.stopImmediatePropagation();first.click()}}
+ else if(e.key==="Escape"){closeCtx()}
+ else if(e.key==="ArrowDown"){e.preventDefault();$("#ctx [data-use]")?.focus()}
+},true);
+renderPersona();
+// ================= file and PDF attachments (read in the browser, never uploaded anywhere else) =================
+const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/";
+const TEXT_EXT=/\.(txt|md|markdown|csv|tsv|json|js|mjs|ts|tsx|jsx|lua|luau|py|java|c|cpp|h|hpp|cs|go|rs|rb|php|html|htm|css|scss|xml|yml|yaml|toml|ini|sql|sh|bat|ps1|log|srt|rbxs)$/i;
+const MAX_FILES=5,MAX_BYTES=10*1024*1024,MAX_CHARS=24000,OLD_CHARS=3000;
+let pending=[];
+let pdfLib=null;
+async function loadPdf(){
+ if(!pdfLib){pdfLib=await import(PDFJS+"pdf.min.mjs");pdfLib.GlobalWorkerOptions.workerSrc=PDFJS+"pdf.worker.min.mjs"}
+ return pdfLib;
+}
+async function readPdf(file){
+ const lib=await loadPdf();
+ const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+ const out=[];let chars=0;
+ for(let i=1;i<=doc.numPages&&chars<MAX_CHARS*1.2;i++){
+  const tc=await (await doc.getPage(i)).getTextContent();
+  const t=tc.items.map(it=>it.str+(it.hasEOL?"\n":"")).join("").replace(/[ \t]+\n/g,"\n").trim();
+  out.push(`[Page ${i}]\n${t}`);chars+=t.length;
+ }
+ return {text:out.join("\n\n"),pages:doc.numPages};
+}
+const fmtSize=n=>n<1024?n+" B":n<1048576?(n/1024).toFixed(n<10240?1:0)+" KB":(n/1048576).toFixed(1)+" MB";
+async function addFiles(list){
+ for(const file of [...list]){
+  if(pending.length>=MAX_FILES){toast(`You can attach up to ${MAX_FILES} files at once`);break}
+  if(file.size>MAX_BYTES){toast(`${file.name} is too big (max 10 MB)`);continue}
+  const isPdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
+  const isText=!isPdf&&(TEXT_EXT.test(file.name)||/^text\//.test(file.type)||file.type==="application/json");
+  if(file.type.startsWith("image/")){toast("Phobos can't read pictures yet. Try a text, code or PDF file.");continue}
+  if(!isPdf&&!isText){toast(`Can't read ${file.name}. Try a text, code or PDF file.`);continue}
+  const item={id:uid(),name:file.name.slice(0,120),size:file.size,kind:isPdf?"pdf":"text",status:"reading"};
+  pending.push(item);renderPending();
+  try{
+   if(isPdf){const r=await readPdf(file);item.text=r.text;item.pages=r.pages}
+   else item.text=(await file.text()).replace(/\r\n/g,"\n");
+   if(!item.text.trim())throw new Error("empty");
+   item.truncated=item.text.length>MAX_CHARS;
+   item.text=item.text.slice(0,MAX_CHARS);item.status="ready";
+  }catch(e){
+   pending=pending.filter(x=>x!==item);
+   toast(isPdf&&e.message!=="empty"?`Couldn't open ${item.name}. Is it a normal PDF?`:`${item.name} has no text Phobos can read`);
+  }
+  renderPending();
+ }
+}
+function renderPending(){
+ const box=$("#attach");box.hidden=!pending.length;
+ box.innerHTML=pending.map(f=>`<div class="fchip${f.status==="reading"?" busy":""}"><span class="fic">${f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${f.status==="reading"?"Reading…":fmtSize(f.size)+(f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:"")+(f.truncated?" · first part only":"")}</small></span><button type="button" class="x" data-unattach="${f.id}" aria-label="Remove ${esc(f.name)}"><svg><use href="#i-x"/></svg></button></div>`).join("");
+ grow();
+}
+const filesReady=()=>pending.length&&pending.every(f=>f.status==="ready");
+function takeFiles(){
+ const files=pending.filter(f=>f.status==="ready");pending=[];renderPending();
+ if(!files.length)return null;
+ return {meta:files.map(f=>({name:f.name,size:f.size,kind:f.kind,pages:f.pages,truncated:f.truncated})),
+  text:files.map(f=>`<file name="${f.name.replace(/"/g,"'")}"${f.pages?` pages="${f.pages}"`:""}${f.truncated?` note="only the first part is included"`:""}>\n${f.text}\n</file>`).join("\n\n")};
+}
+function fileChipsHTML(files){return `<div class="mfiles">${files.map(f=>`<span class="fchip sm"><span class="fic">${f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${fmtSize(f.size)}${f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:""}</small></span></span>`).join("")}</div>`}
+$("#attachBtn").onclick=()=>$("#fileIn").click();
+$("#fileIn").onchange=e=>{addFiles(e.target.files);e.target.value=""};
+$("#attach").onclick=e=>{const b=e.target.closest("[data-unattach]");if(!b)return;pending=pending.filter(f=>f.id!==b.dataset.unattach);renderPending();$("#input").focus()};
+$("#input").addEventListener("paste",e=>{const fs=[...(e.clipboardData?.files||[])];if(fs.length){e.preventDefault();addFiles(fs)}});
+{
+ let depth=0;const main=$("main")||document.body;
+ const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes("Files");
+ main.addEventListener("dragenter",e=>{if(!hasFiles(e)||studioOn)return;e.preventDefault();depth++;$("#drop").hidden=false});
+ main.addEventListener("dragover",e=>{if(hasFiles(e)&&!studioOn)e.preventDefault()});
+ main.addEventListener("dragleave",()=>{if(--depth<=0){depth=0;$("#drop").hidden=true}});
+ main.addEventListener("drop",e=>{if(!hasFiles(e)||studioOn)return;e.preventDefault();depth=0;$("#drop").hidden=true;addFiles(e.dataTransfer.files);$("#input").focus()});
+}
+// ================= memory (saved only in this browser, fully under the user's control) =================
+let memories=store.get("memory",[]);
+const saveMem=()=>store.set("memory",memories);
+const SENSITIVE=/password|passcode|\bpin\b|credit card|card number|social security|\bssn\b|home address|\blive at\b|phone number|\b\d{3}[-. ]?\d{3}[-. ]?\d{4}\b/i;
+function addMemory(text){
+ const t=text.trim().replace(/[.!]+$/,"");
+ if(!t)return "What should I remember? Try: **remember that I like space facts**";
+ if(SENSITIVE.test(t))return "I won't save that one. 🔒 Passwords, addresses and phone numbers should stay private, even from me.";
+ if(memories.some(m=>m.text.toLowerCase()===t.toLowerCase()))return "I already remember that! ✅";
+ memories.push({id:uid(),text:t.slice(0,200),t:Date.now()});memories=memories.slice(-50);saveMem();renderMemory();
+ return `Got it, I'll remember: **${t}** ✅\n\nYou can see or delete everything I remember in **Settings → Memory**.${S.memoryOn===false?"\n\n(Memory is turned off right now, so I won't use it until you turn it back on in Settings.)":""}`;
+}
+function forgetMemory(text){
+ const q=text.trim().toLowerCase().replace(/[.!?]+$/,"");
+ if(/^(everything|all|all of it|it all)$/.test(q)){const n=memories.length;memories=[];saveMem();renderMemory();return n?`Done. I forgot all ${n} things I remembered. 🧹`:"There was nothing saved, so we're all clear."}
+ const words=q.replace(/^(that|about)\s+/,"").split(/\s+/).filter(w=>w.length>2);
+ const hit=memories.filter(m=>words.length&&words.every(w=>m.text.toLowerCase().includes(w)));
+ if(!hit.length)return "I couldn't find that in my memory. You can see everything I remember in **Settings → Memory**.";
+ memories=memories.filter(m=>!hit.includes(m));saveMem();renderMemory();
+ return `Forgotten: ${hit.map(m=>`**${m.text}**`).join(", ")} 🧹`;
+}
+function listMemory(){
+ if(!memories.length)return "I don't remember anything about you yet. Tell me something like **remember that I'm learning Luau** and I'll keep it in mind.";
+ return `Here's what I remember:\n\n${memories.map(m=>"- "+m.text).join("\n")}\n\nSay **forget** and the thing, or manage it in **Settings → Memory**.`;
+}
+const MEM_SKILLS=[
+ {re:/^(please\s+)?(can you\s+)?remember( that| this)?\s*:?\s*(.*)$/i,r:t=>addMemory(t.replace(/^(please\s+)?(can you\s+)?remember( that| this)?\s*:?\s*/i,""))},
+ {re:/^(please\s+)?forget( about| that)?\s+(.+)$/i,r:t=>forgetMemory(t.replace(/^(please\s+)?forget( about)?\s+/i,""))},
+ {re:/^(what do you (remember|know) about me|what do you remember|show (me )?(my )?memor(y|ies))[\s?!.]*$/i,r:listMemory}
+];
+function renderMemory(){
+ const box=$("#memList");if(!box)return;
+ $("#sMemory").checked=S.memoryOn!==false;
+ box.innerHTML=memories.length?memories.map(m=>`<div class="memi"><span>${esc(m.text)}</span><button type="button" class="x" data-mdel="${esc(m.id)}" aria-label="Forget ${esc(m.text)}"><svg><use href="#i-x"/></svg></button></div>`).join("")
+  :`<p class="memempty">Nothing saved yet. Type <b>remember that…</b> in a chat, or add something below.</p>`;
+ $("#memClear").hidden=!memories.length;
+}
+$("#memList").onclick=e=>{const b=e.target.closest("[data-mdel]");if(!b)return;memories=memories.filter(m=>m.id!==b.dataset.mdel);saveMem();renderMemory()};
+$("#memForm").onsubmit=e=>{e.preventDefault();const i=$("#memAdd");const r=addMemory(i.value);if(/won't save/.test(r))toast("Private info can't be saved");i.value="";renderMemory()};
+$("#memClear").onclick=()=>{const old=memories;memories=[];saveMem();renderMemory();toast("Memory cleared",["Undo",()=>{memories=old;saveMem();renderMemory()}])};
+$("#sMemory").onchange=e=>{S.memoryOn=e.target.checked;saveS();toast(S.memoryOn?"Memory on":"Memory off")};
+renderMemory();
+
 
 $("#chatSearch").addEventListener("input",renderList);
 $("#list").onclick=e=>{
- if(busy)return;
- const del=e.target.closest("[data-del]")?.dataset.del;
- if(del){chats=chats.filter(c=>c.id!==del);if(cur?.id===del)cur=null;saveChats();renderList();renderChat();toast("Chat deleted");return}
+ if(e.target.closest(".ren"))return;
+ const more=e.target.closest("[data-more]");if(more){e.stopPropagation();chatMenu(more.dataset.more,more);return}
+ const fmore=e.target.closest("[data-fmore]");if(fmore){e.stopPropagation();folderMenu(fmore.dataset.fmore,fmore);return}
+ const fold=e.target.closest(".fold");if(fold){const f=folders.find(x=>x.id===fold.dataset.fold);if(f){f.open=f.open===false;saveFolders();renderList()}return}
  const it=e.target.closest(".item");if(it){if(busy&&cur?.id!==it.dataset.id)stopFn?.();cur=chats.find(c=>c.id===it.dataset.id)||null;showStudio(false);renderList();renderChat();closeSide()}
 };
+$("#list").addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches(".item,.fold")){e.preventDefault();e.target.click()}});
 $("#msgs").onclick=async e=>{
  const cc=e.target.closest("[data-codecopy]");
  if(cc){try{await navigator.clipboard.writeText(cc.closest(".code").querySelector("code").innerText);cc.textContent="Copied!";setTimeout(()=>cc.textContent="Copy",1500)}catch{toast("Couldn't copy")}return}
@@ -823,7 +1135,13 @@ $("#msgs").onclick=async e=>{
   const msgs=cur.messages;msgs.pop();const u=msgs.pop();
   if(!msgs.length){chats=chats.filter(c=>c!==cur);cur=null}
   saveChats();renderList();renderChat();
-  if(u){$("#input").value=u.content;grow();$("#input").focus();if(u.tool==="image"&&!u.imgPrompt)setImgMode(true)}
+  if(u){
+   if(u.fileText&&u.files?.length){
+    // put the files back so editing doesn't lose them
+    const parts=u.fileText.split(/\n\n(?=<file )/);
+    pending=u.files.map((f,i)=>({...f,id:uid(),status:"ready",text:(parts[i]||"").replace(/^<file[^>]*>\n?/,"").replace(/\n?<\/file>$/,"")}));renderPending();
+   }
+   $("#input").value=u.content;grow();$("#input").focus();if(u.tool==="image"&&!u.imgPrompt)setImgMode(true)}
   return;
  }
  const sg=e.target.closest("[data-sug]");
@@ -846,6 +1164,7 @@ function openModal(n){
  if(n==="admin")renderAdmin();
  $("#m-"+n).hidden=false;
 }
+if(location.hash==="#plans"){setTimeout(()=>openModal("plans"),50);history.replaceState(null,"",location.pathname)}
 function closeModals(){document.querySelectorAll(".modal").forEach(m=>m.hidden=true)}
 document.addEventListener("click",e=>{
  const o=e.target.closest("[data-open]");if(o){openModal(o.dataset.open);return}
@@ -853,6 +1172,21 @@ document.addEventListener("click",e=>{
  if(e.target.closest("[data-close]")||e.target.classList.contains("modal"))closeModals();
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModals();closeSide();$("#pop").hidden=true}});
+// ================= keyboard shortcuts =================
+const MAC=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent);
+const MOD=MAC?"⌘":"Ctrl";
+const SHORTCUTS=[[`${MOD} K`,"Search chats"],[`${MOD} Shift O`,"New chat"],[`${MOD} Shift I`,"Open Images"],[`${MOD} Shift S`,"Change answer style"],[`${MOD} /`,"Show shortcuts"],["/","Saved prompts (in the message box)"],["Shift Esc","Jump to the message box"],["Esc","Stop the answer, or close a window"]];
+document.addEventListener("keydown",e=>{
+ const mod=MAC?e.metaKey:e.ctrlKey,k=e.key.toLowerCase();
+ if(mod&&!e.shiftKey&&k==="k"){e.preventDefault();showStudio(false);if(innerWidth<=820)$("#side").classList.add("open");$("#chatSearch").focus();$("#chatSearch").select();return}
+ if(mod&&e.shiftKey&&k==="o"){e.preventDefault();$("#newChat").click();return}
+ if(mod&&e.shiftKey&&k==="i"){e.preventDefault();$("#imagesBtn").click();return}
+ if(mod&&e.shiftKey&&k==="s"){e.preventDefault();showStudio(false);openPersonaMenu();return}
+ if(mod&&(k==="/"||e.code==="Slash")){e.preventDefault();openModal("keys");return}
+ if(e.shiftKey&&e.key==="Escape"){e.preventDefault();closeModals();showStudio(false);$("#input").focus();return}
+ if(e.key==="Escape"&&busy&&$(".modal:not([hidden])")===null&&$("#ctx").hidden&&$("#lb").hidden)stopFn?.();
+});
+$("#keyList").innerHTML=SHORTCUTS.map(([k,d])=>`<div class="krow"><span>${d}</span><span class="keys">${k.split(" ").map(x=>`<kbd>${x}</kbd>`).join("")}</span></div>`).join("");
 
 function renderPlans(){
  const mine=user?.plan||"free";

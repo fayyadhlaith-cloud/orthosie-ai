@@ -76,7 +76,7 @@ async function isAdminCode(t){try{return (await sha256(String(t)))===CONFIG.admi
 try{if(!store.get("v2",false)){Object.keys(localStorage).filter(k=>k.startsWith("orthosie-")).forEach(k=>localStorage.removeItem(k));store.set("v2",true)}}catch{}
 
 // ================= state =================
-const DEFAULTS={theme:"system",size:"16px",length:"normal",enter:true,custom:"",model:"phobos-1.2",imgStyle:"auto",imgSize:"square",persona:"default"};
+const DEFAULTS={webSearch:"auto",theme:"system",size:"16px",length:"normal",enter:true,custom:"",model:"phobos-1.2",imgStyle:"auto",imgSize:"square",persona:"default"};
 let S={...DEFAULTS,...store.get("settings",{})};
 if(!MODELS.some(m=>m.id===S.model))S.model=DEFAULTS.model;
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,banner:""});
@@ -703,9 +703,15 @@ async function send(text,opt={}){
    spend(IMAGE_COST);setImgMode(false);
   }else{
    const m=model();need(m.cost);
+   let web="";
+   if(wantsWeb(text)){
+    bot.status="Searching the web";paintLast(bot);
+    try{const res=await webSearch(text);if(res.length){bot.sources=res;web=webContext(res)}}catch{}
+   }
    bot.status="Thinking";paintLast(bot);
    const hist=cur.messages.slice(0,-1).filter(x=>x.content).slice(-14),lastU=hist.length-1;
    const history=hist.map((x,i)=>({role:x.role,content:x.fileText?`${x.content}\n\n${i===lastU?x.fileText:x.fileText.slice(0,OLD_CHARS)+"\n(earlier file shortened)"}`:x.content}));
+   if(web)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n---\n"+web};
    await streamChat([{role:"system",content:systemPrompt(m)},...EXAMPLES,...history],
     raw=>{bot.status="";bot.content=clean(raw);paintLast(bot)},
     ()=>{if(bot.status!=="Thinking"){bot.status="Thinking";paintLast(bot)}});
@@ -772,7 +778,7 @@ function msgHTML(m,i,last){
  const okImg=m.image&&/^(data:image\/|https:\/\/)/.test(m.image);
  const img=okImg?`<figure class="gen"><img src="${esc(m.image)}" alt="${esc(m.alt||"Image made by Phobos")}"></figure>`:m.imgGone?`<p class="status">(This image was removed to save space.)</p>`:"";
  const acts=live?"":`<div class="acts"><button data-copy="${i}">Copy</button>${"speechSynthesis" in window?`<button data-speak="${i}">Read aloud</button>`:""}${okImg?`<a href="${esc(m.image)}" download="orthosie-image.jpg">Download</a>`:""}${last?`<button data-retry>${okImg?"New version":"Retry"}</button>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${FOLLOWUPS.map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${l}</button>`).join("")}</div>`:""}`;
- return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body"><div class="bub${live?" typing":""}">${body}</div>${img}${acts}</div></div>`;
+ return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body"><div class="bub${live?" typing":""}">${body}</div>${img}${m.status?"":sourcesHTML(m.sources)}${acts}</div></div>`;
 }
 function renderChat(){
  const ms=cur?cur.messages:[];
@@ -1082,6 +1088,58 @@ $("#input").addEventListener("keydown",e=>{
  else if(e.key==="ArrowDown"){e.preventDefault();$("#ctx [data-use]")?.focus()}
 },true);
 renderPersona();
+// ================= web search (Wikipedia, DuckDuckGo and Wikinews; free, no account) =================
+const WEB_TRIGGER=/\b(who (is|was|are|won|invented|made|owns|discovered)|what (is|was|are) (a |an |the )?[a-z]|when (is|was|did|does)|where (is|was|are)|how (tall|big|old|far|many|much|long|high|deep|fast)|latest|news|current(ly)?|today|recent(ly)?|this (week|year|month)|population|capital of|president|ceo|founded|history of|facts? about|tell me about|look up|search|20[2-3]\d)\b/i;
+const WEB_SKIP=/\b(code|script|function|error|bug|lua|luau|javascript|python|html|css|essay|story|poem|joke|riddle|draw|image|picture|solve|equation|calculate|translate|rewrite|fix my|my (homework|essay|code))\b|[=+*/^]\s*\d/i;
+function wantsWeb(text){
+ if(S.webSearch==="off")return false;
+ if(S.webSearch==="on")return text.length>2;
+ return text.length>6&&WEB_TRIGGER.test(text)&&!WEB_SKIP.test(text);
+}
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);
+function searchQuery(text){
+ return text.replace(/^(hey|hi|yo|please|can you|could you|tell me|search( the web)?( for)?|look up|google|what do you know about)\s+/gi,"")
+  .replace(/[?!.]+$/,"").trim().slice(0,120);
+}
+async function webSearch(text){
+ const q=searchQuery(text),news=/\b(news|latest|recent|today|this week)\b/i.test(text);
+ const out=[];
+ const wiki=withTimeout(fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*&srlimit=3`).then(r=>r.json()),6000)
+  .then(async j=>{
+   const titles=(j.query?.search||[]).map(s=>s.title).slice(0,3);
+   const sums=await Promise.all(titles.map(t=>withTimeout(fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g,"_"))}`).then(r=>r.ok?r.json():null),6000).catch(()=>null)));
+   for(const s of sums)if(s&&s.extract&&s.type!=="disambiguation")out.push({title:s.title,url:s.content_urls?.desktop?.page||`https://en.wikipedia.org/wiki/${encodeURIComponent(s.title)}`,text:s.extract.slice(0,900),img:s.thumbnail?.source||"",site:"Wikipedia"});
+  }).catch(()=>{});
+ const ddg=withTimeout(fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`).then(r=>r.json()),6000)
+  .then(j=>{
+   if(j.Answer)out.push({title:"Quick answer",url:j.AbstractURL||`https://duckduckgo.com/?q=${encodeURIComponent(q)}`,text:String(j.Answer).slice(0,400),site:"DuckDuckGo"});
+   if(j.AbstractText&&!out.some(o=>o.text.startsWith(j.AbstractText.slice(0,60))))out.push({title:j.Heading||q,url:j.AbstractURL,text:j.AbstractText.slice(0,700),img:j.Image?(j.Image.startsWith("http")?j.Image:"https://duckduckgo.com"+j.Image):"",site:j.AbstractSource||"DuckDuckGo"});
+  }).catch(()=>{});
+ const wn=news?withTimeout(fetch(`https://en.wikinews.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q.replace(/\b(news|latest|recent|today|this week)\b/gi,"").trim()||"world")}&format=json&origin=*&srlimit=3&srsort=create_timestamp_desc`).then(r=>r.json()),6000)
+  .then(j=>{for(const s of j.query?.search||[])out.push({title:s.title,url:`https://en.wikinews.org/wiki/${encodeURIComponent(s.title.replace(/ /g,"_"))}`,text:(s.snippet||"").replace(/<[^>]+>/g,"").slice(0,300)+` (published ${s.timestamp.slice(0,10)})`,site:"Wikinews"})}).catch(()=>{}):Promise.resolve();
+ await Promise.all([wiki,ddg,wn]);
+ return out.filter(o=>o.url).slice(0,5);
+}
+function webContext(results){
+ const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
+ return `Web search results (searched just now; today is ${today}):\n\n`+results.map((r,i)=>`[${i+1}] ${r.title} (${r.site})\n${r.text}`).join("\n\n")+
+  `\n\nUse these results for facts, names, dates and numbers, and cite them inline like [1] or [2]. If they don't answer the question, say so honestly and answer from what you know, making clear which parts are not from the search. Don't invent sources.`;
+}
+function sourcesHTML(src){
+ if(!src?.length)return"";
+ const pic=src.find(s=>s.img);
+ return `${pic?`<figure class="webpic"><img src="${esc(pic.img)}" alt="${esc(pic.title)}" loading="lazy"><figcaption>${esc(pic.title)} · ${esc(pic.site)}</figcaption></figure>`:""}<div class="srcs"><span class="srcl">Sources</span>${src.map((s,i)=>`<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener"><b>${i+1}</b>${esc(s.title.slice(0,40))}<small>${esc(s.site)}</small></a>`).join("")}</div>`;
+}
+function renderWebBtn(){
+ const b=$("#webBtn");if(!b)return;
+ const mode=S.webSearch||"auto";
+ b.classList.toggle("on",mode==="on");b.classList.toggle("off",mode==="off");
+ b.title=mode==="on"?"Web search: always on":mode==="off"?"Web search: off":"Web search: automatic";
+ b.setAttribute("aria-label",b.title);
+ b.querySelector("span").textContent=mode==="on"?"Search on":mode==="off"?"Search off":"Search";
+}
+$("#webBtn").onclick=()=>{S.webSearch={auto:"on",on:"off",off:"auto"}[S.webSearch||"auto"];saveS();renderWebBtn();toast(S.webSearch==="on"?"Web search on for every message":S.webSearch==="off"?"Web search off":"Web search: automatic (when it helps)")};
+renderWebBtn();
 // ================= file and PDF attachments (read in the browser, never uploaded anywhere else) =================
 const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/";
 const TEXT_EXT=/\.(txt|md|markdown|csv|tsv|json|js|mjs|ts|tsx|jsx|lua|luau|py|java|c|cpp|h|hpp|cs|go|rs|rb|php|html|htm|css|scss|xml|yml|yaml|toml|ini|sql|sh|bat|ps1|log|srt|rbxs)$/i;

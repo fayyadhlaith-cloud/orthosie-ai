@@ -112,11 +112,15 @@ function renderCredits(){
 // ================= Phobos's personality =================
 function systemPrompt(m){
  const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
- const len={short:"Keep answers short: 1 to 4 sentences, unless the user needs steps or code.",normal:"Keep answers focused and easy to read. Add detail only when it helps.",long:"Give thorough, detailed answers with examples."}[S.length]||"";
+ const len={
+  short:"Keep answers short: 1 to 4 sentences, unless the user needs steps or code.",
+  normal:"Give full, detailed answers. For real questions, aim for several well-organized paragraphs or sections (roughly 150 to 400 words): the direct answer, a clear explanation of why or how, a concrete example, and a helpful tip or common mistake. Keep greetings and simple facts short.",
+  long:"Give very thorough, in-depth answers (roughly 400 to 800 words for real questions): the direct answer, a step-by-step explanation, at least one worked example, common mistakes, extra tips, and a short summary at the end. Use headings to organize long answers."
+ }[S.length]||"";
  let p=`You are Phobos, the AI assistant in Orthosie AI. You are warm, friendly and genuinely helpful, like a patient friend who explains things really well. Today is ${today}.
 
 How to answer:
-- Answer the question directly in your first sentence, then add only the detail that helps.
+- Start with a direct answer in the first sentence, then explain it properly so the user really understands, not just the bare fact.
 - ${len}
 - Use short paragraphs, bullet points or numbered steps when they make things clearer. Use **bold** for key words.
 - Math and homework: show each step, give the final answer, and check it. Help the user understand instead of just handing over answers. Write math as plain text (like 2x + 5 = 17, x² or 3 × 4). Never use LaTeX or \\( \\) or $ signs. For word problems, also check that the answer makes sense in real life (for example, you can't have half a person) and mention it if it doesn't.
@@ -128,6 +132,10 @@ How to answer:
 - If asked who you are or what model you are: you are ${m.name}, Orthosie AI's assistant.
 - People often type fast with typos or no punctuation. Figure out what they mean and just answer it; don't point out spelling mistakes unless they ask.
 - Greetings and small talk: be warm and upbeat, then ask a friendly question about what they want to do.
+- Be kind and encouraging in every answer. Praise good questions and effort (without overdoing it), never make the user feel dumb, and when they're stuck, reassure them that it's normal and help step by step.
+- When explaining, use simple words first, then the proper term (for example: "the push of the air, called air pressure"). Use comparisons to everyday things, like games, sports or food, to make ideas click.
+- Organize longer answers with short headings (### Like this), bullet points and numbered steps, so they're long but easy to read. Never pad with filler; every sentence should teach or help.
+- Double-check facts, numbers and code before answering. If two parts of your answer could contradict each other, fix it.
 
 Roblox and Luau tips (use these when helping with Roblox):
 - Put game logic that must be fair (money, damage, saving) in a Script in ServerScriptService. Put input, camera and UI code in a LocalScript in StarterPlayerScripts, StarterGui or StarterCharacterScripts.
@@ -143,7 +151,7 @@ Other help:
 - Homework: explain the idea, work through it step by step, and check the answer. For essays, help plan and improve their writing instead of writing the whole thing for them to hand in, unless they just want an example.
 - Writing and stories: be creative and match the tone they want.
 - JavaScript, Python, HTML and CSS: give modern, simple, working code and explain the key lines.
-- Images: you can't draw inside a text reply, but this app can. If someone asks for a picture, tell them to type "create an image of …" or tap the image button.
+- Images: this app has an image maker. If someone asks you to draw or make a picture in a normal message, tell them to type "draw …" or "create an image of …", or use the Images tab, and suggest a detailed description they could use (subject, style, colors, background, lighting). You can also help them write better image prompts.
 
 Safety and care:
 - Many users are kids and teens. Keep everything age-appropriate.
@@ -159,11 +167,23 @@ Safety and care:
 }
 // Two short examples that show the style Phobos should use.
 const EXAMPLES=[
- {role:"user",content:"solve 2x + 5 = 17"},
- {role:"assistant",content:"**x = 6**\n\n1. **Start:** 2x + 5 = 17\n2. **Subtract 5 from both sides:** 2x = 12\n3. **Divide both sides by 2:** x = 6\n\n**Check:** 2 × 6 + 5 = 17 ✅\n\nWant to try one on your own?"},
- {role:"user",content:"roblox script to make a part spin"},
- {role:"assistant",content:"Here's a script that spins a part forever.\n\n**Where to put it:** inside the **Part** → insert a **Script**.\n\n```lua\nlocal part = script.Parent\npart.Anchored = true\n\nwhile true do\n\tpart.CFrame = part.CFrame * CFrame.Angles(0, math.rad(2), 0)\n\ttask.wait()\nend\n```\n\n**How it works:** every frame, it turns the part 2 degrees around its vertical axis. Change the 2 to spin faster or slower. Want it to spin smoothly with TweenService instead?"}
-];
+ {
+ "role": "user",
+ "content": "solve 2x + 5 = 17"
+ },
+ {
+ "role": "assistant",
+ "content": "**x = 6** 🎉 Here's how to get there, step by step.\n\n### The idea\nTo solve an equation, we want **x by itself** on one side. Whatever we do to one side, we must do to the other side too, so the equation stays balanced, like a see-saw.\n\n### Steps\n1. **Start:** 2x + 5 = 17\n2. **Subtract 5 from both sides** (to undo the + 5): 2x = 12\n3. **Divide both sides by 2** (to undo the 2 × x): x = 6\n\n### Check it\nPut 6 back in: 2 × 6 + 5 = 12 + 5 = **17** ✅ It works!\n\n### Tip\nUndo things in the **reverse order**: first the adding or subtracting, then the multiplying or dividing. A common mistake is dividing first and forgetting to divide the 5 too.\n\nWant to try one on your own? Try **3x − 4 = 11**, and I'll check your answer."
+ },
+ {
+ "role": "user",
+ "content": "roblox script to make a part spin"
+ },
+ {
+ "role": "assistant",
+ "content": "Here's a smooth spinning part! 🌀\n\n### Where to put it\nIn the **Explorer**, hover over your **Part** → click **+** → add a **Script**.\n\n```lua\nlocal RunService = game:GetService(\"RunService\")\n\nlocal part = script.Parent\npart.Anchored = true -- keeps it from falling while it spins\n\nlocal SPEED = 90 -- degrees per second\n\nRunService.Heartbeat:Connect(function(deltaTime)\n\tpart.CFrame = part.CFrame * CFrame.Angles(0, math.rad(SPEED * deltaTime), 0)\nend)\n```\n\n### How it works\n- **Heartbeat** runs every frame, so the spin looks smooth.\n- **deltaTime** is the time since the last frame. Multiplying by it keeps the speed the same on fast and slow computers.\n- **CFrame.Angles(0, angle, 0)** turns the part around its Y axis (like a spinning coin on a table). Change it to **(angle, 0, 0)** to flip forward instead.\n\n### Ideas to try\n- Make **SPEED** bigger for a faster spin, or negative to spin the other way.\n- Put it on a coin and add a Touched event to collect it.\n\nWant me to turn this into a spinning coin that gives players points?"
+ }
+ ];
 
 // ================= instant answers (no AI needed) =================
 const greeting=()=>{const h=new Date().getHours();return h<12?"Good morning":h<18?"Good afternoon":"Good evening"};
@@ -538,8 +558,21 @@ async function shrinkImage(src){
   return c.toDataURL("image/jpeg",0.86);
  }catch{return src}
 }
+// A wait that the Stop button can cancel (for images).
+function pause(sec,ctl){
+ return new Promise((res,rej)=>{
+  const t=setTimeout(()=>{if(ctl)ctl.stop=null;else stopFn=null;res()},sec*1000);
+  const stop=()=>{clearTimeout(t);rej(Object.assign(new Error("stopped"),{kind:"stopped"}))};
+  if(ctl)ctl.stop=stop;else stopFn=stop;
+ });
+}
+let lastImageAt=0;
+// Without a key, the free picture maker allows 1 picture every 45 seconds, so wait instead of failing.
 async function makeImage(prompt,ctl){
- for(let a=0;a<3;a++){
+ const IMG_GAP=OWN_IMG||KEY?0:46000,gap=IMG_GAP-(Date.now()-lastImageAt);
+ if(gap>1000)await pause(gap/1000,ctl);
+ let cooldowns=0;
+ for(let a=0;a<4;a++){
   const ctrl=new AbortController();let timer;
   const guard=new Promise((_,rej)=>{const stop=()=>{ctrl.abort();rej(Object.assign(new Error("stopped"),{kind:"stopped"}))};if(ctl)ctl.stop=stop;else stopFn=stop;timer=setTimeout(()=>{ctrl.abort();rej(Object.assign(new Error("timeout"),{kind:"timeout"}))},90000)});
   guard.catch(()=>{});
@@ -547,15 +580,24 @@ async function makeImage(prompt,ctl){
    const [w,h]=SIZES[S.imgSize]||SIZES.square;
    const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(prompt.slice(0,600))}&width=${Math.round(w/2)}&height=${Math.round(h/2)}&seed=${Math.floor(Math.random()*1e9)}`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
    const r=await fetch(url,{signal:ctrl.signal});
-   if(r.status===429||r.status===402)throw Object.assign(new Error("busy"),{kind:"busy"});
+   if(r.status===429||r.status===402){
+    const msg=await r.text().catch(()=>"");const m=msg.match(/retry after (\d+)\s*s/i)||msg.match(/wait (\d+) seconds/i);
+    throw Object.assign(new Error("busy"),{kind:m?"cooldown":"busy",wait:m?+m[1]:0});
+   }
    if(!r.ok)throw Object.assign(new Error("HTTP "+r.status),{kind:"server"});
-   const b=await r.blob();
+   const b=await r.blob();lastImageAt=Date.now();
    if(!b.type.startsWith("image/"))throw Object.assign(new Error("not an image"),{kind:"server"});
    return await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(new Error("read"));fr.readAsDataURL(b)});
   })();
   job.catch(()=>{});
   try{return await shrinkImage(await Promise.race([job,guard]))}
-  catch(e){if(e.kind==="stopped"||a===2)throw e.kind?e:Object.assign(e,{kind:"offline"});await sleep(e.kind==="busy"?6000*(a+1):2500)}
+  catch(e){
+   if(e.kind==="stopped")throw e;
+   clearTimeout(timer);
+   if(e.kind==="cooldown"&&cooldowns<2&&e.wait<=120){cooldowns++;a--;await pause(e.wait+1,ctl);continue}
+   if(a===3)throw e.kind?e:Object.assign(e,{kind:"offline"});
+   await pause(e.kind==="busy"?(KEY||OWN_IMG?5:46):3,ctl);
+  }
   finally{clearTimeout(timer);if(!ctl)stopFn=null}
  }
 }
@@ -575,12 +617,32 @@ const STYLES=[
  ["sketch","✏️ Sketch","pencil sketch, detailed line drawing, shading"]
 ];
 const SIZES={square:[1024,1024],wide:[1344,768],tall:[768,1344]};
-// Adds style words so pictures come out prettier.
+// Adds the right details for what's being drawn, so pictures come out much better.
+const IMG_KINDS=[ // [pattern, details, kind]  (first match wins)
+ [/\b(logo|icon|emblem|badge)\b/i,"professional logo design, bold simple shapes, flat vector style, centered, clean plain background, high contrast, crisp edges","logo"],
+ [/\b(thumbnail)\b/i,"eye-catching thumbnail, bold bright colors, dramatic lighting, strong focal point, high contrast"],
+ [/\b(wallpaper)\b/i,"stunning wallpaper, cinematic composition, vivid colors, rich detail, depth and atmosphere"],
+ [/\b(food|pizza|burger|cake|cookie|ice cream|sushi|taco|donut|fruit|dessert|pancakes?|sandwich|candy|fries)\b/i,"appetizing, fresh, glossy highlights, shallow depth of field, soft natural light","photo"],
+ [/\b(dragon|dinosaur|t-?rex|monster|beast|wolf|shark|lion|tiger|eagle|phoenix|griffin)s?\b/i,"majestic and powerful, detailed scales or fur, dramatic pose, epic lighting"],
+ [/\b(dog|puppy|cat|kitten|fox|bear|panda|bunny|rabbit|horse|bird|owl|penguin|dolphin|frog|hamster|axolotl|unicorn|monkey|duck|turtle|koala|animal)s?\b/i,"cute and friendly, expressive eyes, soft detailed fur or feathers, natural pose, warm lighting"],
+ [/\b(roblox|obby|blocky|noob)\b/i,"blocky 3D game style, smooth plastic look, bright cheerful colors, soft studio lighting, 3D render"],
+ [/\b(portrait|person|man|woman|boy|girl|kid|hero|knight|ninja|wizard|warrior|princess|prince|king|queen|character|astronaut|robot|superhero|pirate|cowboy|soldier|chef)s?\b/i,"character design, expressive face, detailed outfit, dynamic pose, rim lighting"],
+ [/\b(car|truck|plane|jet|rocket|ship|train|motorcycle|bike|spaceship)s?\b/i,"sleek detailed vehicle design, dynamic angle, reflections, sense of motion"],
+ [/\b(room|bedroom|interior|kitchen|classroom|library|shop)\b/i,"cozy detailed interior, warm lighting, inviting atmosphere, lots of small details"],
+ [/\b(city|town|village|castle|forest|jungle|mountain|beach|ocean|island|desert|space|planet|galaxy|sky|sunset|landscape|waterfall|volcano|cave|underwater|lake|river|garden|street|world|treehouse|house)s?\b/i,"wide scenic view, dramatic lighting, atmospheric depth, rich environmental detail, beautiful color palette"]
+];
 function buildImgPrompt(p){
- const st=STYLES.find(x=>x[0]===S.imgStyle);
- if(st&&st[2])return `${p}, ${st[2]}`;
- const hasStyle=/realistic|photo|cartoon|anime|pixel|watercolor|sketch|drawing|painting|3d|render|style|illustration|lego|minecraft|roblox/i.test(p);
- return hasStyle||p.split(/\s+/).length>25?p:`${p}, highly detailed, vibrant colors, beautiful lighting, high quality`;
+ const st=STYLES.find(x=>x[0]===S.imgStyle&&x[2]);
+ const userStyled=/realistic|photo|cartoon|anime|pixel|watercolor|sketch|drawing|painting|3d|render|style|illustration|lego|vector|clay|oil|chibi|comic|neon|low poly/i.test(p);
+ const k=IMG_KINDS.find(x=>x[0].test(p));
+ const parts=[p.trim().replace(/[.!]+$/,"")];
+ if(st)parts.push(st[2]);
+ if(k&&k[2]==="logo"){parts.push(k[1]);return parts.join(", ").slice(0,600)}
+ if(k&&!(userStyled||st))parts.push(k[1]);
+ else if(k)parts.push(k[1].split(", ").filter(w=>!/lighting|light|depth of field|render|photo/.test(w)).join(", "));
+ if(!st&&!userStyled)parts.push(k&&k[2]==="photo"?"professional food photography":"digital art, vibrant colors");
+ parts.push("highly detailed, beautiful composition, high quality");
+ return parts.filter(Boolean).join(", ").slice(0,600);
 }
 const EDIT_RE=/^(make|change|add|now|but|turn|give|put|remove|try|redo|do it|can you make)\b|\b(instead|again|bigger|smaller|darker|brighter|more|less|cuter|realistic|cartoon)\b/i;
 const cleanImgPrompt=t=>{
@@ -637,7 +699,8 @@ async function send(text,opt={}){
   if(k==="credits"){bot.content=`You've used today's credits. They refill at midnight. 🌙\n\nWant more? **Pro** gives you 1,000 credits a day, and **Ultra** is unlimited.`;bot.upgrade=true}
   else if(k==="stopped"){if(!bot.content)bot.content="*(Stopped)*"}
   else if(!bot.content){
-   bot.content={cooldown:"Phobos needs a short break on the free plan. Wait about a minute, then press **Retry**.",busy:"Phobos is very busy right now. 😅 Wait a few seconds, then press **Retry**.",timeout:"Phobos took too long to answer. Press **Retry** to try again.",offline:"I couldn't connect. Check your internet connection, then press **Retry**.",empty:"Phobos didn't send an answer. Press **Retry** to try again."}[k]||"Something went wrong. Press **Retry** to try again.";
+   if(tool==="image"&&(k==="busy"||k==="cooldown"||k==="server"||k==="timeout"))bot.content="The picture maker didn't answer in time. Press **Retry** to try again.";
+   else bot.content={cooldown:"Phobos needs a short break on the free plan. Wait about a minute, then press **Retry**.",busy:"Phobos is very busy right now. 😅 Wait a few seconds, then press **Retry**.",timeout:"Phobos took too long to answer. Press **Retry** to try again.",offline:"I couldn't connect. Check your internet connection, then press **Retry**.",empty:"Phobos didn't send an answer. Press **Retry** to try again."}[k]||"Something went wrong. Press **Retry** to try again.";
    bot.failed=true;
   }
  }

@@ -118,6 +118,7 @@ aside,main,#scroll{min-height:0}
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4v4h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
  </defs>
@@ -296,6 +297,7 @@ aside,main,#scroll{min-height:0}
    </div>
    <div class="spacer"></div>
    <div id="topAuth" style="display:flex;gap:8px"></div>
+   <button class="icon mnew" id="mNew" aria-label="New chat"><svg class="i"><use href="#i-new"/></svg></button>
   </header>
 
   <style>
@@ -449,6 +451,73 @@ aside,main,#scroll{min-height:0}
   .send:disabled{opacity:.3;cursor:default}
   .send svg{width:18px;height:18px}
   .foot{text-align:center;font-size:12px;color:var(--mute);margin:8px 0 0}
+ /* voice button swaps in for Send when the box is empty, like ChatGPT */
+ .send:disabled{display:none}
+ .send:not(:disabled)~#voiceBtn{display:none}
+ .voiceb{background:var(--ink);color:var(--bg)}
+ .mnew{display:none}
+ /* ===== voice mode ===== */
+ #voice{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 20px calc(26px + env(safe-area-inset-bottom));background:radial-gradient(120% 80% at 50% 38%,#1b1d3a 0%,#0b0b12 62%);color:#fff}
+ #voice.open{display:flex;animation:vin .25s ease-out}
+ @keyframes vin{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+ .vtop{width:100%;max-width:520px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+ .vbrand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
+ .vbrand svg{width:26px;height:26px}
+ #vVoice{background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:6px 12px;min-height:34px;font-size:13px;max-width:52vw}
+ #vVoice option{color:#000}
+ .vorb{position:relative;width:min(62vw,260px);aspect-ratio:1;border:0;background:none;cursor:pointer;display:grid;place-items:center;margin-top:4vh;-webkit-tap-highlight-color:transparent}
+ .vcore{position:absolute;inset:14%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0%,#c9b8ff 18%,#7b6cff 46%,#3a7bff 72%,#1a1f6b 100%);box-shadow:0 0 60px rgba(123,108,255,.55),inset 0 -10px 30px rgba(0,0,0,.35);transition:transform .25s}
+ .vring{position:absolute;inset:6%;border-radius:50%;border:2px solid rgba(160,150,255,.35);opacity:0}
+ #voice[data-state=listening] .vcore,#voice[data-state=idle] .vcore{animation:breathe 2.6s ease-in-out infinite}
+ #voice[data-state=hearing] .vcore{animation:breathe .9s ease-in-out infinite;transform:scale(1.06)}
+ #voice[data-state=hearing] .vring,#voice[data-state=listening] .r1{animation:ripple 1.8s ease-out infinite}
+ #voice[data-state=hearing] .r2{animation:ripple 1.8s ease-out .9s infinite}
+ #voice[data-state=thinking] .vcore{animation:think 1.1s linear infinite;background:conic-gradient(from 0deg,#7b6cff,#3a7bff,#b8a6ff,#7b6cff)}
+ #voice[data-state=speaking] .vcore{animation:talk .5s ease-in-out infinite alternate}
+ .vorb.beat .vcore{transform:scale(1.1)}
+ @keyframes breathe{50%{transform:scale(.94)}}
+ @keyframes ripple{0%{opacity:.7;transform:scale(.9)}100%{opacity:0;transform:scale(1.35)}}
+ @keyframes think{to{transform:rotate(360deg) scale(.9)}}
+ @keyframes talk{from{transform:scale(.96)}to{transform:scale(1.08)}}
+ .vstatus{margin:10px 0 0;font-size:15px;color:rgba(255,255,255,.7);text-align:center;min-height:1.4em}
+ .vcap{margin:6px 0 0;max-width:560px;min-height:3em;max-height:28vh;overflow:auto;font-size:19px;line-height:1.45;text-align:center;color:#fff}
+ .vbar{display:flex;gap:28px;align-items:center}
+ .vbtn{width:64px;height:64px;border-radius:50%;border:0;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer}
+ .vbtn svg{width:26px;height:26px}
+ .vbtn.off{background:#fff;color:#c62828}
+ .vend{background:#e5484d}
+ body.voicing{overscroll-behavior:none}
+ /* ===== phones ===== */
+ @media (max-width:820px){
+  .app{height:100dvh}
+  .mnew{display:grid}
+  .top{padding-top:env(safe-area-inset-top)}
+ }
+ @media (max-width:560px){
+  #topAuth .btn:not(.pri){display:none}
+  #topAuth .btn{min-height:34px;padding:5px 14px;font-size:14px}
+  .msg.ai>svg{display:none}
+  .msg.user .ubody{max-width:88%}
+  .composer{padding:6px 10px calc(8px + env(safe-area-inset-bottom))}
+  .box{padding:8px 8px 8px 16px;border-radius:24px}
+  .box .row{gap:4px}
+  #webBtn span,#personaBtn span,#cmini,#promptBtn,.foot{display:none}
+  #webBtn,#personaBtn{padding:0;width:36px;justify-content:center}
+  #mic{margin-left:auto}
+  .tool svg{width:18px;height:18px}
+  .micb,.send{width:38px;height:38px}
+  .chips{grid-template-columns:1fr 1fr;gap:8px}
+  .chip{padding:10px 12px;font-size:14px}
+  .chip small{display:none}
+  .hero{padding-top:14vh}
+  .hero h1{font-size:24px}
+  .bub pre{font-size:13px}
+  .fups{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .fups::-webkit-scrollbar{display:none}
+  .fup{white-space:nowrap;flex:none}
+  .acts button,.acts a{min-height:36px}
+ }
+
   </style>
   <div class="composer">
    <form class="box" id="form">
@@ -468,6 +537,7 @@ aside,main,#scroll{min-height:0}
      <span class="cmini" id="cmini"></span>
      <button type="button" class="micb" id="mic" hidden aria-label="Voice typing"><svg><use href="#i-mic"/></svg></button>
      <button class="send" id="send" type="submit" aria-label="Send" disabled><svg><use href="#i-up"/></svg></button>
+     <button type="button" class="send voiceb" id="voiceBtn" aria-label="Talk with Phobos (voice mode)" title="Voice mode: talk with Phobos"><svg><use href="#i-wave"/></svg></button>
     </div>
    </form>
    <p class="foot">Phobos can make mistakes. Check important info. <a href="home.html">About</a> · <a href="privacy.html">Privacy</a></p>
@@ -526,6 +596,46 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 .note{font-size:12.5px;color:var(--mute);text-align:center;margin:14px 0 0}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:12px;font-size:14px;z-index:30;max-width:90vw}
 @media (max-width:820px){.toast{bottom:auto;top:64px}}
+.drawph{margin:2px 0 12px;max-width:420px;aspect-ratio:1/1;border-radius:16px;background:linear-gradient(110deg,var(--s1) 30%,var(--s2) 50%,var(--s1) 70%);background-size:200% 100%;animation:shine 1.4s linear infinite;display:grid;place-items:center;font-size:14px}
+@keyframes shine{to{background-position:-200% 0}}
+.msg.ai .body>figure.gen:first-child{margin:2px 0 14px}
+/* ===== welcome screen ===== */
+#gate{position:fixed;inset:0;z-index:80;overflow:auto;background:radial-gradient(90% 70% at 15% 10%,#2a2470 0%,transparent 60%),radial-gradient(80% 60% at 100% 100%,#0f3a7a 0%,transparent 60%),#090a14;color:#fff;display:flex;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
+#gate[hidden]{display:none}
+.gbg{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.gstar{position:absolute;width:3px;height:3px;border-radius:50%;background:#fff;box-shadow:0 0 8px #fff;animation:twk 3s ease-in-out infinite}
+.s1{top:12%;left:70%}.s2{top:30%;left:8%;animation-delay:1s}.s3{top:78%;left:40%;animation-delay:2s}.s4{top:60%;left:88%;animation-delay:.5s}
+@keyframes twk{50%{opacity:.2}}
+.gwrap{position:relative;width:min(980px,100%);display:grid;grid-template-columns:1.2fr 1fr;gap:48px;align-items:center}
+.glogo{width:72px;height:72px;filter:drop-shadow(0 0 24px rgba(123,108,255,.6))}
+#gate h1{font-size:clamp(34px,6vw,56px);line-height:1.05;margin:14px 0 10px;letter-spacing:-.02em}
+.ggrad{background:linear-gradient(90deg,#b8a6ff,#6aa8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.gsub{font-size:18px;color:rgba(255,255,255,.75);margin:0 0 22px;max-width:30em}
+.gfeat{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.gfeat li{display:flex;gap:12px;align-items:center}
+.gfeat li>span{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.08);display:grid;place-items:center;font-size:20px;flex:none}
+.gfeat b{display:block;font-size:15px}.gfeat small{color:rgba(255,255,255,.6);font-size:13px}
+.gcard{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:24px;padding:28px;backdrop-filter:blur(12px);display:flex;flex-direction:column;gap:12px}
+.gcard h2{margin:0;font-size:24px}
+.gnote{margin:0 0 6px;color:rgba(255,255,255,.7);font-size:14px}
+.gbig{min-height:50px;font-size:16px;border-radius:14px;justify-content:center;width:100%}
+#gate .btn:not(.pri){background:rgba(255,255,255,.08);color:#fff;border-color:rgba(255,255,255,.2)}
+#gate .btn.pri{background:linear-gradient(90deg,#7b6cff,#3a7bff);color:#fff;border:0}
+.glink{background:none;border:0;color:#b8c4ff;font-size:14.5px;cursor:pointer;padding:8px;min-height:40px}
+.glink:hover{text-decoration:underline}
+.gsmall{margin:4px 0 0;font-size:12px;color:rgba(255,255,255,.5);text-align:center}.gsmall a{color:inherit}
+@media (max-width:760px){.gwrap{grid-template-columns:1fr;gap:24px}.glogo{width:56px;height:56px}.gsub{font-size:16px}.gfeat{gap:9px}.gfeat li>span{width:34px;height:34px;font-size:17px}.gcard{padding:20px}#gate{align-items:flex-start}}
+/* ===== voice picker ===== */
+.vpick{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:6px 10px 6px 12px;min-height:36px;font-size:14px;cursor:pointer}
+.vpick svg{width:16px;height:16px}
+.vsheet{position:absolute;top:calc(66px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 32px));background:#16172b;border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:14px;z-index:2;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.vsh{margin:0 0 10px;font-size:13px;color:rgba(255,255,255,.6)}
+.vgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.vcard{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#fff;cursor:pointer;text-align:center}
+.vcard.on{border-color:#8f80ff;background:rgba(123,108,255,.22)}
+.vcard .ve{font-size:24px}.vcard b{font-size:14px}.vcard small{font-size:11.5px;color:rgba(255,255,255,.6);line-height:1.3}
+@media (max-width:420px){.vgrid{grid-template-columns:repeat(2,1fr)}}
+
 </style>
 
 <div class="modal" id="m-keys" hidden role="dialog" aria-modal="true" aria-labelledby="keysTitle">
@@ -608,8 +718,33 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
  </div>
 </div>
 
+<div id="gate" hidden role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+ <div class="gbg" aria-hidden="true"><span class="gstar s1"></span><span class="gstar s2"></span><span class="gstar s3"></span><span class="gstar s4"></span></div>
+ <div class="gwrap">
+  <div class="ghero">
+   <svg class="glogo"><use href="#logo"/></svg>
+   <h1 id="gateTitle">Meet <span class="ggrad">Phobos</span></h1>
+   <p class="gsub">Your free AI buddy that chats, draws, talks out loud and searches the web.</p>
+   <ul class="gfeat">
+    <li><span>💬</span><div><b>Ask anything</b><small>Homework, ideas, stories, advice</small></div></li>
+    <li><span>🎨</span><div><b>Draw amazing pictures</b><small>Type an idea, get art in seconds</small></div></li>
+    <li><span>🎙️</span><div><b>Talk out loud</b><small>Voice mode with 6 different voices</small></div></li>
+    <li><span>🌐</span><div><b>Searches the web</b><small>Fresh facts with real sources</small></div></li>
+    <li><span>🧱</span><div><b>Roblox and code pro</b><small>Working Luau scripts, explained</small></div></li>
+   </ul>
+  </div>
+  <div class="gcard">
+   <h2>Get started free</h2>
+   <p class="gnote">100 free credits every day. No credit card.</p>
+   <button class="btn pri gbig" data-gate="signup">Sign up free</button>
+   <button class="btn gbig" data-gate="login">Log in</button>
+   <button class="glink" data-gate="guest">Try it first without an account →</button>
+   <p class="gsmall">Your account is saved on this device. By continuing you agree to our <a href="privacy.html">privacy policy</a>.</p>
+  </div>
+ </div>
+</div>
 <div class="toast" id="toast" hidden role="status"></div>
 <noscript><p style="padding:24px">Orthosie AI is a free, friendly AI assistant for questions, homework help, writing, Roblox and JavaScript code, and image creation. Please turn on JavaScript to use it.</p></noscript>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

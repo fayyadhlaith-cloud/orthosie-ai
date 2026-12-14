@@ -408,6 +408,8 @@ aside,main,#scroll{min-height:0}
       <div class="strow">
        <div class="shps" id="stShape" role="group" aria-label="Shape"></div>
        <button type="button" class="ibtn" id="stIdea" title="Surprise me" aria-label="Surprise me"><svg><use href="#i-dice"/></svg></button>
+       <button type="button" class="hdbtn" id="stTwo" aria-pressed="false" title="Make 2 versions and pick your favorite">×2</button>
+       <button type="button" class="hdbtn" id="stHD" aria-pressed="false" title="HD: best quality, takes longer, 15 credits">HD</button>
        <span class="cmini" id="stCost"></span>
        <button class="send" id="stGo" type="submit" aria-label="Create image" disabled><svg><use href="#i-up"/></svg></button>
       </div>
@@ -555,6 +557,7 @@ aside,main,#scroll{min-height:0}
   <div class="lbstage"><img id="lbImg" alt=""></div>
   <div class="lbinfo">
    <p id="lbPrompt"></p><span id="lbStyle"></span>
+   <details id="lbFull" hidden><summary>What Phobos imagined</summary><p></p></details>
    <div class="lbacts">
     <button type="button" id="lbEdit"><svg><use href="#i-new"/></svg>Edit prompt</button>
     <button type="button" id="lbAgain"><svg><use href="#i-redo"/></svg>Regenerate</button>
@@ -599,6 +602,9 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 .drawph{margin:2px 0 12px;max-width:420px;aspect-ratio:1/1;border-radius:16px;background:linear-gradient(110deg,var(--s1) 30%,var(--s2) 50%,var(--s1) 70%);background-size:200% 100%;animation:shine 1.4s linear infinite;display:grid;place-items:center;font-size:14px}
 @keyframes shine{to{background-position:-200% 0}}
 .msg.ai .body>figure.gen:first-child{margin:2px 0 14px}
+.hdbtn{min-height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--dim);font-weight:700;font-size:12.5px;letter-spacing:.04em;cursor:pointer}
+.hdbtn[aria-pressed=true]{background:linear-gradient(90deg,#7b6cff,#3a7bff);color:#fff;border-color:transparent}
+#lbFull{margin-top:10px;font-size:13px;color:var(--dim)}#lbFull summary{cursor:pointer;color:var(--acc);font-weight:600}#lbFull p{margin:6px 0 0;line-height:1.5}
 /* ===== welcome screen ===== */
 #gate{position:fixed;inset:0;z-index:80;overflow:auto;background:radial-gradient(90% 70% at 15% 10%,#2a2470 0%,transparent 60%),radial-gradient(80% 60% at 100% 100%,#0f3a7a 0%,transparent 60%),#090a14;color:#fff;display:flex;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
 #gate[hidden]{display:none}
@@ -613,7 +619,8 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 .gsub{font-size:18px;color:rgba(255,255,255,.75);margin:0 0 22px;max-width:30em}
 .gfeat{list-style:none;padding:0;margin:0;display:grid;gap:12px}
 .gfeat li{display:flex;gap:12px;align-items:center}
-.gfeat li>span{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.08);display:grid;place-items:center;font-size:20px;flex:none}
+.gfeat li>span{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,rgba(143,128,255,.28),rgba(58,123,255,.18));border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;flex:none;color:#cfc6ff}
+.gfeat li>span svg{width:20px;height:20px}
 .gfeat b{display:block;font-size:15px}.gfeat small{color:rgba(255,255,255,.6);font-size:13px}
 .gcard{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:24px;padding:28px;backdrop-filter:blur(12px);display:flex;flex-direction:column;gap:12px}
 .gcard h2{margin:0;font-size:24px}
@@ -633,7 +640,9 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 .vgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .vcard{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#fff;cursor:pointer;text-align:center}
 .vcard.on{border-color:#8f80ff;background:rgba(123,108,255,.22)}
-.vcard .ve{font-size:24px}.vcard b{font-size:14px}.vcard small{font-size:11.5px;color:rgba(255,255,255,.6);line-height:1.3}
+.vav{display:inline-block;width:34px;height:34px;border-radius:50%;flex:none;box-shadow:0 0 14px rgba(255,255,255,.15)}
+.vpick .vav{width:20px;height:20px}
+.vcard .vav{margin-bottom:6px}.vcard b{font-size:14px}.vcard small{font-size:11.5px;color:rgba(255,255,255,.6);line-height:1.3}
 @media (max-width:420px){.vgrid{grid-template-columns:repeat(2,1fr)}}
 
 </style>
@@ -726,11 +735,11 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
    <h1 id="gateTitle">Meet <span class="ggrad">Phobos</span></h1>
    <p class="gsub">Your free AI buddy that chats, draws, talks out loud and searches the web.</p>
    <ul class="gfeat">
-    <li><span>💬</span><div><b>Ask anything</b><small>Homework, ideas, stories, advice</small></div></li>
-    <li><span>🎨</span><div><b>Draw amazing pictures</b><small>Type an idea, get art in seconds</small></div></li>
-    <li><span>🎙️</span><div><b>Talk out loud</b><small>Voice mode with 6 different voices</small></div></li>
-    <li><span>🌐</span><div><b>Searches the web</b><small>Fresh facts with real sources</small></div></li>
-    <li><span>🧱</span><div><b>Roblox and code pro</b><small>Working Luau scripts, explained</small></div></li>
+    <li><span><svg><use href="#i-spark"/></svg></span><div><b>Ask anything</b><small>Homework, ideas, stories, advice</small></div></li>
+    <li><span><svg><use href="#i-image"/></svg></span><div><b>Draw amazing pictures</b><small>Type an idea, get art in seconds</small></div></li>
+    <li><span><svg><use href="#i-wave"/></svg></span><div><b>Talk out loud</b><small>Voice mode with 6 different voices</small></div></li>
+    <li><span><svg><use href="#i-globe"/></svg></span><div><b>Searches the web</b><small>Fresh facts with real sources</small></div></li>
+    <li><span><svg><use href="#i-code"/></svg></span><div><b>Roblox and code pro</b><small>Working Luau scripts, explained</small></div></li>
    </ul>
   </div>
   <div class="gcard">
@@ -745,6 +754,6 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 </div>
 <div class="toast" id="toast" hidden role="status"></div>
 <noscript><p style="padding:24px">Orthosie AI is a free, friendly AI assistant for questions, homework help, writing, Roblox and JavaScript code, and image creation. Please turn on JavaScript to use it.</p></noscript>
-<script src="app.js?v=31"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

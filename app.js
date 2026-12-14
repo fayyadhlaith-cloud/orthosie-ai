@@ -14,7 +14,7 @@ const CONFIG={
  // and usage comes out of your free daily Pollinations allowance. Never put an "sk_" key here.
  pollinationsKey:"",
  // Your OWN Phobos servers on Hugging Face. When these are filled in, Pollinations is not used at all.
- phobosServer:"",   // like "https://yourname-phobos.hf.space"
+ phobosServer:"https://orthosie-ai.fayyadhlaith.workers.dev",   // like "https://yourname-phobos.hf.space"
  imageServer:"https://orthosie-ai.fayyadhlaith.workers.dev"  // your own Cloudflare server (FLUX pictures)
 };
 const MODELS=[
@@ -22,7 +22,8 @@ const MODELS=[
  {id:"phobos-1.3",name:"Phobos 1.3",desc:"Deep thinking. Plans step by step and double-checks. Best for hard problems.",cost:4,deep:true,isNew:true}
 ];
 const LIMITS={free:100,pro:1000,ultra:Infinity};
-const IMAGE_COST=5;
+const IMAGE_COST=5,HD_COST=15;
+const imgCost=()=>S.imgHD?HD_COST:IMAGE_COST;
 const PLANS=[
  {id:"free",name:"Free",price:"$0",per:"forever",feats:["100 credits every day","Phobos 1.2 and Phobos 1.3","Create images","Saved chat history"]},
  {id:"pro",name:"Pro",price:"$5",per:"/ month",hot:true,feats:["Everything in Free","1,000 credits every day","Use Phobos 1.3 all day","Priority support"]},
@@ -30,7 +31,7 @@ const PLANS=[
 ];
 const KEY=/^pk_/.test(CONFIG.pollinationsKey)?CONFIG.pollinationsKey:"";
 const OWN=CONFIG.phobosServer.replace(/\/+$/,""),OWN_IMG=CONFIG.imageServer.replace(/\/+$/,"");
-const TEXT_API=OWN?OWN+"/v1/chat/completions":KEY?"https://gen.pollinations.ai/v1/chat/completions":"https://text.pollinations.ai/openai";
+const TEXT_API=OWN?OWN+"/chat":KEY?"https://gen.pollinations.ai/v1/chat/completions":"https://text.pollinations.ai/openai";
 const IMAGE_API=KEY?"https://gen.pollinations.ai/image/":"https://image.pollinations.ai/prompt/";
 const FREE_GAP=OWN||KEY?0:46000;   // without a key, Pollinations allows 1 answer every 45 seconds
 const SUGGESTIONS=[
@@ -133,6 +134,8 @@ How to answer:
 - People often type fast with typos or no punctuation. Figure out what they mean and just answer it; don't point out spelling mistakes unless they ask.
 - Roblox and gaming slang you know well: "bacon hair" = the classic free starter avatar with wavy brown hair that looks like bacon, so players call new or newbie players bacon hairs (often as a joke); "noob" = new player, also the old yellow-and-blue default avatar; "oof" = the old death sound; "Robux" = Roblox's money; "obby" = obstacle course; "tycoon" = build-a-business game; "simulator" = click/upgrade game; "AFK" = away; "GG" = good game; "OP" = overpowered; "grinding" = repeating to earn stuff; "brainrot" = silly meme humor. Use this when users talk about games.
 - When web search results are given, trust them over your memory for facts and dates.
+- FOLLOW-UP IDEAS: at the very end of every real answer (not greetings, not voice mode), add one last line exactly like this: [[next: first question | second question | third question]] with 3 short follow-up questions (max 8 words each) the USER would most likely want to ask you next about this topic, written in the user's voice (for example "How do I make it faster?"). The app turns them into buttons and hides the tag.
+- MEMORY OF THIS CHAT: always read the whole conversation before answering. Short follow-ups like "make it longer", "do it again", "what about the second one", "explain that" refer to what you just talked about, so continue that topic. If the user set a style or rule earlier (like "talk like a pirate", "use simple words", "only answer in Spanish", "be funny"), KEEP following it in every reply until they say to stop. Remember names, facts and choices they told you earlier in the chat and use them.
 - Greetings and small talk: be warm and upbeat, then ask a friendly question about what they want to do.
 - Be kind and encouraging in every answer. Praise good questions and effort (without overdoing it), never make the user feel dumb, and when they're stuck, reassure them that it's normal and help step by step.
 - When explaining, use simple words first, then the proper term (for example: "the push of the air, called air pressure"). Use comparisons to everyday things, like games, sports or food, to make ideas click.
@@ -187,6 +190,14 @@ const EXAMPLES=[
  "content": "Here's a smooth spinning part! 🌀\n\n### Where to put it\nIn the **Explorer**, hover over your **Part** → click **+** → add a **Script**.\n\n```lua\nlocal RunService = game:GetService(\"RunService\")\n\nlocal part = script.Parent\npart.Anchored = true -- keeps it from falling while it spins\n\nlocal SPEED = 90 -- degrees per second\n\nRunService.Heartbeat:Connect(function(deltaTime)\n\tpart.CFrame = part.CFrame * CFrame.Angles(0, math.rad(SPEED * deltaTime), 0)\nend)\n```\n\n### How it works\n- **Heartbeat** runs every frame, so the spin looks smooth.\n- **deltaTime** is the time since the last frame. Multiplying by it keeps the speed the same on fast and slow computers.\n- **CFrame.Angles(0, angle, 0)** turns the part around its Y axis (like a spinning coin on a table). Change it to **(angle, 0, 0)** to flip forward instead.\n\n### Ideas to try\n- Make **SPEED** bigger for a faster spin, or negative to spin the other way.\n- Put it on a coin and add a Touched event to collect it.\n\nWant me to turn this into a spinning coin that gives players points?"
  }
  ];
+// rules the user set earlier in this chat ("from now on…", "talk like…", "my name is…") are pinned so they're never forgotten
+const RULE_RE=/\b(from now on|for the rest of|always |never |don't ever|stop (using|saying|doing)|talk like|speak like|act like|pretend (to be|you're)|answer (only )?in|reply (only )?in|respond (only )?in|use (simple|short|big|more|less|no) |call me|my name is|i'm called|i am \d+|i'm \d+|be (more |less )?(funny|serious|short|brief|detailed))/i;
+function chatRules(c){
+ const rules=(c?.messages||[]).filter(x=>x.role==="user"&&x.content&&x.content.length<300&&RULE_RE.test(x.content)).map(x=>x.content.trim()).slice(-8);
+ return rules.length?"\n\nRULES THE USER SET IN THIS CHAT (keep following these unless they changed them later; later rules win):\n- "+rules.join("\n- "):"";
+}
+// the examples go inside the instructions so they never push the chat history out
+const EXAMPLE_NOTE="\n\nHere is an example of a great answer in this app (match this quality, length and friendliness):\n"+EXAMPLES.map(e=>(e.role==="user"?"USER: ":"PHOBOS: ")+e.content).join("\n\n");
 
 // ================= instant answers (no AI needed) =================
 const greeting=()=>{const h=new Date().getHours();return h<12?"Good morning":h<18?"Good afternoon":"Good evening"};
@@ -484,6 +495,7 @@ const md=t=>String(t).split("```").map((p,i)=>{
  return `<div class="code"><div class="code-h"><span>${esc(lang||"code")}</span><button type="button" data-codecopy>Copy</button></div><pre><code>${highlight(code.replace(/\n$/,""),lang)}</code></pre></div>`;
 }).join("");
 function clean(t){
+ t=String(t||"").replace(/<think>[\s\S]*?(<\/think>|$)/g,"");
  t=String(t||"").replace(/<\|[^|]*\|>/g,"").replace(/^\s*(Phobos|Assistant)\s*:\s*/i,"");
  const cut=t.search(/\n\s*(User|Human|Assistant|Phobos)\s*:/i);if(cut>0)t=t.slice(0,cut);
  return t.replace(/\n{3,}/g,"\n\n").trimEnd();
@@ -501,9 +513,10 @@ function streamOnce(msgs,onText,attempt){
    try{
     const headers={"Content-Type":"application/json"};if(KEY)headers.Authorization="Bearer "+KEY;
     const r=await fetch(TEXT_API,{method:"POST",headers,signal:ctrl.signal,
-     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",messages:msgs,stream:true,...(OWN?{temperature:0.7,max_tokens:1200}:{})})});
+     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:model().deep?"deep":"fast",messages:msgs,stream:true,...(OWN?{max_tokens:model().deep?3000:1400}:{})})});
     if(r.status===402||r.status===429){
-     let wait=0;try{const m=(await r.text()).match(/Retry after (\d+)s/i);if(m)wait=+m[1]}catch{}
+     let wait=0,txt="";try{txt=await r.text();const m=txt.match(/Retry after (\d+)s/i);if(m)wait=+m[1]}catch{}
+     if(/daily_limit/.test(txt))return finish(Object.assign(new Error("daily"),{kind:"daily"}));
      return finish(Object.assign(new Error("cooldown"),{kind:wait?"cooldown":"busy",wait}));
     }
     if(!r.ok)return finish(Object.assign(new Error("HTTP "+r.status),{kind:"server"}));
@@ -544,7 +557,7 @@ async function streamChat(msgs,onText,onWait){
  for(let a=0;a<8;a++){
   try{const out=await streamOnce(msgs,onText,a);lastAnswerAt=Date.now();return out}
   catch(e){
-   last=e;if(e.kind==="stopped"||e.partial||e.kind==="offline"&&!navigator.onLine)throw e;
+   last=e;if(e.kind==="stopped"||e.kind==="daily"||e.partial||e.kind==="offline"&&!navigator.onLine)throw e;
    if(Date.now()-started>180000)break;
    let wait=e.kind==="cooldown"?Math.min(e.wait||46,90)+1:e.kind==="busy"?(KEY||OWN?4:46):[3,5,8,12,15,20,25][Math.min(a,6)];
    await waitFor(wait,onWait);
@@ -601,7 +614,7 @@ async function makeImage(prompt,ctl){
   const job=(async()=>{
    const [w,h]=SIZES[S.imgSize]||SIZES.square;
    const pr=a>0&&safeRetry?prompt+", wholesome, family-friendly, cheerful":prompt;
-   const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(pr.slice(0,1400))}&width=${w}&height=${h}&seed=${Math.floor(Math.random()*1e9)}&steps=8&raw=1`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
+   const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(pr.slice(0,1400))}&width=${w}&height=${h}&seed=${Math.floor(Math.random()*1e9)}&steps=8&raw=1${S.imgHD?"&hd=1":""}`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
    const r=await fetch(url,{signal:ctrl.signal});
    if(r.status===429||r.status===402){
     const msg=await r.text().catch(()=>"");const m=msg.match(/retry after (\d+)\s*s/i)||msg.match(/wait (\d+) seconds/i);
@@ -673,13 +686,26 @@ const GAME_SLANG=[
 ];
 function explainSlang(p){let o=p.replace(/\b(a|an|the) (?=(roblox )?(bacon[- ]?hair|noob)\b)/gi,"");for(const[r,d]of GAME_SLANG)o=o.replace(r,d);return o}
 // ===== art director: our own AI turns a short idea into a rich, pro picture description =====
-const ART_SYS=`You are a world-class art director writing prompts for an AI image generator (FLUX). Turn the user's idea into ONE rich, vivid English description of 45 to 80 words.
-Rules:
-- Start with the main subject, then its look and details, pose or action, then the setting/background, lighting, colors, mood, camera angle or composition, and the art style.
-- Keep EVERY detail the user asked for (colors, counts, characters, style). Never change the subject. Don't add text, words, letters, signs or watermarks to the picture.
-- If no style was given, choose the style that makes it look most amazing (for example cinematic photo, Pixar-style 3D, anime key visual, or detailed digital painting).
-- Family-friendly only. No real famous people.
-- Reply with ONLY the description, no quotes, no intro.`;
+const ART_SYS=`You are a world-class art director writing prompts for FLUX, an AI image generator. Turn the user's short idea into ONE rich, vivid English description of 50 to 90 words.
+
+HOW TO WRITE IT:
+1. Main subject first, with specific details (colors, materials, textures, expression, clothing, pose or action).
+2. Then the setting/background and a few supporting details that make the scene feel alive.
+3. Then lighting (golden hour, soft studio light, neon glow, dramatic rim light, volumetric god rays...), color palette and mood.
+4. Then composition and camera (close-up portrait, wide establishing shot, low angle, centered, shallow depth of field, 35mm lens...).
+5. End with the art style and quality words that fit (cinematic photo, Pixar-style 3D render, Studio Ghibli-inspired painting, anime key visual, detailed digital illustration, cozy watercolor, isometric 3D...).
+
+RULES: Keep EVERY detail the user asked for (colors, counts, characters, style, setting). Never change the subject or add new main characters. No text, letters, words, logos or watermarks in the picture. If no style was given, pick the style that makes it look most amazing. Family-friendly only. No real famous people. Reply with ONLY the description, no quotes, no title, no intro.
+
+EXAMPLES
+Idea: a cat astronaut
+A fluffy orange tabby cat in a sleek white astronaut suit with a round glass helmet, floating weightlessly inside a cozy space station, paws reaching for a drifting fish-shaped snack. Earth glows blue through a large porthole behind it, little floating crumbs catch the light. Soft cinematic lighting with warm key light and cool blue fill, playful wonder. Medium shot, shallow depth of field. Pixar-style 3D render, highly detailed fur and reflections.
+
+Idea: burger
+A towering gourmet cheeseburger with a glossy toasted brioche bun, two juicy flame-grilled beef patties, melted cheddar dripping down the sides, crisp lettuce, ripe tomato and caramelized onions, on a rustic wooden board with golden fries and a small pot of ketchup. Steam rising, sesame seeds sparkling. Warm side lighting, dark moody background, rich appetizing colors. Low 45-degree angle, 85mm lens, shallow depth of field. Professional food photography, ultra sharp.
+
+Idea: a castle in the clouds, anime
+A majestic white and gold castle with tall spires and blue rooftops floating on a giant fluffy cloud island, waterfalls pouring off the edges into the sky below, flocks of birds circling the towers. Sunset sky painted in pink, orange and lavender, sun rays bursting between clouds. Wide establishing shot from slightly below, epic sense of scale. Anime key visual, Studio Ghibli-inspired, vibrant detailed background art.`;
 async function artDirect(idea,ms=7000){
  if(!OWN_IMG)return null;
  const ctrl=new AbortController(),t=setTimeout(()=>ctrl.abort(),ms);
@@ -749,39 +775,47 @@ async function send(text,opt={}){
   const quick=!tool&&!att&&quickReply(text);
   if(quick)await typeOut(bot,quick);
   else if(tool==="image"){
-   need(IMAGE_COST);
+   need(imgCost());
    bot.status="Creating image";paintLast(bot);
    const p=imgPrompt||cleanImgPrompt(text);
-   bot.status="✨ Planning your picture";paintLast(bot);const fp=await smartImgPrompt(p);bot.status="🎨 Drawing";paintLast(bot);
+   bot.status="Planning your picture";paintLast(bot);const fp=await smartImgPrompt(p);bot.status=S.imgHD?"Drawing in HD (this takes a bit longer)":"Drawing";paintLast(bot);
    bot.image=await makeImage(fp);bot.alt=p;bot.status="";
    gdb.put({id:uid(),src:bot.image,prompt:p,style:S.imgStyle,size:S.imgSize,t:Date.now()}).catch(()=>{});
    bot.content=imgPrompt?"Here's the new version! Want any other changes? 🎨":`Here's your image of **${p.replace(/\*/g,"")}**. Want changes? Just tell me, like "make it blue". 🎨`;
-   spend(IMAGE_COST);setImgMode(false);
+   spend(imgCost());setImgMode(false);
   }else{
    const m=model();need(m.cost);
+   bot.status="Reading your message";paintLast(bot);
    let web="",rawOut="";
    if(wantsWeb(text)){
-    bot.status=`🔎 Searching the web for “${searchQuery(text).slice(0,60)}”`;paintLast(bot);
+    bot.status=`Searching the web for “${searchQuery(text).slice(0,60)}”`;paintLast(bot);
     try{const res=await webSearch(text);if(res.length){bot.sources=res;web=webContext(res);
-     bot.status=`📖 Reading ${res.length} source${res.length>1?"s":""}: ${[...new Set(res.map(r=>r.site))].join(", ")}`;paintLast(bot);await new Promise(r=>setTimeout(r,500))}
-     else{bot.status="🔎 Nothing useful found, answering from what I know";paintLast(bot)}}catch{}
+     bot.status=`Reading ${res.length} source${res.length>1?"s":""}: ${[...new Set(res.map(r=>r.site))].join(", ")}`;paintLast(bot);await new Promise(r=>setTimeout(r,500))}
+     else{bot.status="Nothing useful found, answering from what I know";paintLast(bot)}}catch{}
    }
-   bot.status=web?"✍️ Writing your answer":"✍️ Writing";paintLast(bot);
-   const hist=cur.messages.slice(0,-1).filter(x=>x.content).slice(-14),lastU=hist.length-1;
+   bot.status=m.deep?"Thinking it through":"Replying";paintLast(bot);
+   const t0=Date.now(),tick=setInterval(()=>{if(!busy){clearInterval(tick);return}if(bot.status&&/^(Thinking it through|Replying)/.test(bot.status)){const sec=Math.round((Date.now()-t0)/1000);if(sec>=2){bot.status=(m.deep?"Thinking it through":"Replying")+" · "+sec+"s";paintLast(bot)}}},1000);
+   const hist=cur.messages.slice(0,-1).filter(x=>x.content).slice(-22),lastU=hist.length-1;
    const history=hist.map((x,i)=>({role:x.role,content:x.fileText?`${x.content}\n\n${i===lastU?x.fileText:x.fileText.slice(0,OLD_CHARS)+"\n(earlier file shortened)"}`:x.content}));
    if(web)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n---\n"+web};
-   await streamChat([{role:"system",content:systemPrompt(m)+(opt.voice?VOICE_NOTE:"")},...EXAMPLES,...history],
+   const calc=calcCheck(text);
+   if(calc.length)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n(Exact calculator results you can trust: "+calc.join("; ")+". Use these numbers; show the steps but make sure your final answer matches.)"};
+   await streamChat([{role:"system",content:systemPrompt(m)+(opt.voice?VOICE_NOTE:"")+chatRules(cur)+EXAMPLE_NOTE},...history],
     raw=>{bot.status="";rawOut=raw;bot.content=clean(hideDraw(raw));paintLast(bot);voiceTap?.(bot.content)},
-    ()=>{if(!/^⏳/.test(bot.status||"")){bot.status="⏳ Getting in line… one sec";paintLast(bot)}});
+    ()=>{});
+   clearInterval(tick);if(m.deep)bot.thought=Math.round((Date.now()-t0)/1000);
    spend(m.cost);bot.ai=true;
    // Phobos asked to draw a picture for its answer
+   const nx=rawOut.match(NEXT_RE);
+   bot.next=nx?nx[1].split("|").map(x=>x.trim().replace(/^["'\d.\-\s]+|["']$/g,"")).filter(x=>x.length>2&&x.length<80).slice(0,3):null;
+   bot.content=clean(hideDraw(rawOut));
    const dm=rawOut.match(DRAW_RE);
    if(dm){
     bot.content=clean(hideDraw(rawOut));
     const want=dm[1].trim().slice(0,500);
-    if(want&&creditsLeft()>=IMAGE_COST){
+    if(want&&creditsLeft()>=imgCost()){
      try{bot.status="";bot.drawing=true;renderChat();
-      bot.image=await makeImage(await smartImgPrompt(want),{});bot.alt=want;bot.imgTop=true;spend(IMAGE_COST);
+      bot.image=await makeImage(await smartImgPrompt(want),{});bot.alt=want;bot.imgTop=true;spend(imgCost());
       gdb.put({id:uid(),src:bot.image,prompt:want,style:S.imgStyle,size:S.imgSize,t:Date.now()}).catch(()=>{});
      }catch{}
      bot.drawing=false;
@@ -795,8 +829,8 @@ async function send(text,opt={}){
   if(k==="credits"){bot.content=`You've used today's credits. They refill at midnight. 🌙\n\nWant more? **Pro** gives you 1,000 credits a day, and **Ultra** is unlimited.`;bot.upgrade=true}
   else if(k==="stopped"){if(!bot.content)bot.content="*(Stopped)*"}
   else if(!bot.content){
-   if(k==="daily")bot.content="Orthosie's free picture power for today is used up. 😴 It refills at 6 PM Central. Try again then!";
-   else if(k==="blocked")bot.content="I can't make that picture. 🙅 Try a different idea!";
+   if(k==="daily")bot.content=tool==="image"?"Orthosie's free picture power for today is used up. It refills at 6 PM Central. Try again then!":"Orthosie's free AI power for today is used up. It refills at 6 PM Central. Try again then!";
+   else if(k==="blocked")bot.content="I can't make that picture. Try a different idea!";
    else if(tool==="image"&&(k==="busy"||k==="cooldown"||k==="server"||k==="timeout"))bot.content="The picture maker didn't answer in time. Press **Retry** to try again.";
    else bot.content={cooldown:"Phobos needs a short break on the free plan. Wait about a minute, then press **Retry**.",busy:"Phobos is very busy right now. 😅 Wait a few seconds, then press **Retry**.",timeout:"Phobos took too long to answer. Press **Retry** to try again.",offline:"I couldn't connect. Check your internet connection, then press **Retry**.",empty:"Phobos didn't send an answer. Press **Retry** to try again."}[k]||"Something went wrong. Press **Retry** to try again.";
    bot.failed=true;
@@ -814,15 +848,11 @@ function retry(){
 // ================= read aloud =================
 let speakingBtn=null;
 function speak(i,btn){
- const synth=window.speechSynthesis;
- if(speakingBtn){synth.cancel();const was=speakingBtn;speakingBtn.textContent="Read aloud";speakingBtn=null;if(was===btn)return}
- const text=String(cur?.messages[i]?.content||"").replace(/```[\s\S]*?```/g," (code example) ").replace(/[*#`>|_]/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/:\w+:/g,"");
- if(!text.trim())return;
- const u=new SpeechSynthesisUtterance(text);
- const p=vPersona(),v=bestVoice(p);
- if(v)u.voice=v;u.rate=p.rate;u.pitch=p.pitch;
- u.onend=u.onerror=()=>{if(speakingBtn===btn){btn.textContent="Read aloud";speakingBtn=null}};
- speakingBtn=btn;btn.textContent="Stop reading";synth.speak(u);
+ if(speakingBtn){const was=speakingBtn;ttsStop();was.textContent="Read aloud";speakingBtn=null;if(was===btn)return}
+ const text=cur?.messages[i]?.content;if(!String(text||"").trim())return;
+ ttsUnlock();speakingBtn=btn;btn.textContent="Stop reading";
+ TTS.onStart=null;TTS.onIdle=()=>{if(speakingBtn===btn){btn.textContent="Read aloud";speakingBtn=null}};
+ ttsAdd(text);
 }
 
 // ================= voice typing =================
@@ -839,9 +869,9 @@ function toggleMic(){
 }
 if(SR){$("#mic").hidden=false;$("#mic").onclick=toggleMic}
 // ================= voice mode (talk with Phobos, like ChatGPT voice) =================
-const VOICE_NOTE=`\n\nVOICE MODE: The user is TALKING to you out loud and your answer will be read aloud by a voice. Reply like a friendly person talking: usually 1 to 4 short sentences, natural and warm. No markdown, no bullet lists, no headings, no tables, no emojis, no links. Don't read out code; if they need code, say you'll put it in the chat and give a one-sentence summary. Spell numbers the way you'd say them when that sounds better.`;
+const VOICE_NOTE=`\n\nVOICE MODE: The user is TALKING to you out loud and your answer will be read aloud by a voice. Reply like a friendly person talking: usually 1 to 4 short sentences, natural and warm. No markdown, no bullet lists, no headings, no tables, no emojis, no links. Don't read out code; if they need code, say you'll put it in the chat and give a one-sentence summary. Spell numbers the way you'd say them when that sounds better. Do NOT add a [[next: ...]] line in voice mode.`;
 let voiceTap=null;
-const V={on:false,state:"",rec:null,muted:false,queue:[],spokenUpto:0,speaking:0,doneText:false,lastHeard:"",timer:0,noSpeech:0};
+const V={on:false,state:"",rec:null,muted:false,spokenUpto:0,doneText:false,noSpeech:0,silence:0};
 function speakable(t){
  return String(t||"").replace(/```[\s\S]*?```/g," I put the code in the chat. ").replace(/`([^`]+)`/g,"$1")
   .replace(/!\[[^\]]*\]\([^)]+\)/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\[\d+\]/g,"")
@@ -850,75 +880,108 @@ function speakable(t){
 }
 const FEM=/aria|jenny|zira|samantha|ava|emma|michelle|libby|sonia|natasha|susan|hazel|karen|moira|tessa|victoria|allison|ana|clara|female|google us english|google uk english female/i;
 const MALE=/guy|davis|david|mark|ryan|christopher|eric|andrew|brian|daniel|george|james|tom|alex|fred|male|roger|steffan|william/i;
+// Each voice is a real human-sounding AI voice (Deepgram Aura) on our server; the browser voice is only a backup.
 const VOICES=[
- {id:"nova",name:"Nova",emoji:"✨",desc:"Bright and friendly",want:FEM,acc:/en-US/i,pitch:1.12,rate:1.05},
- {id:"orion",name:"Orion",emoji:"🌌",desc:"Deep and calm",want:MALE,acc:/en-US/i,pitch:.86,rate:.98},
- {id:"luna",name:"Luna",emoji:"🌙",desc:"Soft and gentle",want:FEM,acc:/en-(GB|AU|IE)/i,pitch:1.02,rate:.94},
- {id:"blaze",name:"Blaze",emoji:"🔥",desc:"Hyped and fast",want:MALE,acc:/en-US/i,pitch:1.12,rate:1.16},
- {id:"sage",name:"Sage",emoji:"🎩",desc:"Smart British accent",want:MALE,acc:/en-GB/i,pitch:.96,rate:1},
- {id:"pixel",name:"Pixel",emoji:"🤖",desc:"Playful robot",want:FEM,acc:/en/i,pitch:1.45,rate:1.1}
+ {id:"nova",name:"Nova",desc:"Warm and friendly",aura:"asteria",c:["#ffb38a","#ff6b9a"],want:FEM,acc:/en-US/i,pitch:1.08,rate:1.03,hi:"Hi, I'm Nova! Ready when you are."},
+ {id:"orion",name:"Orion",desc:"Deep and calm",aura:"orion",c:["#5b8cff","#2a3f9e"],want:MALE,acc:/en-US/i,pitch:.88,rate:.98,hi:"Hey, I'm Orion. Let's take it easy."},
+ {id:"luna",name:"Luna",desc:"Soft and gentle",aura:"luna",c:["#c6b6ff","#7b6cff"],want:FEM,acc:/en-(GB|AU|IE)/i,pitch:1.02,rate:.95,hi:"Hi there, I'm Luna. I'm here whenever you need me."},
+ {id:"blaze",name:"Blaze",desc:"Upbeat and energetic",aura:"arcas",c:["#ffd36b","#ff7a2f"],want:MALE,acc:/en-US/i,pitch:1.1,rate:1.12,hi:"Yo, I'm Blaze! What are we doing today?"},
+ {id:"sage",name:"Sage",desc:"British accent",aura:"helios",c:["#7ee0c3","#1f8a70"],want:MALE,acc:/en-GB/i,pitch:.96,rate:1,hi:"Hello, I'm Sage. What shall we talk about?"},
+ {id:"stella",name:"Stella",desc:"Bright and cheerful",aura:"stella",c:["#9ef0ff","#3a9bff"],want:FEM,acc:/en/i,pitch:1.15,rate:1.05,hi:"Hey! I'm Stella. Ask me anything!"}
 ];
 function vPersona(){return VOICES.find(v=>v.id===S.voicePersona)||VOICES[0]}
 function bestVoice(p=vPersona()){
  const vs=speechSynthesis.getVoices();
  const en=vs.filter(v=>/^en/i.test(v.lang)),nice=v=>/natural|neural|online/i.test(v.name)?2:/google/i.test(v.name)?1:0;
  const score=v=>(p.want.test(v.name)?4:0)+(p.acc.test(v.lang)?2:0)+nice(v)-((p.want===FEM?MALE:FEM).test(v.name)?3:0);
- const pick=[...en].sort((a,b)=>score(b)-score(a))[0];
- if(pick)return pick;
- return vs[0];
+ return [...en].sort((a,b)=>score(b)-score(a))[0]||vs[0];
 }
+const vAvatar=v=>`<span class="vav" style="background:radial-gradient(circle at 35% 30%,#fff8 0,transparent 35%),linear-gradient(135deg,${v.c[0]},${v.c[1]})"></span>`;
+
+// ----- speech player: plays sentences one after another, realistic server voice first -----
+const TTS={q:[],playing:false,gen:0,server:true,audio:null,onStart:null,onIdle:null};
+function ttsSplit(t){const out=[];let cur="";for(const s of t.match(/[^.!?]+[.!?]*\s*/g)||[t]){if((cur+s).length>480&&cur){out.push(cur);cur=""}cur+=s}if(cur.trim())out.push(cur);return out}
+function ttsFetch(text){
+ const p=vPersona();
+ return fetch(`${OWN_IMG}/speak?voice=${p.aura}&text=${encodeURIComponent(text)}`).then(r=>{
+  if(!r.ok||!/audio/.test(r.headers.get("content-type")||""))throw new Error("no voice");return r.blob()}).then(b=>b.size>200?URL.createObjectURL(b):null);
+}
+function ttsAdd(text){
+ const t=speakable(text);if(!t)return;
+ for(const piece of ttsSplit(t))TTS.q.push({text:piece,url:TTS.server&&OWN_IMG?ttsFetch(piece).catch(()=>{TTS.server=false;return null}):Promise.resolve(null)});
+ if(!TTS.playing)ttsNext(TTS.gen);
+}
+function browserSay(text,done){
+ let once=false;const d=done;done=()=>{if(!once){once=true;d()}};
+ if(!("speechSynthesis" in window)){done();return}
+ const u=new SpeechSynthesisUtterance(text),p=vPersona(),v=bestVoice(p);if(v){u.voice=v;u.lang=v.lang}
+ u.rate=p.rate;u.pitch=p.pitch;u.onend=u.onerror=done;speechSynthesis.speak(u);
+}
+async function ttsNext(g){
+ if(g!==TTS.gen)return;
+ const it=TTS.q.shift();
+ if(!it){TTS.playing=false;TTS.onIdle?.();return}
+ if(!TTS.playing){TTS.playing=true;TTS.onStart?.()}
+ const url=await it.url;if(g!==TTS.gen)return;
+ const next=()=>{if(url)URL.revokeObjectURL(url);ttsNext(g)};
+ if(url){
+  let fell=false;const fallback=()=>{if(fell||g!==TTS.gen)return;fell=true;if(url)URL.revokeObjectURL(url);browserSay(it.text,()=>ttsNext(g))};
+  const a=TTS.audio||(TTS.audio=new Audio());a.onended=()=>{if(!fell){fell=true;next()}};a.onerror=fallback;a.src=url;
+  try{await a.play()}catch{fallback()}
+ }else browserSay(it.text,next);
+}
+function ttsStop(){TTS.gen++;TTS.q=[];TTS.playing=false;try{TTS.audio?.pause()}catch{}if("speechSynthesis" in window)speechSynthesis.cancel()}
+function ttsUnlock(){ // phones only allow sound after a tap, so warm up the player during the tap
+ try{const a=TTS.audio||(TTS.audio=new Audio());a.src="data:audio/mp3;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tQAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAACAAABhgC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7//////////////////////////////////////////////////////////////////8AAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAJAAAAAAAAAAAAYYoRBqpAAAAAAD/+xBkAA/wAABpAAAACAAADSAAAAEAAAGkAAAAIAAANIAAAARMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV";a.play().catch(()=>{})}catch{}
+}
+
 function vSet(state,cap){
  V.state=state;const o=$("#voice");if(!o)return;
  o.dataset.state=state;
  $("#vStatus").textContent={listening:V.muted?"Mic is off. Tap the mic to talk":"Listening…",hearing:"Listening…",thinking:"Thinking…",speaking:"Tap the circle to interrupt",idle:"Tap the circle to talk"}[state]||"";
  if(cap!==undefined)$("#vCap").textContent=cap;
 }
-function vSay(text){
- const t=speakable(text);if(!t)return;
- const u=new SpeechSynthesisUtterance(t);const p=vPersona(),v=bestVoice(p);if(v){u.voice=v;u.lang=v.lang}
- u.rate=p.rate;u.pitch=p.pitch;
- u.onstart=()=>{if(V.on)vSet("speaking")};
- u.onboundary=()=>{const orb=$("#vOrb");if(orb){orb.classList.remove("beat");void orb.offsetWidth;orb.classList.add("beat")}};
- u.onend=u.onerror=()=>{V.speaking--;if(V.on&&V.speaking<=0&&V.doneText)vAfterSpeech()};
- V.speaking++;speechSynthesis.speak(u);
-}
+function vSay(text){ttsAdd(text)}
 // speak whole sentences while the answer is still being written, so it starts talking fast
 function vFeed(full,final){
- const t=String(full||"");
- let upto=V.spokenUpto,rest=t.slice(upto);
+ const t=String(full||""),rest=t.slice(V.spokenUpto);
  if(!final){
-  const m=rest.match(/^[\s\S]*?[.!?](\s|$)(?=\s*\S)|^[\s\S]*?\n\n/);
-  let chunk="";
-  // take every complete sentence available
-  let re=/[\s\S]*?([.!?]+["')\]]?\s+|\n\n)/y,mm;re.lastIndex=0;
+  let chunk="",re=/[\s\S]*?([.!?]+["')\]]?\s+|\n\n)/y,mm;
   while((mm=re.exec(rest))){chunk+=mm[0];if(re.lastIndex>=rest.length)break}
-  if(/```/.test(chunk)&&(chunk.match(/```/g)||[]).length%2)return; // wait until a code block is finished
+  if((chunk.match(/```/g)||[]).length%2)return; // wait until a code block is finished
   if(chunk.trim().length>1){V.spokenUpto+=chunk.length;vSay(chunk)}
  }else{
   if(rest.trim())vSay(rest);
   V.spokenUpto=t.length;V.doneText=true;
-  if(V.speaking<=0)vAfterSpeech();
+  if(!TTS.playing)vAfterSpeech();
  }
 }
-function vAfterSpeech(){if(!V.on)return;setTimeout(()=>{if(V.on&&V.state!=="hearing"&&!speechSynthesis.speaking)vListen()},250)}
+function vAfterSpeech(){if(!V.on)return;setTimeout(()=>{if(V.on&&V.state!=="hearing"&&!TTS.playing)vListen()},300)}
 function vListen(){
  if(!V.on)return;
  if(V.muted){vSet("listening");return}
  if(!SR){vSet("idle","Your browser can't hear speech. Try Chrome or Edge, or type instead.");return}
  try{V.rec?.abort()}catch{}
- const r=new SR();V.rec=r;r.lang=navigator.language||"en-US";r.interimResults=true;r.continuous=false;
- let heard="";
- r.onresult=e=>{heard="";for(const x of e.results)heard+=x[0].transcript;vSet("hearing",heard)};
+ // keeps listening through short pauses, then sends after you stop talking
+ const r=new SR();V.rec=r;r.lang=navigator.language||"en-US";r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
+ let heard="",sent=false;
+ const finish=()=>{if(sent)return;sent=true;clearTimeout(V.silence);try{r.stop()}catch{}};
+ r.onresult=e=>{
+  let fin="",tmp="";
+  for(const x of e.results)(x.isFinal?(fin+=x[0].transcript+" "):(tmp+=x[0].transcript));
+  heard=(fin+tmp).replace(/\s+/g," ").trim();vSet("hearing",heard);
+  clearTimeout(V.silence);V.silence=setTimeout(finish,tmp?2000:1300);   // wait a little longer if you're mid-sentence
+ };
  r.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){V.muted=true;vSet("listening","Allow the microphone to talk with Phobos.");$("#vMic").classList.add("off")}};
- r.onend=()=>{if(V.rec!==r)return;V.rec=null;if(!V.on)return;
+ r.onend=()=>{clearTimeout(V.silence);if(V.rec!==r)return;V.rec=null;if(!V.on)return;
   const said=heard.trim();
   if(said){V.noSpeech=0;vAsk(said)}
-  else if(!V.muted&&V.state!=="thinking"&&V.state!=="speaking"){if(++V.noSpeech>6){vSet("idle","");return}setTimeout(vListen,200)}};
+  else if(!V.muted&&V.state!=="thinking"&&V.state!=="speaking"){if(++V.noSpeech>8){vSet("idle","");return}setTimeout(vListen,150)}};
  try{r.start();vSet("listening",V.state==="idle"?"":$("#vCap").textContent)}catch{setTimeout(vListen,400)}
 }
 async function vAsk(text){
  vSet("thinking",text);
- V.spokenUpto=0;V.speaking=0;V.doneText=false;speechSynthesis.cancel();
+ V.spokenUpto=0;V.doneText=false;ttsStop();
  voiceTap=c=>{if(!V.on)return;vFeed(c,false);const s=speakable(c);if(s)$("#vCap").textContent=s.length>220?"…"+s.slice(-220):s};
  if(busy){vSet("idle","Phobos is still busy. Try again in a second.");voiceTap=null;return}
  await send(text,{voice:true});
@@ -929,8 +992,8 @@ async function vAsk(text){
  vFeed(last?.content||"Sorry, I didn't catch that.",true);
 }
 function openVoice(){
- if(!("speechSynthesis" in window)){toast("Your browser can't do voice mode. Try Chrome or Edge.");return}
- if(!SR)toast("Your browser can't hear speech, so voice mode will only talk. Try Chrome or Edge for full voice.");
+ if(!SR)toast("Your browser can't hear speech. Try Chrome or Edge for full voice mode.");
+ ttsUnlock();
  if(!$("#voice")){
   const d=document.createElement("div");d.id="voice";d.setAttribute("role","dialog");d.setAttribute("aria-label","Voice mode");
   d.innerHTML=`<div class="vtop"><span class="vbrand"><svg><use href="#logo"/></svg>Phobos voice</span><button class="vpick" id="vPickBtn" aria-haspopup="true"></button></div>
@@ -940,31 +1003,37 @@ function openVoice(){
    <div class="vbar"><button class="vbtn" id="vMic" aria-label="Mute or unmute microphone"><svg><use href="#i-mic"/></svg></button><button class="vbtn vend" id="vEnd" aria-label="End voice mode"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>`;
   document.body.append(d);
   $("#vEnd").onclick=closeVoice;
-  $("#vOrb").onclick=()=>{if(V.state==="speaking"||speechSynthesis.speaking){speechSynthesis.cancel();V.speaking=0;V.doneText=true;vListen()}else if(V.state==="idle"||V.state==="listening"&&V.muted){V.muted=false;$("#vMic").classList.remove("off");V.noSpeech=0;vListen()}};
+  $("#vOrb").onclick=()=>{if(V.state==="speaking"||TTS.playing){ttsStop();V.doneText=true;vListen()}else if(V.state==="idle"||V.state==="listening"&&V.muted){V.muted=false;$("#vMic").classList.remove("off");V.noSpeech=0;vListen()}};
   $("#vMic").onclick=()=>{V.muted=!V.muted;$("#vMic").classList.toggle("off",V.muted);if(V.muted){try{V.rec?.abort()}catch{};V.rec=null;vSet("listening")}else{V.noSpeech=0;vListen()}};
   const fill=()=>{const p=vPersona();
-   $("#vPickBtn").innerHTML=`<span>${p.emoji}</span>${p.name}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
-   $("#vGrid").innerHTML=VOICES.map(v=>`<button class="vcard${v.id===p.id?" on":""}" data-voice="${v.id}"><span class="ve">${v.emoji}</span><b>${v.name}</b><small>${v.desc}</small></button>`).join("")};
-  fill();speechSynthesis.onvoiceschanged=fill;
+   $("#vPickBtn").innerHTML=`${vAvatar(p)}${p.name}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+   $("#vGrid").innerHTML=VOICES.map(v=>`<button class="vcard${v.id===p.id?" on":""}" data-voice="${v.id}">${vAvatar(v)}<b>${v.name}</b><small>${v.desc}</small></button>`).join("")};
+  fill();
   $("#vPickBtn").onclick=()=>{$("#vSheet").hidden=!$("#vSheet").hidden};
   $("#vGrid").onclick=e=>{const b=e.target.closest("[data-voice]");if(!b)return;S.voicePersona=b.dataset.voice;saveS();fill();
-   try{V.rec?.abort()}catch{};V.rec=null;speechSynthesis.cancel();V.speaking=0;V.doneText=true;
-   const p=vPersona();vSay(`Hi, I'm ${p.name}! ${{nova:"Ready when you are.",orion:"Let's take it easy.",luna:"I'm here whenever you need me.",blaze:"Let's gooo! What are we doing?",sage:"Splendid. What shall we talk about?",pixel:"Beep boop! Ask me anything."}[p.id]}`)};
+   try{V.rec?.abort()}catch{};V.rec=null;ttsStop();V.doneText=true;vSay(vPersona().hi)};
   d.addEventListener("keydown",e=>{if(e.key==="Escape"){if(!$("#vSheet").hidden)$("#vSheet").hidden=true;else closeVoice()}});
  }
+ TTS.onStart=()=>{if(V.on)vSet("speaking")};
+ TTS.onIdle=()=>{if(V.on&&V.doneText)vAfterSpeech()};
  V.on=true;V.muted=false;V.noSpeech=0;$("#vMic").classList.remove("off");
  $("#voice").classList.add("open");document.body.classList.add("voicing");
- // a short hello (also unlocks speech on iPhone), then start listening
- speechSynthesis.cancel();V.speaking=0;V.doneText=true;
+ ttsStop();V.doneText=true;
  vSet("speaking","");vSay(firstName()?`Hey ${firstName()}! What's up?`:"Hey! What's up?");
- setTimeout(()=>{if(V.on&&V.speaking<=0&&V.state!=="hearing")vListen()},2500);
  $("#vEnd").focus();
 }
 function closeVoice(){
- V.on=false;voiceTap=null;speechSynthesis.cancel();try{V.rec?.abort()}catch{};V.rec=null;
+ V.on=false;voiceTap=null;ttsStop();try{V.rec?.abort()}catch{};V.rec=null;TTS.onStart=TTS.onIdle=null;
  $("#voice")?.classList.remove("open");document.body.classList.remove("voicing");renderChat();
 }
 $("#voiceBtn").onclick=openVoice;
+// HD pictures: bigger drawing AI, takes longer, best quality
+function renderHD(){const b=$("#stHD");if(b)b.setAttribute("aria-pressed",S.imgHD?"true":"false")}
+$("#stHD").onclick=()=>{S.imgHD=!S.imgHD;saveS();renderHD();renderStudio();toast(S.imgHD?"HD on: best quality, takes a bit longer (15 credits)":"HD off: fast pictures (5 credits)")};
+renderHD();
+function renderTwo(){const b=$("#stTwo");if(b)b.setAttribute("aria-pressed",S.imgTwo?"true":"false")}
+$("#stTwo").onclick=()=>{S.imgTwo=!S.imgTwo;saveS();renderTwo();renderStudio();toast(S.imgTwo?"Making 2 versions each time. Pick your favorite!":"Making 1 picture at a time")};
+renderTwo();
 
 
 // ================= rendering =================
@@ -978,8 +1047,8 @@ function msgHTML(m,i,last){
  const body=m.status?`<span class="shimmer">${esc(m.status)}</span>`:md(m.content);
  const okImg=m.image&&/^(data:image\/|https:\/\/)/.test(m.image);
  const img=okImg?`<figure class="gen"><img src="${esc(m.image)}" alt="${esc(m.alt||"Image made by Phobos")}"></figure>`:m.imgGone?`<p class="status">(This image was removed to save space.)</p>`:"";
- const acts=live?"":`<div class="acts"><button data-copy="${i}">Copy</button>${"speechSynthesis" in window?`<button data-speak="${i}">Read aloud</button>`:""}${okImg?`<a href="${esc(m.image)}" download="orthosie-image.jpg">Download</a>`:""}${last?`<button data-retry>${okImg?"New version":"Retry"}</button>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${FOLLOWUPS.map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${l}</button>`).join("")}</div>`:""}`;
- const drawing=m.drawing?`<div class="drawph"><span class="shimmer">🎨 Drawing a picture for you…</span></div>`:"";
+ const acts=live?"":`<div class="acts"><button data-copy="${i}">Copy</button>${"speechSynthesis" in window?`<button data-speak="${i}">Read aloud</button>`:""}${okImg?`<a href="${esc(m.image)}" download="orthosie-image.jpg">Download</a>`:""}${last?`<button data-retry>${okImg?"New version":"Retry"}</button>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
+ const drawing=m.drawing?`<div class="drawph"><span class="shimmer">Drawing a picture for you…</span></div>`:"";
  return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}">${body}</div>${m.imgTop?"":img}${m.imgTop?"":drawing}${m.status?"":sourcesHTML(m.sources)}${acts}</div></div>`;
 }
 function renderChat(){
@@ -1062,7 +1131,7 @@ function showStudio(on){
 function renderStudio(){
  $("#stStyles").innerHTML=STYLES.map(([id,label])=>`<button type="button" class="stile${S.imgStyle===id?" on":""}" data-style="${id}" aria-pressed="${S.imgStyle===id}"><span class="sw" style="background:${STYLE_ART[id]}"></span><span class="sl">${plain(label)}</span></button>`).join("");
  $("#stShape").innerHTML=Object.keys(RATIO).map(k=>`<button type="button" class="shp${S.imgSize===k?" on":""}" data-shape="${k}" title="${k[0].toUpperCase()+k.slice(1)}" aria-label="${k}"><span style="aspect-ratio:${RATIO[k]}"></span></button>`).join("");
- const l=creditsLeft();$("#stCost").textContent=`5 credits${l===Infinity?"":" · "+l+" left"}`;
+ const l=creditsLeft();$("#stCost").textContent=`${imgCost()*(S.imgTwo?2:1)} credits${l===Infinity?"":" · "+l+" left"}`;
  const g=$("#stGo");g.innerHTML=`<svg><use href="#i-${stBusy?"stop":"up"}"/></svg>`;g.setAttribute("aria-label",stBusy?"Stop":"Create image");
  g.disabled=!stBusy&&!$("#stPrompt").value.trim();
 }
@@ -1070,7 +1139,7 @@ async function loadGallery(){try{gallery=(await gdb.all()).sort((a,b)=>b.t-a.t)}
 async function renderGallery(){
  await loadGallery();
  const tiles=[];
- if(stPending)tiles.push(`<div class="gt pending" style="aspect-ratio:${RATIO[stPending.size]}"><div class="shine"></div><span>Creating image</span></div>`);
+ if(stPending)for(let k=0;k<(stPending.n||1);k++)tiles.push(`<div class="gt pending" style="aspect-ratio:${RATIO[stPending.size]}"><div class="shine"></div><span>${S.imgHD?"Creating in HD":"Creating image"}</span></div>`);
  for(const g of gallery)tiles.push(`<button class="gt" data-gi="${g.id}" style="aspect-ratio:${RATIO[g.size]||"1/1"}"><img src="${g.src}" alt="${esc(g.prompt)}" loading="lazy"><span class="cap">${esc(g.prompt)}</span></button>`);
  $("#galHead").hidden=!tiles.length;
  $("#gal").innerHTML=tiles.join("");
@@ -1079,13 +1148,20 @@ async function renderGallery(){
 async function studioCreate(){
  if(stBusy){stCtl?.stop?.();return}
  const p=$("#stPrompt").value.trim();if(!p){$("#stPrompt").focus();return}
- try{need(IMAGE_COST)}catch{toast("You're out of credits for today. They refill at midnight.");return}
- stBusy=true;stCtl={};stPending={size:S.imgSize};$("#stErr").hidden=true;renderStudio();renderGallery();
+ const n=S.imgTwo?2:1;
+ try{need(imgCost()*n)}catch{toast("You're out of credits for today. They refill at midnight.");return}
+ stBusy=true;stCtl={};stPending={size:S.imgSize,n};$("#stErr").hidden=true;renderStudio();renderGallery();
  try{
-  const src=await makeImage(await smartImgPrompt(p),stCtl);
-  const item={id:uid(),src,prompt:p,style:S.imgStyle,size:S.imgSize,t:Date.now()};
-  try{await gdb.put(item)}catch{toast("Couldn't save to your gallery")}
-  spend(IMAGE_COST);stPending=null;await renderGallery();openLightbox(item);
+  const full=await smartImgPrompt(p);
+  // make 1 or 2 versions at the same time (each gets its own random seed)
+  const ctls=Array.from({length:n},()=>({}));stCtl.stop=()=>ctls.forEach(c=>c.stop?.());
+  const res=await Promise.allSettled(ctls.map(c=>makeImage(full,c)));
+  const ok=res.filter(r=>r.status==="fulfilled").map(r=>r.value);
+  if(!ok.length)throw res[0].reason;
+  const items=ok.map((src,k)=>({id:uid(),src,prompt:p,full,style:S.imgStyle,size:S.imgSize,t:Date.now()+k}));
+  for(const it of items){try{await gdb.put(it)}catch{toast("Couldn't save to your gallery")}}
+  spend(imgCost()*ok.length);stPending=null;await renderGallery();
+  if(items.length>1)toast("2 versions made! Tap the one you like best.");else openLightbox(items[0]);
  }catch(e){
   stPending=null;renderGallery();
   if(e.kind!=="stopped"){$("#stErr").hidden=false;$("#stErr").textContent=e.kind==="daily"?"Today's free picture power is used up. It refills at 6 PM Central. 😴":e.kind==="blocked"?"That picture isn't allowed. Try a different idea!":e.kind==="credits"?"You're out of credits for today. They refill at midnight.":"The picture maker didn't respond. Please try again."}
@@ -1093,6 +1169,7 @@ async function studioCreate(){
 }
 function openLightbox(g){
  lbItem=g;$("#lbImg").src=g.src;$("#lbImg").alt=g.prompt;$("#lbPrompt").textContent=g.prompt;
+ const lf=$("#lbFull");if(lf){lf.hidden=!g.full;lf.querySelector("p").textContent=g.full||""}
  $("#lbStyle").textContent=plain((STYLES.find(s=>s[0]===g.style)||STYLES[0])[1]);
  $("#lbDl").href=g.src;$("#lbDl").download="orthosie-"+g.prompt.toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,40)+".jpg";
  $("#lb").hidden=false;
@@ -1291,16 +1368,56 @@ $("#input").addEventListener("keydown",e=>{
  else if(e.key==="ArrowDown"){e.preventDefault();$("#ctx [data-use]")?.focus()}
 },true);
 renderPersona();
+// ================= calculator helper: exact math so Phobos never gets arithmetic wrong =================
+function calcCheck(text){
+ const found=[];
+ const re=/(?:sqrt\s*\(?\s*)?[\d(][\d\s.,()+\-*/^×÷x%]*[\d)]/gi;
+ for(const m of String(text).matchAll(re)){
+  let e=m[0].trim();
+  if(!/[+\-*/^×÷x%]|sqrt/i.test(e)||!/\d.*[+\-*/^×÷x%].*\d|sqrt/i.test(e))continue;
+  if(/^\d{1,2}[\/-]\d{1,2}([\/-]\d{2,4})?$/.test(e))continue;           // looks like a date
+  if(/^\d+-\d+$/.test(e)&&!/[-]\s/.test(m[0]))continue;                // ranges like 3-5
+  let js=e.replace(/,(?=\d{3}\b)/g,"").replace(/×|(?<=\d)\s*x\s*(?=\d)/gi,"*").replace(/÷/g,"/").replace(/\^/g,"**")
+   .replace(/(\d+(?:\.\d+)?)\s*%\s*of\s*/gi,"($1/100)*").replace(/sqrt\s*\(?\s*([\d.]+)\s*\)?/gi,"Math.sqrt($1)");
+  if(!/^[\d\s.+\-*/()Mathsqrt]+$/.test(js))continue;
+  try{const v=Function(`"use strict";return (${js})`)();if(typeof v==="number"&&isFinite(v)){const r=Math.abs(v)<1e15?+v.toPrecision(12):v;found.push(`${e} = ${r}`)}}catch{}
+  if(found.length>=4)break;
+ }
+ // "what is 15% of 80"
+ for(const m of String(text).matchAll(/(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)/gi)){found.push(`${m[1]}% of ${m[2]} = ${+(m[1]*m[2]/100).toPrecision(12)}`)}
+ // one-variable equations like "3x + 7 = 22" or "5(y - 2) = 20"
+ const eq=String(text).match(/([\d\s.+\-*/^()a-z]*[a-z][\d\s.+\-*/^()a-z]*)=([\d\s.+\-*/^()a-z]+)/i);
+ if(eq){
+  eq[1]=eq[1].replace(/^.*\b[a-z]{2,}\b[\s:]*/i,"");eq[0]=eq[1]+"="+eq[2];   // drop words like "solve"
+  const vars=[...new Set((eq[1]+eq[2]).match(/[a-z]/gi)||[])];
+  if(vars.length===1){
+   const v=vars[0],side=t=>t.trim().replace(/\^/g,"**").replace(/(\d|\))\s*(?=[a-z(])/gi,"$1*").replace(/([a-z])\s*(?=[\d(])/gi,"$1*");
+   try{
+    const f=Function(v,`"use strict";return (${side(eq[1])})-(${side(eq[2])})`);
+    const f0=f(0),f1=f(1),f2=f(2);
+    if([f0,f1,f2].every(isFinite)&&Math.abs((f2-f1)-(f1-f0))<1e-9&&f1!==f0){
+     const x=-f0/(f1-f0);
+     for(let i=found.length-1;i>=0;i--)if(eq[0].includes(found[i].split(" = ")[0]))found.splice(i,1); // parts of the equation aren't separate sums
+     found.push(`${eq[0].trim()} → ${v} = ${+x.toPrecision(12)}`);
+    }
+   }catch{}
+  }
+ }
+ return [...new Set(found)];
+}
 // ================= pictures inside answers =================
 const DRAW_RE=/\[\[\s*draw\s*:\s*([^\]]+?)\s*\]\]/i;
-function hideDraw(t){return String(t||"").replace(/\[\[\s*draw\s*:[^\]]*\]\]\s*/gi,"").replace(/\[\[[^\]]*$|\[$/,"")}
+const NEXT_RE=/\[\[\s*next\s*:\s*([^\]]+)\]\]/i;
+function hideDraw(t){return String(t||"").replace(/\[\[\s*(draw|next)\s*:[^\]]*\]\]\s*/gi,"").replace(/\[\[[^\]]*$|\[$/,"")}
 // ================= web search (Wikipedia, DuckDuckGo and Wikinews; free, no account) =================
 const WEB_TRIGGER=/^(who|what|when|where|which|why|how|is|are|was|were|does|did|do|can|will|has|have)\b.{8,}|\b(roblox|minecraft|fortnite|pokemon|pokémon|zelda|mario|sonic|terraria|genshin|bacon hair|robux|game update|release date|wiki|explain|who (is|was|are|won|invented|made|owns|discovered)|what (is|was|are) (a |an |the )?[a-z]|when (is|was|did|does)|where (is|was|are)|how (tall|big|old|far|many|much|long|high|deep|fast)|latest|news|current(ly)?|today|recent(ly)?|this (week|year|month)|population|capital of|president|ceo|founded|history of|facts? about|tell me about|look up|search|20[2-3]\d)\b/i;
+const CODE_HOWTO=/\b(how (do|to|can|would) (i|you|we) |why (does|is) my |error|not working).{3,}\b(roblox|lua|luau|javascript|python|html|css|script)\b/i;
+const WEATHER_Q=/\b(weather|forecast|temperature)\b.*\b(in|for|at)\s+\w/i;
 const WEB_SKIP=/\b(code|script|function|error|bug|lua|luau|javascript|python|html|css|essay|story|poem|joke|riddle|draw|image|picture|solve|equation|calculate|translate|rewrite|fix my|my (homework|essay|code))\b|[=+*/^]\s*\d/i;
 function wantsWeb(text){
  if(S.webSearch==="off")return false;
  if(S.webSearch==="on")return text.length>2;
- return text.length>6&&WEB_TRIGGER.test(text)&&!WEB_SKIP.test(text);
+ return text.length>6&&(CODE_HOWTO.test(text)||WEATHER_Q.test(text)||WEB_TRIGGER.test(text)&&!WEB_SKIP.test(text));
 }
 const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);
 function searchQuery(text){
@@ -1308,7 +1425,7 @@ function searchQuery(text){
   .replace(/[?!.]+$/,"").trim().slice(0,120);
 }
 async function webSearch(text){
- const q=searchQuery(text),news=/\b(news|latest|recent|today|this week)\b/i.test(text);
+ const q=searchQuery(text),news=/\b(news|latest|recent|today|this week)\b/i.test(text)&&!/\b(weather|forecast|temperature)\b/i.test(text);
  const out=[];
  const wiki=withTimeout(fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*&srlimit=3`).then(r=>r.json()),6000)
   .then(async j=>{
@@ -1332,13 +1449,39 @@ async function webSearch(text){
   for(const h of j.query?.search||[])out.push({title:h.title,url:`https://${wikiName}.fandom.com/wiki/${encodeURIComponent(h.title.replace(/ /g,"_"))}`,text:(h.snippet||"").replace(/<[^>]+>/g,"").replace(/&quot;/g,'"').replace(/&amp;/g,"&").slice(0,500),site:`${wikiName[0].toUpperCase()+wikiName.slice(1)} Wiki`});
  })().catch(()=>{}):Promise.resolve();
  // tech news from Hacker News
- const tech=news&&/\b(ai|tech|apple|google|microsoft|openai|nvidia|iphone|android|game|software|robot|space|spacex|tesla)\b/i.test(text);
+ const tech=/\b(ai|tech|apple|google|microsoft|openai|nvidia|iphone|android|game|software|robot|space|spacex|tesla)\b/i.test(text);
  const hn=tech?withTimeout(fetch(`https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(q.replace(/\b(news|latest|recent|today|this week)\b/gi,"").trim())}&tags=story&hitsPerPage=3`).then(r=>r.json()),6000)
   .then(j=>{for(const h of j.hits||[])if(h.title)out.push({title:h.title,url:h.url||`https://news.ycombinator.com/item?id=${h.objectID}`,text:`${h.title} (posted ${String(h.created_at).slice(0,10)})`,site:"Hacker News"})}).catch(()=>{}):Promise.resolve();
- await Promise.all([wiki,ddg,wn,fan,hn]);
+ // weather (Open-Meteo, free)
+ const wx=/\b(weather|temperature|forecast|rain|snow|how (hot|cold))\b/i.test(text)?(async()=>{
+  const place=(text.match(/\b(?:in|for|at)\s+([A-Za-z .'-]{2,40}?)(?:\s+(?:today|tomorrow|this week|right now|now))?[?.!]*$/i)||[])[1];
+  if(!place)return;
+  const g=await withTimeout(fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place.trim())}&count=1`).then(r=>r.json()),6000);
+  const p=g.results?.[0];if(!p)return;
+  const f=await withTimeout(fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=3`).then(r=>r.json()),6000);
+  const c=f.current,d=f.daily;
+  out.push({title:`Weather in ${p.name}${p.admin1?", "+p.admin1:""}`,url:"https://open-meteo.com/",site:"Open-Meteo",
+   text:`Right now: ${Math.round(c.temperature_2m)}°F (feels like ${Math.round(c.apparent_temperature)}°F), weather code ${c.weather_code}, wind ${Math.round(c.wind_speed_10m)} mph. Next 3 days: `+d.time.map((t,i)=>`${t}: high ${Math.round(d.temperature_2m_max[i])}°F, low ${Math.round(d.temperature_2m_min[i])}°F, ${d.precipitation_probability_max[i]}% chance of rain or snow`).join("; ")+". (Weather codes: 0 clear, 1-3 partly cloudy, 45-48 fog, 51-67 drizzle or rain, 71-77 snow, 80-82 showers, 95+ thunderstorm.)"});
+ })().catch(()=>{}):Promise.resolve();
+ // programming answers (Stack Overflow) and Roblox articles (DEV Community)
+ const codey=/\b(lua|luau|roblox studio|script|javascript|python|html|css|code|coding|error|function|api|game dev)\b/i.test(text);
+ const so=codey?withTimeout(fetch(`https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&accepted=True&q=${encodeURIComponent(q)}&site=stackoverflow&pagesize=3&filter=withbody`).then(r=>r.json()),6000)
+  .then(j=>{for(const it of (j.items||[]).slice(0,2))out.push({title:it.title.replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,"&"),url:it.link,text:String(it.body||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ").slice(0,500),site:"Stack Overflow"})}).catch(()=>{}):Promise.resolve();
+ const dev=codey&&/\b(roblox|luau)\b/i.test(text)?withTimeout(fetch("https://dev.to/api/articles?tag=roblox&per_page=30").then(r=>r.json()),6000)
+  .then(a=>{const words=q.toLowerCase().split(/\W+/).filter(w=>w.length>3);const best=a.map(x=>({x,s:words.filter(w=>(x.title+" "+x.description).toLowerCase().includes(w)).length})).filter(o=>o.s).sort((m,n)=>n.s-m.s)[0];
+   if(best)out.push({title:best.x.title,url:best.x.url,text:best.x.description||"",site:"DEV Community"})}).catch(()=>{}):Promise.resolve();
+ // books (Open Library)
+ const book=/\b(book|books|novel|author|wrote|series)\b/i.test(text)?withTimeout(fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q.replace(/\b(book|books|novel)\b/gi,""))}&limit=2&fields=title,author_name,first_publish_year,key,number_of_pages_median`).then(r=>r.json()),6000)
+  .then(j=>{for(const d of j.docs||[])out.push({title:d.title,url:`https://openlibrary.org${d.key}`,text:`${d.title} by ${(d.author_name||["unknown"]).join(", ")}, first published ${d.first_publish_year||"unknown"}${d.number_of_pages_median?`, about ${d.number_of_pages_median} pages`:""}.`,site:"Open Library"})}).catch(()=>{}):Promise.resolve();
+ // worldwide news from thousands of news sites (GDELT, through our server)
+ const gd=news&&OWN_IMG?withTimeout(fetch(`${OWN_IMG}/news?q=${encodeURIComponent(q.replace(/\b(news|latest|recent|today|this week)\b/gi,"").trim()||"world")}`).then(r=>r.ok?r.json():{}),9000)
+  .then(j=>{for(const a of (j.articles||[]).slice(0,4))out.push({title:a.title,url:a.url,text:`${a.title} (${a.domain}, ${String(a.seendate||"").replace(/^(\d{4})(\d\d)(\d\d).*/,"$1-$2-$3")})`,site:a.domain||"News"})}).catch(()=>{}):Promise.resolve();
+ await Promise.all([wiki,ddg,wn,fan,hn,wx,so,dev,book,gd]);
  // game questions: put the game wiki first
  if(gk)out.sort((a,b)=>(b.site.endsWith(" Wiki")?1:0)-(a.site.endsWith(" Wiki")?1:0));
- return out.filter(o=>o.url&&o.text).slice(0,6);
+ // put the most useful sources first
+ const rank=o=>({"Open-Meteo":0,"Stack Overflow":1}[o.site]??(o.site.endsWith(" Wiki")?2:/Wikipedia|DuckDuckGo/.test(o.site)?(news?5:3):4));
+ return out.filter(o=>o.url&&o.text).sort((a,b)=>rank(a)-rank(b)).slice(0,7);
 }
 function webContext(results){
  const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});

@@ -15,7 +15,7 @@ const CONFIG={
  pollinationsKey:"",
  // Your OWN Phobos servers on Hugging Face. When these are filled in, Pollinations is not used at all.
  phobosServer:"",   // like "https://yourname-phobos.hf.space"
- imageServer:""     // like "https://yourname-phobos-images.hf.space"
+ imageServer:"https://orthosie-ai.fayyadhlaith.workers.dev"  // your own Cloudflare server (FLUX pictures)
 };
 const MODELS=[
  {id:"phobos-1.2",name:"Phobos 1.2",desc:"Fast and smart for everyday questions, homework, writing and code.",cost:2},
@@ -549,13 +549,32 @@ async function streamChat(msgs,onText,onWait){
  }
  throw last;
 }
+// Small Orthosie badge in the bottom-right corner of every picture.
+let logoImg=null;
+async function stampLogo(g,w,h){
+ try{
+  if(!logoImg){logoImg=new Image();logoImg.src="icon-192.png";await logoImg.decode()}
+  const size=Math.round(Math.max(22,Math.min(w,h)*0.045)),pad=Math.round(size*0.5);
+  g.save();
+  g.font=`600 ${Math.round(size*0.62)}px -apple-system,"Segoe UI",Roboto,Arial,sans-serif`;
+  const label="Orthosie AI",tw=g.measureText(label).width;
+  const bw=size+tw+size*0.9,bh=size+size*0.36,x=w-bw-pad,y=h-bh-pad,r=bh/2;
+  g.fillStyle="rgba(10,12,24,.55)";
+  g.beginPath();g.moveTo(x+r,y);g.arcTo(x+bw,y,x+bw,y+bh,r);g.arcTo(x+bw,y+bh,x,y+bh,r);g.arcTo(x,y+bh,x,y,r);g.arcTo(x,y,x+bw,y,r);g.closePath();g.fill();
+  g.drawImage(logoImg,x+size*0.18,y+size*0.18,size,size);
+  g.fillStyle="rgba(255,255,255,.95)";g.textBaseline="middle";
+  g.fillText(label,x+size*1.36,y+bh/2+1);
+  g.restore();
+ }catch{}
+}
 async function shrinkImage(src){
  try{
   const im=new Image();im.src=src;await im.decode();
   const k=Math.min(1,1024/Math.max(im.naturalWidth,im.naturalHeight));
   const c=document.createElement("canvas");c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
-  c.getContext("2d").drawImage(im,0,0,c.width,c.height);
-  return c.toDataURL("image/jpeg",0.86);
+  const g=c.getContext("2d");g.drawImage(im,0,0,c.width,c.height);
+  await stampLogo(g,c.width,c.height);
+  return c.toDataURL("image/jpeg",0.88);
  }catch{return src}
 }
 // A wait that the Stop button can cancel (for images).

@@ -3,6 +3,7 @@
 // POST /chat  {messages:[...], mode:"fast"|"deep"}  -> OpenAI-style streaming answer (Qwen3)
 // GET  /speak?text=...&voice=asteria  -> MP3 of a realistic Deepgram Aura voice
 // GET  /news?q=...  -> latest news articles from around the world (GDELT)
+// GET  /read?url=... -> the title and text of a web page
 // Needs a Workers AI binding named "AI" (Settings -> Bindings -> Workers AI).
 
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"; // newer, much better pictures
@@ -10,6 +11,8 @@ const HD_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b"; // bigger and sl
 const BACKUP_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const CHAT_MODEL = "@cf/qwen/qwen3-30b-a3b-fp8";          // smart and cheap
 const BACKUP_CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
+const CODE_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";        // made for programming
+const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";   // can look at pictures
 const ART_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"; // quick picture-prompt writer
 const VOICE_MODEL = "@cf/deepgram/aura-1";
 const VOICES = ["asteria","luna","stella","athena","hera","orion","arcas","perseus","angus","orpheus","helios","zeus"];
@@ -36,6 +39,21 @@ function friendlyError(e) {
   return { code: "server", status: 502, error: "The AI service had a problem. Please try again.", detail: msg.slice(0, 300) };
 }
 
+// Turns whatever the picture model sends back (base64 text, data URL, bytes or a stream) into image bytes
+async function imageBytes(out) {
+  let v = out && typeof out === "object" && "image" in out ? out.image : out;
+  if (v instanceof Response) v = v.body;
+  if (v instanceof ReadableStream) return new Uint8Array(await new Response(v).arrayBuffer());
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (typeof v === "string") {
+    const b64 = v.replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+    return Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  }
+  throw new Error("Unknown picture format: " + typeof v);
+}
+const imageType = b => b[0] === 0x89 && b[1] === 0x50 ? "image/png" : b[0] === 0x52 && b[1] === 0x49 ? "image/webp" : "image/jpeg";
+
 async function handleImage(url, env, cors) {
   const prompt = (url.searchParams.get("prompt") || "").trim().slice(0, 2000);
   if (!prompt) return json({ error: "Missing prompt" }, 400, cors);
@@ -52,7 +70,7 @@ async function handleImage(url, env, cors) {
     const t = String(r.response || "").trim().replace(/^["']|["']$/g, "");
     if (t.length > 20) full = t.slice(0, 1500);
   } catch {}
-  let b64;
+  let bytes;
   try {
     const form = new FormData();
     form.append("prompt", full); form.append("width", String(width)); form.append("height", String(height)); form.append("seed", String(seed));
@@ -66,13 +84,12 @@ async function handleImage(url, env, cors) {
       const r2 = new Response(f2);
       out = await env.AI.run(IMAGE_MODEL, { multipart: { body: r2.body, contentType: r2.headers.get("content-type") } });
     }
-    b64 = out.image;
+    bytes = await imageBytes(out);
   } catch (e) {
-    const out = await env.AI.run(BACKUP_IMAGE_MODEL, { prompt: full, steps: 8 });
-    b64 = out.image;
+    if (/4006|neurons/i.test(String(e && e.message))) throw e;
+    bytes = await imageBytes(await env.AI.run(BACKUP_IMAGE_MODEL, { prompt: full, steps: 8 }));
   }
-  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  return new Response(bytes, { headers: { ...cors, "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" } });
+  return new Response(bytes, { headers: { ...cors, "Content-Type": imageType(bytes), "Cache-Control": "public, max-age=86400" } });
 }
 
 // Turns Workers AI's stream ({"response":"..."}) into OpenAI-style chunks the app already understands.
@@ -99,7 +116,10 @@ function toOpenAIStream(stream) {
         if (data === "[DONE]") { ctrl.enqueue(enc.encode("data: [DONE]\n\n")); continue; }
         try {
           const j = JSON.parse(data);
-          const text = visible(j.response ?? j.choices?.[0]?.delta?.content ?? "");
+          // Qwen sometimes sends a number token as a real number (17) instead of text ("17"), so turn everything into text
+          const pick = v => (v === null || v === undefined || v === "") ? "" : String(v);
+          const raw = pick(j.response) || pick(j.choices?.[0]?.delta?.content) || pick(j.choices?.[0]?.text);
+          const text = visible(String(raw));
           if (text) ctrl.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n"));
         } catch { /* ignore partial lines */ }
       }
@@ -112,17 +132,34 @@ async function handleChat(req, env, cors) {
   let body;
   try { body = await req.json(); } catch { return json({ error: "Bad JSON" }, 400, cors); }
   // always keep Phobos's instructions (system), plus the last 40 chat messages
+  // text messages, or (for photos) a list of text and image parts
+  const part = p => p && p.type === "image_url" && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(p.image_url?.url || "") && p.image_url.url.length < 6_000_000
+    ? { type: "image_url", image_url: { url: p.image_url.url } } : { type: "text", text: String(p?.text || "").slice(0, 30000) };
   const all = Array.isArray(body.messages) ? body.messages.map(m => ({
     role: m.role === "assistant" || m.role === "system" ? m.role : "user",
-    content: String(m.content || "").slice(0, 30000),
+    content: Array.isArray(m.content) ? m.content.slice(0, 5).map(part) : String(m.content || "").slice(0, 30000),
   })) : [];
   const messages = [...all.filter(m => m.role === "system"), ...all.filter(m => m.role !== "system").slice(-40)];
   if (!messages.length) return json({ error: "No messages" }, 400, cors);
-  const deep = body.mode === "deep";
+  const mode = ["fast", "deep", "code", "vision"].includes(body.mode) ? body.mode : "fast";
+  const deep = mode === "deep";
+  const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url"));
+  // pictures: the vision model; code: the coding model; everything else: Qwen3
+  if (hasImage || mode === "vision" || mode === "code") {
+    const model = hasImage || mode === "vision" ? VISION_MODEL : CODE_MODEL;
+    const msgs = hasImage ? messages : messages.map(m => ({ ...m, content: Array.isArray(m.content) ? m.content.map(p => p.text || "").join("\n") : m.content }));
+    try {
+      const st = await env.AI.run(model, { messages: msgs, stream: true, max_tokens: 2048, temperature: 0.5 });
+      return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+    } catch (e) {
+      if (/4006|neurons/i.test(String(e && e.message)) || hasImage) throw e;
+    }
+  }
+  for (const m of messages) if (Array.isArray(m.content)) m.content = m.content.map(p => p.text || "").join("\n");
   const maxTokens = Math.min(deep ? 4096 : 2048, Math.max(64, parseInt(body.max_tokens || (deep ? 3000 : 1400), 10)));
   // Qwen3 thinks before answering unless told /no_think (fast mode skips it for speed)
   const last = messages[messages.length - 1];
-  if (!deep && last.role === "user") last.content += " /no_think";
+  if (!deep && last.role === "user" && typeof last.content === "string") last.content += " /no_think";
   let stream;
   try { stream = await env.AI.run(CHAT_MODEL, { messages, stream: true, max_tokens: maxTokens, temperature: deep ? 0.6 : 0.7 }); }
   catch (e) {
@@ -156,6 +193,25 @@ async function handleNews(url, env, cors) {
   } catch { return json({ articles: [] }, 200, cors); }
 }
 
+// Reads a public web page and returns its title and main text (for "summarize this link")
+async function handleRead(url, env, cors) {
+  let target;
+  try { target = new URL(url.searchParams.get("url") || ""); } catch { return json({ error: "Bad link" }, 400, cors); }
+  if (!/^https?:$/.test(target.protocol) || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(target.hostname) || target.hostname.endsWith(".internal")) return json({ error: "That link can't be opened" }, 400, cors);
+  try {
+    const r = await fetch(target.toString(), { headers: { "User-Agent": "Mozilla/5.0 (compatible; OrthosieAI/1.0; +https://fayyadhlaith-cloud.github.io/orthosie-ai/)", "Accept": "text/html,text/plain" }, redirect: "follow", cf: { cacheTtl: 900 } });
+    const type = r.headers.get("content-type") || "";
+    if (!/text\/(html|plain)|xhtml/.test(type)) return json({ error: "That link isn't a web page" }, 415, cors);
+    const html = (await r.text()).slice(0, 800000);
+    const title = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || target.hostname;
+    const text = html.replace(/<(script|style|noscript|svg|nav|footer|header|form)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr)>/gi, "\n").replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, 20000);
+    return json({ url: target.toString(), title: title.trim().slice(0, 200), text }, 200, cors);
+  } catch { return json({ error: "Couldn't open that page" }, 502, cors); }
+}
+
 export default {
   async fetch(req, env) {
     const cors = corsHeaders(req);
@@ -166,6 +222,7 @@ export default {
       if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors);
       if (url.pathname === "/speak" && req.method === "GET") return await handleSpeak(url, env, cors);
       if (url.pathname === "/news" && req.method === "GET") return await handleNews(url, env, cors);
+      if (url.pathname === "/read" && req.method === "GET") return await handleRead(url, env, cors);
       if (url.pathname === "/") return json({ ok: true, name: "Orthosie AI server" }, 200, cors);
       return json({ error: "Not found" }, 404, cors);
     } catch (e) {

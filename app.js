@@ -18,9 +18,11 @@ const CONFIG={
  imageServer:"https://orthosie-ai.fayyadhlaith.workers.dev"  // your own Cloudflare server (FLUX pictures)
 };
 const MODELS=[
- {id:"phobos-1.2",name:"Phobos 1.2",desc:"Fast and smart for everyday questions, homework, writing and code.",cost:2},
- {id:"phobos-1.3",name:"Phobos 1.3",desc:"Deep thinking. Plans step by step and double-checks. Best for hard problems.",cost:4,deep:true,isNew:true}
-];
+ {id:"auto",name:"Phobos Auto",desc:"Picks the best brain for each message: fast for chat, deep for hard problems, coder for code, vision for photos.",cost:2,auto:true,isNew:true},
+ {id:"phobos-1.2",name:"Phobos 1.2",desc:"Fast and smart for everyday questions, homework, writing and code.",cost:2,mode:"fast"},
+ {id:"phobos-1.3",name:"Phobos 1.3",desc:"Deep thinking. Plans step by step and double-checks. Best for hard problems.",cost:4,deep:true,mode:"deep"},
+ {id:"phobos-code",name:"Phobos Code",desc:"A brain made for programming: Roblox Luau, JavaScript, Python and more.",cost:3,mode:"code"}
+]
 const LIMITS={free:100,pro:1000,ultra:Infinity};
 const IMAGE_COST=5,HD_COST=15;
 const imgCost=()=>S.imgHD?HD_COST:IMAGE_COST;
@@ -31,6 +33,7 @@ const PLANS=[
 ];
 const KEY=/^pk_/.test(CONFIG.pollinationsKey)?CONFIG.pollinationsKey:"";
 const OWN=CONFIG.phobosServer.replace(/\/+$/,""),OWN_IMG=CONFIG.imageServer.replace(/\/+$/,"");
+let curProvider=null;
 const TEXT_API=OWN?OWN+"/chat":KEY?"https://gen.pollinations.ai/v1/chat/completions":"https://text.pollinations.ai/openai";
 const IMAGE_API=KEY?"https://gen.pollinations.ai/image/":"https://image.pollinations.ai/prompt/";
 const FREE_GAP=OWN||KEY?0:46000;   // without a key, Pollinations allows 1 answer every 45 seconds
@@ -77,13 +80,26 @@ async function isAdminCode(t){try{return (await sha256(String(t)))===CONFIG.admi
 try{if(!store.get("v2",false)){Object.keys(localStorage).filter(k=>k.startsWith("orthosie-")).forEach(k=>localStorage.removeItem(k));store.set("v2",true)}}catch{}
 
 // ================= state =================
-const DEFAULTS={webSearch:"auto",theme:"system",size:"16px",length:"normal",enter:true,custom:"",model:"phobos-1.2",imgStyle:"auto",imgSize:"square",persona:"default"};
+const DEFAULTS={webSearch:"auto",theme:"system",size:"16px",length:"normal",enter:true,custom:"",model:"auto",imgStyle:"auto",imgSize:"square",persona:"default"};
 let S={...DEFAULTS,...store.get("settings",{})};
 if(!MODELS.some(m=>m.id===S.model))S.model=DEFAULTS.model;
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,banner:""});
 let cur=null,busy=false,imgMode=false,stopFn=null,authMode="signup";
 const saveS=()=>store.set("settings",S);
 const model=()=>MODELS.find(m=>m.id===S.model)||MODELS[0];
+// smart router: picks the best brain for each message
+const CODE_Q=/```|\b(code|script|function|bug|debug|error|syntax|compile|luau?|javascript|typescript|python|java|c\+\+|c#|html|css|sql|regex|api|json|roblox studio|remoteevent|datastore|module ?script|local script)\b/i;
+const HARD_Q=/\b(prove|proof|step by step|explain (why|how) .{20,}|analy[sz]e|compare .{3,} (and|vs\.?|versus)|plan|strategy|essay|derive|calculate .{10,}|word problem|riddle|logic|puzzle|optimi[sz]e)\b/i;
+let routeLabel="",curMode="fast";
+function routeModel(text,hasImg){
+ const m=model();
+ if(m.custom)return m;
+ if(hasImg)return {...MODELS[0],mode:"vision",cost:3,via:"Vision"};
+ if(!m.auto)return m;   // a model the user picked (including their own providers)
+ if(CODE_Q.test(text))return {...MODELS[3],via:"Code"};
+ if(HARD_Q.test(text)||text.length>700)return {...MODELS[2],via:"Deep"};
+ return {...MODELS[1],via:"Fast"};
+}
 const isOwner=()=>!!admin.unlocked&&!!user;
 const firstName=()=>user?.name?String(user.name).split(" ")[0]:"";
 
@@ -111,6 +127,31 @@ function renderCredits(){
 }
 
 // ================= Phobos's personality =================
+// ================= languages =================
+const LANGS=[["auto","Auto-detect",""],["en","English","en-US"],["ar","العربية (Arabic)","ar-SA"],["es","Español (Spanish)","es-ES"],["fr","Français (French)","fr-FR"],["de","Deutsch (German)","de-DE"],["tr","Türkçe (Turkish)","tr-TR"],["hi","हिन्दी (Hindi)","hi-IN"],["zh","中文 (Chinese)","zh-CN"],["ja","日本語 (Japanese)","ja-JP"],["ko","한국어 (Korean)","ko-KR"]];
+const LANG_NAME={en:"English",ar:"Arabic",es:"Spanish",fr:"French",de:"German",tr:"Turkish",hi:"Hindi",zh:"Chinese",ja:"Japanese",ko:"Korean"};
+// guesses the language of a piece of text (good enough for voices and right-to-left text)
+function detectLang(t){
+ t=String(t||"");
+ if(/[؀-ۿ]/.test(t))return "ar";
+ if(/[ऀ-ॿ]/.test(t))return "hi";
+ if(/[぀-ヿ]/.test(t))return "ja";
+ if(/[가-힯]/.test(t))return "ko";
+ if(/[一-鿿]/.test(t))return "zh";
+ const w=" "+t.toLowerCase().replace(/[^a-zà-ÿğışçöü ]/g," ")+" ",c=r=>(w.match(r)||[]).length;
+ const sc={es:c(/ (el|los|las|que|por|para|una|está|cómo|qué|hola|gracias|yo|pero) /g),fr:c(/ (le|les|des|est|une|pour|avec|bonjour|merci|je|vous|pas|que) /g),de:c(/ (der|die|das|und|ist|nicht|ich|du|mit|ein|eine|hallo|danke|wie) /g),tr:c(/ (ve|bir|bu|ne|nasıl|için|merhaba|teşekkürler|ben|sen|değil|mi|var) /g),en:c(/ (the|and|is|are|you|what|how|to|of|i|it|my|can) /g)};
+ const best=Object.entries(sc).sort((a,b)=>b[1]-a[1])[0];
+ return best[1]>=2?best[0]:"en";
+}
+const userLang=()=>S.lang&&S.lang!=="auto"?S.lang:null;
+function langRule(){
+ const L=userLang();
+ const code="\n- Code, terminal commands, file names and programming keywords always stay in proper programming syntax (English keywords), whatever the language; only the explanations and code comments are translated.";
+ return L&&L!=="en"
+  ? `\n\nLANGUAGE: Always reply in ${LANG_NAME[L]}, even if the user writes in another language (unless they ask you to translate or to switch).${code}`
+  : L==="en"?`\n\nLANGUAGE: Always reply in English unless the user asks you to translate.${code}`
+  : `\n\nLANGUAGE: Reply in the same language the user writes their latest message in (English, Arabic, Spanish, French, German, Turkish, Hindi, Chinese, Japanese, Korean or any other). If they switch languages, switch with them. Translate accurately when asked, keeping names and meaning.${code}`;
+}
 function systemPrompt(m){
  const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
  const len={
@@ -135,6 +176,7 @@ How to answer:
 - Roblox and gaming slang you know well: "bacon hair" = the classic free starter avatar with wavy brown hair that looks like bacon, so players call new or newbie players bacon hairs (often as a joke); "noob" = new player, also the old yellow-and-blue default avatar; "oof" = the old death sound; "Robux" = Roblox's money; "obby" = obstacle course; "tycoon" = build-a-business game; "simulator" = click/upgrade game; "AFK" = away; "GG" = good game; "OP" = overpowered; "grinding" = repeating to earn stuff; "brainrot" = silly meme humor. Use this when users talk about games.
 - When web search results are given, trust them over your memory for facts and dates.
 - FOLLOW-UP IDEAS: at the very end of every real answer (not greetings, not voice mode), add one last line exactly like this: [[next: first question | second question | third question]] with 3 short follow-up questions (max 8 words each) the USER would most likely want to ask you next about this topic, written in the user's voice (for example "How do I make it faster?"). The app turns them into buttons and hides the tag.
+- SOUND NATURAL: talk like a smart, friendly person, not a robot. Vary how you start replies; don't open with "Great question", "Certainly", "Sure!" or "Absolutely" every time, and don't end every reply with the same offer. Skip filler and don't repeat what you already said earlier in the chat unless asked. Get to the point, then add helpful detail.
 - MEMORY OF THIS CHAT: always read the whole conversation before answering. Short follow-ups like "make it longer", "do it again", "what about the second one", "explain that" refer to what you just talked about, so continue that topic. If the user set a style or rule earlier (like "talk like a pirate", "use simple words", "only answer in Spanish", "be funny"), KEEP following it in every reply until they say to stop. Remember names, facts and choices they told you earlier in the chat and use them.
 - Greetings and small talk: be warm and upbeat, then ask a friendly question about what they want to do.
 - Be kind and encouraging in every answer. Praise good questions and effort (without overdoing it), never make the user feel dumb, and when they're stuck, reassure them that it's normal and help step by step.
@@ -168,6 +210,7 @@ Safety and care:
  if(S.memoryOn!==false&&memories.length)p+=`\n\nThings the user asked you to remember about them (use them naturally when relevant, don't list them unless asked):\n${memories.map(m=>"- "+m.text).join("\n").slice(0,1500)}`;
  p+="\n\nIf the user attached files, their contents appear inside <file> tags in their message. Read them carefully, answer using them, and mention the file name when it helps. If a file note says only the first part is included, say so when it matters.";
  {const ps=persona();if(ps[4])p+=`\n\nAnswer style chosen by the user (${ps[1]}): ${ps[4]}`;}
+ p+=langRule();
  if(S.custom.trim())p+=`\n\nThe user's custom instructions (follow them unless they are unsafe):\n${S.custom.trim().slice(0,800)}`;
  return p;
 }
@@ -511,15 +554,20 @@ function streamOnce(msgs,onText,attempt){
   bump();
   (async()=>{
    try{
-    const headers={"Content-Type":"application/json"};if(KEY)headers.Authorization="Bearer "+KEY;
-    const r=await fetch(TEXT_API,{method:"POST",headers,signal:ctrl.signal,
-     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:model().deep?"deep":"fast",messages:msgs,stream:true,...(OWN?{max_tokens:model().deep?3000:1400}:{})})});
+    const P=curProvider,headers={"Content-Type":"application/json"};
+    if(P){if(P.key)headers.Authorization="Bearer "+P.key;if(/anthropic\.com/.test(P.base)){headers["x-api-key"]=P.key;headers["anthropic-version"]="2023-06-01";headers["anthropic-dangerous-direct-browser-access"]="true"}}
+    else if(KEY)headers.Authorization="Bearer "+KEY;
+    const r=P?await fetch(P.base+"/chat/completions",{method:"POST",headers,signal:ctrl.signal,body:JSON.stringify({model:P.model,messages:msgs,stream:true})}):await fetch(TEXT_API,{method:"POST",headers,signal:ctrl.signal,
+     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:curMode,messages:msgs,stream:true,...(OWN?{max_tokens:curMode==="deep"?3000:1400}:{})})});
     if(r.status===402||r.status===429){
      let wait=0,txt="";try{txt=await r.text();const m=txt.match(/Retry after (\d+)s/i);if(m)wait=+m[1]}catch{}
      if(/daily_limit/.test(txt))return finish(Object.assign(new Error("daily"),{kind:"daily"}));
      return finish(Object.assign(new Error("cooldown"),{kind:wait?"cooldown":"busy",wait}));
     }
-    if(!r.ok)return finish(Object.assign(new Error("HTTP "+r.status),{kind:"server"}));
+    if(!r.ok){
+     if(P){let why="";try{const j=await r.json();why=j.error?.message||j.message||JSON.stringify(j).slice(0,160)}catch{}return finish(Object.assign(new Error(why||("HTTP "+r.status)),{kind:"provider",status:r.status}))}
+     return finish(Object.assign(new Error("HTTP "+r.status),{kind:"server"}));
+    }
     const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
     while(!done){
      const {done:end,value}=await rd.read();if(end)break;bump();
@@ -557,7 +605,7 @@ async function streamChat(msgs,onText,onWait){
  for(let a=0;a<8;a++){
   try{const out=await streamOnce(msgs,onText,a);lastAnswerAt=Date.now();return out}
   catch(e){
-   last=e;if(e.kind==="stopped"||e.kind==="daily"||e.partial||e.kind==="offline"&&!navigator.onLine)throw e;
+   last=e;if(e.kind==="stopped"||e.kind==="daily"||e.kind==="provider"||e.partial||e.kind==="offline"&&!navigator.onLine)throw e;
    if(Date.now()-started>180000)break;
    let wait=e.kind==="cooldown"?Math.min(e.wait||46,90)+1:e.kind==="busy"?(KEY||OWN?4:46):[3,5,8,12,15,20,25][Math.min(a,6)];
    await waitFor(wait,onWait);
@@ -757,17 +805,22 @@ async function typeOut(m,text){
  for(let i=0;i<w.length;i++){s+=w[i];m.content=s;if(i%4===0){paintLast(m);await sleep(14)}}
  m.content=text;
 }
+// ================= usage analytics and error log (kept in this browser) =================
+function logEvent(e){const a=store.get("stats",[]);a.push({t:Date.now(),...e});store.set("stats",a.slice(-500))}
+function logError(kind,msg,where="chat"){const a=store.get("errlog",[]);a.push({t:Date.now(),kind,msg:String(msg||"").slice(0,300),where});store.set("errlog",a.slice(-80))}
+window.addEventListener("error",e=>logError("script",e.message+" @"+(e.lineno||"?"),"page"));
+window.addEventListener("unhandledrejection",e=>logError("promise",e.reason?.message||e.reason,"page"));
 async function send(text,opt={}){
- text=String(text||"").trim();if(busy)return;
+ text=String(text||"").trim();if(busy)return;const T0=Date.now();
  if(pending.length&&!filesReady()){toast("Still reading your file…");return}
  const att=opt.tool?null:takeFiles();
- if(!text&&att)text=att.meta.length>1?"Look at these files and tell me what's in them.":"Look at this file and tell me what's in it.";
+ if(!text&&att)text=att.images?.length&&att.images.length===att.meta.length?(att.images.length>1?"What's in these pictures?":"What's in this picture?"):att.meta.length>1?"Look at these files and tell me what's in them.":"Look at this file and tell me what's in it.";
  if(!text)return;
  const prev=cur?.messages[cur.messages.length-1];
  let tool=opt.tool||((imgMode||IMG_RE.test(text))?"image":null),imgPrompt=opt.imgPrompt||null;
  if(!tool&&prev?.image&&prev.alt&&text.length<140&&EDIT_RE.test(text)){tool="image";imgPrompt=`${prev.alt}, ${text}`}
  if(!cur){cur={id:uid(),title:text.slice(0,50),messages:[]};chats.unshift(cur)}
- const um={role:"user",content:text};if(tool)um.tool=tool;if(att){um.files=att.meta;um.fileText=att.text;tool=null}if(imgPrompt)um.imgPrompt=imgPrompt;
+ const um={role:"user",content:text};if(tool)um.tool=tool;if(att){um.files=att.meta;um.fileText=att.text;tool=null;if(att.images?.length){um.imgKey=uid();IMG_CACHE.set(um.imgKey,att.images)}}if(imgPrompt)um.imgPrompt=imgPrompt;
  cur.messages.push(um);
  const bot={role:"assistant",content:""};cur.messages.push(bot);
  $("#input").value="";grow();setBusy(true);saveChats();renderList();renderChat();closeSide();
@@ -784,7 +837,8 @@ async function send(text,opt={}){
    bot.content=imgPrompt?"Here's the new version! Want any other changes? 🎨":`Here's your image of **${p.replace(/\*/g,"")}**. Want changes? Just tell me, like "make it blue". 🎨`;
    spend(imgCost());setImgMode(false);
   }else{
-   const m=model();need(m.cost);
+   const hasImg=!!(cur.messages[cur.messages.length-2]?.imgKey&&IMG_CACHE.has(cur.messages[cur.messages.length-2].imgKey));
+   const m=routeModel(text,hasImg);need(m.cost);curMode=m.mode||"fast";curProvider=m.custom||null;
    bot.status="Reading your message";paintLast(bot);
    let web="",rawOut="";
    if(wantsWeb(text)){
@@ -793,14 +847,29 @@ async function send(text,opt={}){
      bot.status=`Reading ${res.length} source${res.length>1?"s":""}: ${[...new Set(res.map(r=>r.site))].join(", ")}`;paintLast(bot);await new Promise(r=>setTimeout(r,500))}
      else{bot.status="Nothing useful found, answering from what I know";paintLast(bot)}}catch{}
    }
-   bot.status=m.deep?"Thinking it through":"Replying";paintLast(bot);
-   const t0=Date.now(),tick=setInterval(()=>{if(!busy){clearInterval(tick);return}if(bot.status&&/^(Thinking it through|Replying)/.test(bot.status)){const sec=Math.round((Date.now()-t0)/1000);if(sec>=2){bot.status=(m.deep?"Thinking it through":"Replying")+" · "+sec+"s";paintLast(bot)}}},1000);
+   bot.status=m.via&&m.via!=="Fast"?`Replying with Phobos ${m.via}`:m.deep?"Thinking it through":"Replying";paintLast(bot);bot.model=m.name+(m.via?" ("+m.via+")":"");
+   const t0=Date.now(),tick=setInterval(()=>{if(!busy){clearInterval(tick);return}if(bot.status&&/^(Thinking it through|Replying)/.test(bot.status)){const sec=Math.round((Date.now()-t0)/1000);if(sec>=2){bot.status=bot.status.replace(/ · \d+s$/,"")+" · "+sec+"s";paintLast(bot)}}},1000);
    const hist=cur.messages.slice(0,-1).filter(x=>x.content).slice(-22),lastU=hist.length-1;
    const history=hist.map((x,i)=>({role:x.role,content:x.fileText?`${x.content}\n\n${i===lastU?x.fileText:x.fileText.slice(0,OLD_CHARS)+"\n(earlier file shortened)"}`:x.content}));
    if(web)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n---\n"+web};
+   // a link in the message: read the page so Phobos can summarize it or answer about it
+   const link=(text.match(/https?:\/\/[^\s<>"')]+/i)||[])[0];
+   if(link&&OWN_IMG&&!/github\.io\/orthosie-ai/.test(link)){
+    bot.status="Reading the page";paintLast(bot);
+    try{
+     const pg=await withTimeout(fetch(`${OWN_IMG}/read?url=${encodeURIComponent(link)}`).then(r=>r.json()),12000);
+     if(pg.text){
+      history[history.length-1]={role:"user",content:history[history.length-1].content+`\n\n<page url="${pg.url}" title="${String(pg.title).replace(/"/g,"'")}">\n${pg.text.slice(0,16000)}\n</page>\n(This is the text of the page at the link. Use it to answer; summarize or analyze it if asked.)`};
+      bot.sources=[...(bot.sources||[]),{title:pg.title,url:pg.url,site:new URL(pg.url).hostname.replace(/^www\./,""),text:""}];
+     }
+    }catch{}
+    bot.status=m.deep?"Thinking it through":"Replying";paintLast(bot);
+   }
    const calc=calcCheck(text);
    if(calc.length)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n(Exact calculator results you can trust: "+calc.join("; ")+". Use these numbers; show the steps but make sure your final answer matches.)"};
-   await streamChat([{role:"system",content:systemPrompt(m)+(opt.voice?VOICE_NOTE:"")+chatRules(cur)+EXAMPLE_NOTE},...history],
+   // the latest photos go along as real images for the vision model
+   if(hasImg){const pics=IMG_CACHE.get(cur.messages[cur.messages.length-2].imgKey);const L=history.length-1;history[L]={role:"user",content:[{type:"text",text:history[L].content},...pics.map(u=>({type:"image_url",image_url:{url:u}}))]}}
+   await streamChat([{role:"system",content:systemPrompt(m)+(opt.voice?VOICE_NOTE:"")+chatRules(cur)+(history.length<=3?EXAMPLE_NOTE:"")},...history],
     raw=>{bot.status="";rawOut=raw;bot.content=clean(hideDraw(raw));paintLast(bot);voiceTap?.(bot.content)},
     ()=>{});
    clearInterval(tick);if(m.deep)bot.thought=Math.round((Date.now()-t0)/1000);
@@ -824,9 +893,11 @@ async function send(text,opt={}){
   }
  }catch(e){
   bot.status="";bot.fact="";
+  if(e.kind!=="stopped")logError(e.kind||"error",e.message,tool==="image"?"picture":"chat");
   if(e.partial)bot.content=clean(e.partial);
   const k=e.kind;
-  if(k==="credits"){bot.content=`You've used today's credits. They refill at midnight. 🌙\n\nWant more? **Pro** gives you 1,000 credits a day, and **Ultra** is unlimited.`;bot.upgrade=true}
+  if(k==="provider"){bot.content=`Your AI provider **${curProvider?.name||""}** said no: ${e.message}${e.status===401||e.status===403?"\n\nCheck the API key in Settings → Developer tools → AI providers.":""}`;bot.failed=true}
+  else if(k==="credits"){bot.content=`You've used today's credits. They refill at midnight. 🌙\n\nWant more? **Pro** gives you 1,000 credits a day, and **Ultra** is unlimited.`;bot.upgrade=true}
   else if(k==="stopped"){if(!bot.content)bot.content="*(Stopped)*"}
   else if(!bot.content){
    if(k==="daily")bot.content=tool==="image"?"Orthosie's free picture power for today is used up. It refills at 6 PM Central. Try again then!":"Orthosie's free AI power for today is used up. It refills at 6 PM Central. Try again then!";
@@ -837,6 +908,7 @@ async function send(text,opt={}){
   }
  }
  bot.content=clean(bot.content);
+ try{logEvent({model:bot.model||(bot.image?"Picture maker":"Instant"),ms:Date.now()-T0,ok:!bot.failed,kind:bot.failed?"failed":"ok",search:!!bot.sources?.length,inC:text.length,outC:(bot.content||"").length,img:!!bot.image,voice:!!opt.voice})}catch{}
  setBusy(false);saveChats();renderChat();
 }
 function retry(){
@@ -860,7 +932,7 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null;
 function toggleMic(){
  if(rec){rec.stop();return}
- rec=new SR();rec.lang=navigator.language||"en-US";rec.interimResults=true;rec.continuous=false;
+ rec=new SR();rec.lang=(LANGS.find(l=>l[0]===userLang())||[])[2]||navigator.language||"en-US";rec.interimResults=true;rec.continuous=false;
  const box=$("#input"),before=box.value?box.value.replace(/\s*$/," "):"";
  rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript;box.value=before+t;grow()};
  rec.onerror=e=>{if(e.error==="not-allowed")toast("Allow the microphone to use voice typing");else if(e.error!=="aborted"&&e.error!=="no-speech")toast("Voice typing stopped")};
@@ -882,18 +954,25 @@ const FEM=/aria|jenny|zira|samantha|ava|emma|michelle|libby|sonia|natasha|susan|
 const MALE=/guy|davis|david|mark|ryan|christopher|eric|andrew|brian|daniel|george|james|tom|alex|fred|male|roger|steffan|william/i;
 // Each voice is a real human-sounding AI voice (Deepgram Aura) on our server; the browser voice is only a backup.
 const VOICES=[
- {id:"nova",name:"Nova",desc:"Warm and friendly",aura:"asteria",c:["#ffb38a","#ff6b9a"],want:FEM,acc:/en-US/i,pitch:1.08,rate:1.03,hi:"Hi, I'm Nova! Ready when you are."},
- {id:"orion",name:"Orion",desc:"Deep and calm",aura:"orion",c:["#5b8cff","#2a3f9e"],want:MALE,acc:/en-US/i,pitch:.88,rate:.98,hi:"Hey, I'm Orion. Let's take it easy."},
- {id:"luna",name:"Luna",desc:"Soft and gentle",aura:"luna",c:["#c6b6ff","#7b6cff"],want:FEM,acc:/en-(GB|AU|IE)/i,pitch:1.02,rate:.95,hi:"Hi there, I'm Luna. I'm here whenever you need me."},
- {id:"blaze",name:"Blaze",desc:"Upbeat and energetic",aura:"arcas",c:["#ffd36b","#ff7a2f"],want:MALE,acc:/en-US/i,pitch:1.1,rate:1.12,hi:"Yo, I'm Blaze! What are we doing today?"},
- {id:"sage",name:"Sage",desc:"British accent",aura:"helios",c:["#7ee0c3","#1f8a70"],want:MALE,acc:/en-GB/i,pitch:.96,rate:1,hi:"Hello, I'm Sage. What shall we talk about?"},
- {id:"stella",name:"Stella",desc:"Bright and cheerful",aura:"stella",c:["#9ef0ff","#3a9bff"],want:FEM,acc:/en/i,pitch:1.15,rate:1.05,hi:"Hey! I'm Stella. Ask me anything!"}
+ {id:"asteria",name:"Asteria",g:"f",acc:"American",desc:"Warm and friendly",c:["#ffb38a","#ff6b9a"],want:FEM,lang:/en-US/i,pitch:1.06,rate:1.03,hi:"Hi, I'm Asteria! Ready when you are."},
+ {id:"luna",name:"Luna",g:"f",acc:"American",desc:"Soft and calm",c:["#c6b6ff","#7b6cff"],want:FEM,lang:/en-US/i,pitch:1.02,rate:.96,hi:"Hi there, I'm Luna. I'm here whenever you need me."},
+ {id:"stella",name:"Stella",g:"f",acc:"American",desc:"Bright and cheerful",c:["#9ef0ff","#3a9bff"],want:FEM,lang:/en-US/i,pitch:1.14,rate:1.05,hi:"Hey! I'm Stella. Ask me anything!"},
+ {id:"athena",name:"Athena",g:"f",acc:"British",desc:"Clear and confident",c:["#ffe08a","#d98a2f"],want:FEM,lang:/en-GB/i,pitch:1,rate:1,hi:"Hello, I'm Athena. How can I help today?"},
+ {id:"hera",name:"Hera",g:"f",acc:"American",desc:"Smooth and mature",c:["#f7a8d8","#b24a8f"],want:FEM,lang:/en-US/i,pitch:.95,rate:.98,hi:"Hi, I'm Hera. What's on your mind?"},
+ {id:"orion",name:"Orion",g:"m",acc:"American",desc:"Deep and calm",c:["#5b8cff","#2a3f9e"],want:MALE,lang:/en-US/i,pitch:.88,rate:.98,hi:"Hey, I'm Orion. Let's take it easy."},
+ {id:"arcas",name:"Arcas",g:"m",acc:"American",desc:"Upbeat and energetic",c:["#ffd36b","#ff7a2f"],want:MALE,lang:/en-US/i,pitch:1.08,rate:1.1,hi:"Yo, I'm Arcas! What are we doing today?"},
+ {id:"perseus",name:"Perseus",g:"m",acc:"American",desc:"Friendly and casual",c:["#8ee6a8","#2f9e5b"],want:MALE,lang:/en-US/i,pitch:1,rate:1.02,hi:"Hey, I'm Perseus. What's up?"},
+ {id:"angus",name:"Angus",g:"m",acc:"Irish",desc:"Warm Irish accent",c:["#a8f0d0","#1f8a70"],want:MALE,lang:/en-(IE|GB)/i,pitch:.97,rate:1,hi:"Hello there, I'm Angus. Grand to meet you!"},
+ {id:"orpheus",name:"Orpheus",g:"m",acc:"American",desc:"Storyteller",c:["#d0b0ff","#5a3fa0"],want:MALE,lang:/en-US/i,pitch:.94,rate:.97,hi:"Hi, I'm Orpheus. Want to hear a story?"},
+ {id:"helios",name:"Helios",g:"m",acc:"British",desc:"Smart British accent",c:["#7ee0c3","#2f6f9e"],want:MALE,lang:/en-GB/i,pitch:.96,rate:1,hi:"Hello, I'm Helios. What shall we talk about?"},
+ {id:"zeus",name:"Zeus",g:"m",acc:"American",desc:"Strong and bold",c:["#ffb08a","#9e2f2f"],want:MALE,lang:/en-US/i,pitch:.85,rate:.97,hi:"I'm Zeus. Let's do something legendary."}
 ];
-function vPersona(){return VOICES.find(v=>v.id===S.voicePersona)||VOICES[0]}
+const OLD_VOICE={nova:"asteria",blaze:"arcas",sage:"helios"};
+function vPersona(){const id=OLD_VOICE[S.voicePersona]||S.voicePersona;return VOICES.find(v=>v.id===id)||VOICES[0]}
 function bestVoice(p=vPersona()){
  const vs=speechSynthesis.getVoices();
  const en=vs.filter(v=>/^en/i.test(v.lang)),nice=v=>/natural|neural|online/i.test(v.name)?2:/google/i.test(v.name)?1:0;
- const score=v=>(p.want.test(v.name)?4:0)+(p.acc.test(v.lang)?2:0)+nice(v)-((p.want===FEM?MALE:FEM).test(v.name)?3:0);
+  const score=v=>(p.want.test(v.name)?4:0)+(p.lang.test(v.lang)?2:0)+nice(v)-((p.want===FEM?MALE:FEM).test(v.name)?3:0);
  return [...en].sort((a,b)=>score(b)-score(a))[0]||vs[0];
 }
 const vAvatar=v=>`<span class="vav" style="background:radial-gradient(circle at 35% 30%,#fff8 0,transparent 35%),linear-gradient(135deg,${v.c[0]},${v.c[1]})"></span>`;
@@ -903,19 +982,26 @@ const TTS={q:[],playing:false,gen:0,server:true,audio:null,onStart:null,onIdle:n
 function ttsSplit(t){const out=[];let cur="";for(const s of t.match(/[^.!?]+[.!?]*\s*/g)||[t]){if((cur+s).length>480&&cur){out.push(cur);cur=""}cur+=s}if(cur.trim())out.push(cur);return out}
 function ttsFetch(text){
  const p=vPersona();
- return fetch(`${OWN_IMG}/speak?voice=${p.aura}&text=${encodeURIComponent(text)}`).then(r=>{
+ return fetch(`${OWN_IMG}/speak?voice=${p.id}&text=${encodeURIComponent(text)}`).then(r=>{
   if(!r.ok||!/audio/.test(r.headers.get("content-type")||""))throw new Error("no voice");return r.blob()}).then(b=>b.size>200?URL.createObjectURL(b):null);
 }
 function ttsAdd(text){
  const t=speakable(text);if(!t)return;
- for(const piece of ttsSplit(t))TTS.q.push({text:piece,url:TTS.server&&OWN_IMG?ttsFetch(piece).catch(()=>{TTS.server=false;return null}):Promise.resolve(null)});
+ for(const piece of ttsSplit(t)){
+  const lang=userLang()||detectLang(piece);
+  TTS.q.push({text:piece,lang,url:lang==="en"&&TTS.server&&OWN_IMG?ttsFetch(piece).catch(()=>{TTS.server=false;return null}):Promise.resolve(null)});
+ }
  if(!TTS.playing)ttsNext(TTS.gen);
 }
-function browserSay(text,done){
+function browserSay(text,done,lang="en"){
  let once=false;const d=done;done=()=>{if(!once){once=true;d()}};
  if(!("speechSynthesis" in window)){done();return}
- const u=new SpeechSynthesisUtterance(text),p=vPersona(),v=bestVoice(p);if(v){u.voice=v;u.lang=v.lang}
- u.rate=p.rate;u.pitch=p.pitch;u.onend=u.onerror=done;speechSynthesis.speak(u);
+ const u=new SpeechSynthesisUtterance(text),p=vPersona();
+ let v=null;
+ if(lang!=="en"){const vs=speechSynthesis.getVoices().filter(x=>x.lang.toLowerCase().startsWith(lang));v=vs.find(x=>/natural|neural|online|google/i.test(x.name))||vs[0];u.lang=(LANGS.find(l=>l[0]===lang)||[])[2]||lang}
+ else v=bestVoice(p);
+ if(v){u.voice=v;u.lang=v.lang}
+ u.rate=(S.vSpeed||1)*(lang==="en"?p.rate:1);u.pitch=Math.max(0,Math.min(2,(S.vPitch||1)*(lang==="en"?p.pitch:1)));u.onend=u.onerror=done;speechSynthesis.speak(u);
 }
 async function ttsNext(g){
  if(g!==TTS.gen)return;
@@ -925,10 +1011,10 @@ async function ttsNext(g){
  const url=await it.url;if(g!==TTS.gen)return;
  const next=()=>{if(url)URL.revokeObjectURL(url);ttsNext(g)};
  if(url){
-  let fell=false;const fallback=()=>{if(fell||g!==TTS.gen)return;fell=true;if(url)URL.revokeObjectURL(url);browserSay(it.text,()=>ttsNext(g))};
-  const a=TTS.audio||(TTS.audio=new Audio());a.onended=()=>{if(!fell){fell=true;next()}};a.onerror=fallback;a.src=url;
+  let fell=false;const fallback=()=>{if(fell||g!==TTS.gen)return;fell=true;if(url)URL.revokeObjectURL(url);browserSay(it.text,()=>ttsNext(g),it.lang)};
+  const a=TTS.audio||(TTS.audio=new Audio());const sp=S.vSpeed||1,pt=S.vPitch||1;a.preservesPitch=pt===1;a.playbackRate=Math.max(.5,Math.min(2,sp*pt));a.onended=()=>{if(!fell){fell=true;next()}};a.onerror=fallback;a.src=url;
   try{await a.play()}catch{fallback()}
- }else browserSay(it.text,next);
+ }else browserSay(it.text,next,it.lang);
 }
 function ttsStop(){TTS.gen++;TTS.q=[];TTS.playing=false;try{TTS.audio?.pause()}catch{}if("speechSynthesis" in window)speechSynthesis.cancel()}
 function ttsUnlock(){ // phones only allow sound after a tap, so warm up the player during the tap
@@ -963,7 +1049,7 @@ function vListen(){
  if(!SR){vSet("idle","Your browser can't hear speech. Try Chrome or Edge, or type instead.");return}
  try{V.rec?.abort()}catch{}
  // keeps listening through short pauses, then sends after you stop talking
- const r=new SR();V.rec=r;r.lang=navigator.language||"en-US";r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
+ const r=new SR();V.rec=r;r.lang=(LANGS.find(l=>l[0]===userLang())||[])[2]||navigator.language||"en-US";r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
  let heard="",sent=false;
  const finish=()=>{if(sent)return;sent=true;clearTimeout(V.silence);try{r.stop()}catch{}};
  r.onresult=e=>{
@@ -997,7 +1083,10 @@ function openVoice(){
  if(!$("#voice")){
   const d=document.createElement("div");d.id="voice";d.setAttribute("role","dialog");d.setAttribute("aria-label","Voice mode");
   d.innerHTML=`<div class="vtop"><span class="vbrand"><svg><use href="#logo"/></svg>Phobos voice</span><button class="vpick" id="vPickBtn" aria-haspopup="true"></button></div>
-   <div class="vsheet" id="vSheet" hidden><p class="vsh">Choose a voice</p><div class="vgrid" id="vGrid"></div></div>
+   <div class="vsheet" id="vSheet" hidden><div class="vfil" id="vFil"><button data-vf="all" class="on">All</button><button data-vf="f">Female</button><button data-vf="m">Male</button><button data-vf="acc">Accents</button></div><div class="vgrid" id="vGrid"></div>
+    <label class="vsl">Speed <span id="vSpV"></span><input type="range" id="vSpeed" min="0.7" max="1.5" step="0.05"></label>
+    <label class="vsl">Pitch <span id="vPtV"></span><input type="range" id="vPitch" min="0.8" max="1.25" step="0.05"></label>
+    <p class="vsh2">English uses realistic voices. Other languages use your device's voices.</p></div>
    <button class="vorb" id="vOrb" aria-label="Talk or interrupt"><span class="vring r1"></span><span class="vring r2"></span><span class="vcore"></span></button>
    <p class="vstatus" id="vStatus"></p><p class="vcap" id="vCap"></p>
    <div class="vbar"><button class="vbtn" id="vMic" aria-label="Mute or unmute microphone"><svg><use href="#i-mic"/></svg></button><button class="vbtn vend" id="vEnd" aria-label="End voice mode"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>`;
@@ -1007,9 +1096,14 @@ function openVoice(){
   $("#vMic").onclick=()=>{V.muted=!V.muted;$("#vMic").classList.toggle("off",V.muted);if(V.muted){try{V.rec?.abort()}catch{};V.rec=null;vSet("listening")}else{V.noSpeech=0;vListen()}};
   const fill=()=>{const p=vPersona();
    $("#vPickBtn").innerHTML=`${vAvatar(p)}${p.name}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
-   $("#vGrid").innerHTML=VOICES.map(v=>`<button class="vcard${v.id===p.id?" on":""}" data-voice="${v.id}">${vAvatar(v)}<b>${v.name}</b><small>${v.desc}</small></button>`).join("")};
+   const f=V.filter||"all",list=VOICES.filter(v=>f==="all"||(f==="acc"?v.acc!=="American":v.g===f));
+   $("#vGrid").innerHTML=list.map(v=>`<button class="vcard${v.id===p.id?" on":""}" data-voice="${v.id}">${vAvatar(v)}<b>${v.name}</b><small>${v.desc}</small><i>${v.g==="f"?"Female":"Male"} · ${v.acc}</i></button>`).join("");
+   $("#vSpeed").value=S.vSpeed||1;$("#vPitch").value=S.vPitch||1;$("#vSpV").textContent=(+(S.vSpeed||1)).toFixed(2)+"×";$("#vPtV").textContent=(+(S.vPitch||1)).toFixed(2)+"×"};
   fill();
   $("#vPickBtn").onclick=()=>{$("#vSheet").hidden=!$("#vSheet").hidden};
+  $("#vFil").onclick=e=>{const b=e.target.closest("[data-vf]");if(!b)return;V.filter=b.dataset.vf;$("#vFil").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));fill()};
+  let slT=0;const slide=(k,el)=>{S[k]=+el.value;saveS();fill();clearTimeout(slT);slT=setTimeout(()=>{ttsStop();V.doneText=true;vSay("This is how I sound now.")},350)};
+  $("#vSpeed").oninput=e=>slide("vSpeed",e.target);$("#vPitch").oninput=e=>slide("vPitch",e.target);
   $("#vGrid").onclick=e=>{const b=e.target.closest("[data-voice]");if(!b)return;S.voicePersona=b.dataset.voice;saveS();fill();
    try{V.rec?.abort()}catch{};V.rec=null;ttsStop();V.doneText=true;vSay(vPersona().hi)};
   d.addEventListener("keydown",e=>{if(e.key==="Escape"){if(!$("#vSheet").hidden)$("#vSheet").hidden=true;else closeVoice()}});
@@ -1041,7 +1135,7 @@ const FOLLOWUPS=[["Explain it simpler","Can you explain that more simply, like I
 function msgHTML(m,i,last){
  if(m.role==="user"){
   const canEdit=!busy&&cur&&i===cur.messages.length-2;
-  return `<div class="msg user${canEdit?" edit":""}"><div class="ubody">${m.files?.length?fileChipsHTML(m.files):""}<div class="bub">${esc(m.content)}</div>${canEdit?`<div class="acts" style="justify-content:flex-end"><button data-edit>Edit</button></div>`:""}</div></div>`;
+  return `<div class="msg user${canEdit?" edit":""}"><div class="ubody">${m.files?.length?fileChipsHTML(m.files):""}<div class="bub" dir="auto">${esc(m.content)}</div>${canEdit?`<div class="acts" style="justify-content:flex-end"><button data-edit>Edit</button></div>`:""}</div></div>`;
  }
  const live=last&&busy;
  const body=m.status?`<span class="shimmer">${esc(m.status)}</span>`:md(m.content);
@@ -1049,7 +1143,7 @@ function msgHTML(m,i,last){
  const img=okImg?`<figure class="gen"><img src="${esc(m.image)}" alt="${esc(m.alt||"Image made by Phobos")}"></figure>`:m.imgGone?`<p class="status">(This image was removed to save space.)</p>`:"";
  const acts=live?"":`<div class="acts"><button data-copy="${i}">Copy</button>${"speechSynthesis" in window?`<button data-speak="${i}">Read aloud</button>`:""}${okImg?`<a href="${esc(m.image)}" download="orthosie-image.jpg">Download</a>`:""}${last?`<button data-retry>${okImg?"New version":"Retry"}</button>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
  const drawing=m.drawing?`<div class="drawph"><span class="shimmer">Drawing a picture for you…</span></div>`:"";
- return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}">${body}</div>${m.imgTop?"":img}${m.imgTop?"":drawing}${m.status?"":sourcesHTML(m.sources)}${acts}</div></div>`;
+ return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}" dir="auto">${body}</div>${m.imgTop?"":img}${m.imgTop?"":drawing}${m.status?"":sourcesHTML(m.sources)}${acts}</div></div>`;
 }
 function renderChat(){
  const ms=cur?cur.messages:[];
@@ -1236,7 +1330,7 @@ function chatMenu(id,anchor){
  items.push("-");
  for(const f of folders)if(c.folder!==f.id)items.push(["move:"+f.id,"Move to "+f.name,"folder"]);
  if(c.folder&&folders.some(f=>f.id===c.folder))items.push(["move:","Remove from folder","folder"]);
- items.push(["newfolder","New folder with this chat","plus"],"-",["export","Export as Markdown","dl"],["delete","Delete","trash",true]);
+ items.push(["newfolder","New folder with this chat","plus"],"-",["share","Share link","globe"],["export","Export as Markdown","dl"],["delete","Delete","trash",true]);
  openCtx(anchor,items);
  $("#ctx").onclick=e=>{
   const a=e.target.closest("[data-act]")?.dataset.act;if(!a)return;closeCtx();
@@ -1244,6 +1338,7 @@ function chatMenu(id,anchor){
   else if(a==="rename")startRename(c);
   else if(a.startsWith("move:")){c.folder=a.slice(5)||undefined;saveChats();renderList();toast(c.folder?"Moved":"Removed from folder")}
   else if(a==="newfolder"){const f=addFolder();c.folder=f.id;saveChats();renderList();startFolderRename(f)}
+  else if(a==="share")shareChat(c);
   else if(a==="export")exportChat(c);
   else if(a==="delete")deleteChat(c.id);
  };
@@ -1291,6 +1386,34 @@ function download(name,text,type="text/markdown"){
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();
  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
 }
+// ================= share a chat as a link (the chat is packed into the link itself, no server needed) =================
+const b64u=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const unb64u=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+async function pack(obj){const st=new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream("deflate-raw"));return b64u(new Uint8Array(await new Response(st).arrayBuffer()))}
+async function unpack(s){const st=new Blob([unb64u(s)]).stream().pipeThrough(new DecompressionStream("deflate-raw"));return JSON.parse(await new Response(st).text())}
+async function shareChat(c){
+ const msgs=c.messages.filter(m=>m.content&&!m.failed).slice(-40).map(m=>[m.role==="user"?0:1,String(m.content).slice(0,6000)]);
+ if(!msgs.length){toast("This chat is empty");return}
+ try{
+  const code=await pack({t:c.title,m:msgs});
+  const link=location.origin+location.pathname+"#share="+code;
+  if(link.length>60000){toast("This chat is too long to share as a link. Try exporting it instead.");return}
+  if(navigator.share&&/Mobi|Android|iPhone/i.test(navigator.userAgent)){try{await navigator.share({title:c.title+" – Orthosie AI",url:link});return}catch{}}
+  await navigator.clipboard.writeText(link);toast("Share link copied! Anyone with the link can read this chat.");
+ }catch{toast("Couldn't make a share link")}
+}
+async function openShared(){
+ const m=location.hash.match(/^#share=([\w-]+)/);if(!m)return;
+ try{
+  sessionStorage.setItem("ort-guest","1");hideGate();
+  const d=await unpack(m[1]);
+  history.replaceState(null,"",location.pathname);
+  const c={id:uid(),title:"Shared: "+String(d.t||"Chat").slice(0,60),messages:d.m.map(([r,t])=>r?{role:"assistant",content:String(t),ai:true}:{role:"user",content:String(t)}),shared:true};
+  chats.unshift(c);cur=c;saveChats();renderList();renderChat();
+  toast("Someone shared this chat with you. You can keep chatting in it!");
+ }catch{toast("That share link is broken or incomplete")}
+}
+setTimeout(openShared,0);
 function exportChat(c){download((c.title.replace(/[^\w\- ]+/g,"").trim().slice(0,60)||"chat")+".md",chatMarkdown(c));toast("Chat exported")}
 $("#newFolder").onclick=()=>{const f=addFolder();startFolderRename(f)};
 document.addEventListener("click",e=>{if(e.target.isConnected&&!$("#ctx").hidden&&!e.target.closest("#ctx")&&!e.target.closest("[data-more],[data-fmore],#personaBtn,#promptBtn"))closeCtx()});
@@ -1414,17 +1537,28 @@ const WEB_TRIGGER=/^(who|what|when|where|which|why|how|is|are|was|were|does|did|
 const CODE_HOWTO=/\b(how (do|to|can|would) (i|you|we) |why (does|is) my |error|not working).{3,}\b(roblox|lua|luau|javascript|python|html|css|script)\b/i;
 const WEATHER_Q=/\b(weather|forecast|temperature)\b.*\b(in|for|at)\s+\w/i;
 const WEB_SKIP=/\b(code|script|function|error|bug|lua|luau|javascript|python|html|css|essay|story|poem|joke|riddle|draw|image|picture|solve|equation|calculate|translate|rewrite|fix my|my (homework|essay|code))\b|[=+*/^]\s*\d/i;
+// Smart mode: answer from Phobos's own knowledge, and only search for things that change or when asked for sources
+const LIVE_RE=/\b(latest|newest|news|headlines?|today|tonight|tomorrow|yesterday|this (week|month|year|season)|right now|currently|current|recent(ly)?|upcoming|live|score|scores|standings|schedule|price|prices|cost now|stock|weather|forecast|temperature|release date|released|update|patch notes|new codes?|codes for|event|election|who won|winner|still (alive|open|available|running)|20(2[5-9]|3\d))\b/i;
+const SOURCE_RE=/\b(sources?|cite|citations?|links?|look (it )?up|search (the web|online|for)|google it|find (me )?(articles|info))\b/i;
 function wantsWeb(text){
- if(S.webSearch==="off")return false;
- if(S.webSearch==="on")return text.length>2;
- return text.length>6&&(CODE_HOWTO.test(text)||WEATHER_Q.test(text)||WEB_TRIGGER.test(text)&&!WEB_SKIP.test(text));
+ const mode=S.webSearch||"auto";
+ if(mode==="off")return false;
+ if(mode==="on")return text.length>2&&!/^(hi|hey|hello|yo|thanks|thank you|ok|okay|lol|bye)\b[!. ]*$/i.test(text.trim());
+ if(text.length<6)return false;
+ return SOURCE_RE.test(text)||WEATHER_Q.test(text)||(LIVE_RE.test(text)&&!/\b(write|story|poem|essay|draw|code|script|function)\b/i.test(text));
 }
 const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);
 function searchQuery(text){
  return text.replace(/^(hey|hi|yo|please|can you|could you|tell me|search( the web)?( for)?|look up|google|what do you know about)\s+/gi,"")
   .replace(/[?!.]+$/,"").trim().slice(0,120);
 }
+const WEB_CACHE=new Map();
 async function webSearch(text){
+ const ck=text.trim().toLowerCase(),hit=WEB_CACHE.get(ck);
+ if(hit&&Date.now()-hit.t<600000)return hit.r;
+ const r=await webSearchLive(text);if(r.length)WEB_CACHE.set(ck,{t:Date.now(),r});return r;
+}
+async function webSearchLive(text){
  const q=searchQuery(text),news=/\b(news|latest|recent|today|this week)\b/i.test(text)&&!/\b(weather|forecast|temperature)\b/i.test(text);
  const out=[];
  const wiki=withTimeout(fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*&srlimit=3`).then(r=>r.json()),6000)
@@ -1493,16 +1627,20 @@ function sourcesHTML(src){
  const pic=src.find(s=>s.img);
  return `${pic?`<figure class="webpic"><img src="${esc(pic.img)}" alt="${esc(pic.title)}" loading="lazy"><figcaption>${esc(pic.title)} · ${esc(pic.site)}</figcaption></figure>`:""}<div class="srcs"><span class="srcl">Sources</span>${src.map((s,i)=>`<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener"><b>${i+1}</b>${esc(s.title.slice(0,40))}<small>${esc(s.site)}</small></a>`).join("")}</div>`;
 }
+const KMODES={off:["Fast","Fast mode: answers from Phobos's own knowledge, never searches"],auto:["Smart","Smart mode: searches only for news, live info or when you ask for sources"],on:["Research","Research mode: always searches the web and shows sources"]};
 function renderWebBtn(){
  const b=$("#webBtn");if(!b)return;
- const mode=S.webSearch||"auto";
+ const mode=S.webSearch||"auto",[label,tip]=KMODES[mode];
  b.classList.toggle("on",mode==="on");b.classList.toggle("off",mode==="off");
- b.title=mode==="on"?"Web search: always on":mode==="off"?"Web search: off":"Web search: automatic";
- b.setAttribute("aria-label",b.title);
- b.querySelector("span").textContent=mode==="on"?"Search on":mode==="off"?"Search off":"Search";
+ b.title=tip;b.setAttribute("aria-label",tip);
+ b.querySelector("span").textContent=label;
+ const sel=$("#sKnow");if(sel)sel.value=mode;
 }
-$("#webBtn").onclick=()=>{S.webSearch={auto:"on",on:"off",off:"auto"}[S.webSearch||"auto"];saveS();renderWebBtn();toast(S.webSearch==="on"?"Web search on for every message":S.webSearch==="off"?"Web search off":"Web search: automatic (when it helps)")};
+$("#webBtn").onclick=()=>{S.webSearch={auto:"on",on:"off",off:"auto"}[S.webSearch||"auto"];saveS();renderWebBtn();toast(KMODES[S.webSearch][1])};
 renderWebBtn();
+$("#sLang").innerHTML=LANGS.map(([v,n])=>`<option value="${v}">${n}</option>`).join("");$("#sLang").value=S.lang||"auto";
+$("#sLang").onchange=e=>{S.lang=e.target.value;saveS();toast(e.target.value==="auto"?"Phobos will reply in whatever language you write":"Phobos will reply in "+LANG_NAME[e.target.value])};
+$("#sKnow").onchange=e=>{S.webSearch=e.target.value;saveS();renderWebBtn()};
 // ================= file and PDF attachments (read in the browser, never uploaded anywhere else) =================
 const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/";
 const TEXT_EXT=/\.(txt|md|markdown|csv|tsv|json|js|mjs|ts|tsx|jsx|lua|luau|py|java|c|cpp|h|hpp|cs|go|rs|rb|php|html|htm|css|scss|xml|yml|yaml|toml|ini|sql|sh|bat|ps1|log|srt|rbxs)$/i;
@@ -1524,6 +1662,21 @@ async function readPdf(file){
  }
  return {text:out.join("\n\n"),pages:doc.numPages};
 }
+// photos for Phobos to look at: shrunk in the browser (max 1024px) so they send fast
+const IMG_CACHE=new Map();
+async function shrinkPhoto(file){
+ const url=URL.createObjectURL(file);
+ try{
+  const im=new Image();im.src=url;await im.decode();
+  const out=[];
+  for(const max of [1024,160]){
+   const k=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)),w=Math.round(im.naturalWidth*k),h=Math.round(im.naturalHeight*k);
+   const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(im,0,0,w,h);
+   out.push(c.toDataURL("image/jpeg",max>500?.85:.7));
+  }
+  return out;
+ }finally{URL.revokeObjectURL(url)}
+}
 const fmtSize=n=>n<1024?n+" B":n<1048576?(n/1024).toFixed(n<10240?1:0)+" KB":(n/1048576).toFixed(1)+" MB";
 async function addFiles(list){
  for(const file of [...list]){
@@ -1531,7 +1684,13 @@ async function addFiles(list){
   if(file.size>MAX_BYTES){toast(`${file.name} is too big (max 10 MB)`);continue}
   const isPdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
   const isText=!isPdf&&(TEXT_EXT.test(file.name)||/^text\//.test(file.type)||file.type==="application/json");
-  if(file.type.startsWith("image/")){toast("Phobos can't read pictures yet. Try a text, code or PDF file.");continue}
+  if(file.type.startsWith("image/")){
+   const item={id:uid(),name:file.name.slice(0,120)||"photo.jpg",size:file.size,kind:"image",status:"reading"};
+   pending.push(item);renderPending();
+   try{const [big,small]=await shrinkPhoto(file);item.img=big;item.thumb=small;item.status="ready"}
+   catch{pending=pending.filter(x=>x!==item);toast(`Couldn't open ${item.name}`)}
+   renderPending();continue;
+  }
   if(!isPdf&&!isText){toast(`Can't read ${file.name}. Try a text, code or PDF file.`);continue}
   const item={id:uid(),name:file.name.slice(0,120),size:file.size,kind:isPdf?"pdf":"text",status:"reading"};
   pending.push(item);renderPending();
@@ -1550,17 +1709,18 @@ async function addFiles(list){
 }
 function renderPending(){
  const box=$("#attach");box.hidden=!pending.length;
- box.innerHTML=pending.map(f=>`<div class="fchip${f.status==="reading"?" busy":""}"><span class="fic">${f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${f.status==="reading"?"Reading…":fmtSize(f.size)+(f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:"")+(f.truncated?" · first part only":"")}</small></span><button type="button" class="x" data-unattach="${f.id}" aria-label="Remove ${esc(f.name)}"><svg><use href="#i-x"/></svg></button></div>`).join("");
+ box.innerHTML=pending.map(f=>`<div class="fchip${f.status==="reading"?" busy":""}"><span class="fic">${f.kind==="image"&&f.thumb?`<img src="${f.thumb}" alt="">`:f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${f.status==="reading"?"Reading…":fmtSize(f.size)+(f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:"")+(f.truncated?" · first part only":"")}</small></span><button type="button" class="x" data-unattach="${f.id}" aria-label="Remove ${esc(f.name)}"><svg><use href="#i-x"/></svg></button></div>`).join("");
  grow();
 }
 const filesReady=()=>pending.length&&pending.every(f=>f.status==="ready");
 function takeFiles(){
- const files=pending.filter(f=>f.status==="ready");pending=[];renderPending();
- if(!files.length)return null;
- return {meta:files.map(f=>({name:f.name,size:f.size,kind:f.kind,pages:f.pages,truncated:f.truncated})),
+ const all=pending.filter(f=>f.status==="ready");pending=[];renderPending();
+ if(!all.length)return null;
+ const files=all.filter(f=>f.kind!=="image"),pics=all.filter(f=>f.kind==="image");
+ return {meta:all.map(f=>({name:f.name,size:f.size,kind:f.kind,pages:f.pages,truncated:f.truncated,thumb:f.thumb})),images:pics.map(p=>p.img),
   text:files.map(f=>`<file name="${f.name.replace(/"/g,"'")}"${f.pages?` pages="${f.pages}"`:""}${f.truncated?` note="only the first part is included"`:""}>\n${f.text}\n</file>`).join("\n\n")};
 }
-function fileChipsHTML(files){return `<div class="mfiles">${files.map(f=>`<span class="fchip sm"><span class="fic">${f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${fmtSize(f.size)}${f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:""}</small></span></span>`).join("")}</div>`}
+function fileChipsHTML(files){return `<div class="mfiles">${files.map(f=>`<span class="fchip sm"><span class="fic">${f.kind==="image"&&f.thumb?`<img src="${f.thumb}" alt="">`:f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${fmtSize(f.size)}${f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:""}</small></span></span>`).join("")}</div>`}
 $("#attachBtn").onclick=()=>$("#fileIn").click();
 $("#fileIn").onchange=e=>{addFiles(e.target.files);e.target.value=""};
 $("#attach").onclick=e=>{const b=e.target.closest("[data-unattach]");if(!b)return;pending=pending.filter(f=>f.id!==b.dataset.unattach);renderPending();$("#input").focus()};
@@ -1660,8 +1820,57 @@ $("#menu").onclick=()=>{$("#side").classList.add("open");$("#scrim").hidden=fals
 $("#scrim").onclick=closeSide;
 
 // ================= pop-up windows =================
+// ================= developer tools =================
+const PRESETS={openai:["OpenAI","https://api.openai.com/v1","gpt-4o-mini"],gemini:["Gemini","https://generativelanguage.googleapis.com/v1beta/openai","gemini-2.5-flash"],claude:["Claude","https://api.anthropic.com/v1","claude-sonnet-4-5"],local:["Local model","http://localhost:11434/v1","llama3.2"],other:["My provider","https://",""]};
+let providers=store.get("providers",[]);
+function syncProviders(){
+ for(let i=MODELS.length-1;i>=0;i--)if(MODELS[i].custom)MODELS.splice(i,1);
+ for(const p of providers)MODELS.push({id:"custom:"+p.id,name:p.name,desc:`${p.model} via your own ${new URL(p.base).hostname} key. Uses your provider account, not Orthosie credits.`,cost:0,custom:p});
+}
+syncProviders();
+function renderDev(tab=devTab){
+ devTab=tab;document.querySelectorAll("[data-dtab]").forEach(b=>b.classList.toggle("on",b.dataset.dtab===tab));
+ document.querySelectorAll(".dpane").forEach(p=>p.hidden=p.id!=="d-"+tab);
+ const st=store.get("stats",[]),day=Date.now()-864e5,today=st.filter(x=>x.t>day),ok=st.filter(x=>x.ok),fmt=n=>n>=1000?(n/1000).toFixed(1)+"k":n;
+ if(tab==="usage"){
+  const avg=ok.length?Math.round(ok.reduce((a,x)=>a+x.ms,0)/ok.length/100)/10:0;
+  $("#d-usage").innerHTML=`<div class="dgrid">${[[fmt(today.length),"Messages today"],[fmt(st.length),"Messages total"],[avg+"s","Average reply time"],[st.length?Math.round(100*st.filter(x=>x.search).length/st.length)+"%":"0%","Used web search"],[st.filter(x=>x.img).length,"Pictures made"],[st.filter(x=>x.voice).length,"Voice replies"],[st.length?Math.round(100*ok.length/st.length)+"%":"–","Success rate"],[fmt(Math.round(st.reduce((a,x)=>a+(x.inC||0)+(x.outC||0),0)/4)),"Tokens (about)"]].map(([v,l])=>`<div class="dcard"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+  <div class="row" style="gap:8px;display:flex;flex-wrap:wrap"><button class="btn" id="dExport">Export stats (JSON)</button><button class="btn danger" id="dClear">Clear stats</button></div>`;
+ }
+ if(tab==="models"){
+  const by={};for(const x of st){const k=x.model||"Other";(by[k]=by[k]||{n:0,ms:0,fail:0});by[k].n++;by[k].ms+=x.ms||0;if(!x.ok)by[k].fail++}
+  const rows=Object.entries(by).sort((a,b)=>b[1].n-a[1].n),max=Math.max(1,...rows.map(r=>r[1].n));
+  $("#d-models").innerHTML=rows.length?`<p class="sub">How often each brain answered, and how fast.</p>`+rows.map(([k,v])=>`<div class="dbar"><span>${esc(k)}</span><i style="width:${Math.max(4,100*v.n/max)}%"></i><b>${v.n}</b></div><div style="font-size:12px;color:var(--dim);margin:-2px 0 8px 148px">${(v.ms/v.n/1000).toFixed(1)}s average${v.fail?` · ${v.fail} failed`:""}</div>`).join(""):`<p class="sub">No messages yet.</p>`;
+ }
+ if(tab==="errors"){
+  const er=store.get("errlog",[]).slice().reverse();
+  $("#d-errors").innerHTML=(er.length?`<div class="dlog">${er.map(x=>`<div><b>${new Date(x.t).toLocaleString()}</b> · ${esc(x.where)} · ${esc(x.kind)}<br>${esc(x.msg)}</div>`).join("")}</div>`:`<p class="sub">No errors logged. 🎉</p>`)+`<div style="margin-top:10px"><button class="btn danger" id="dErrClear">Clear error log</button></div>`;
+ }
+ if(tab==="providers"){
+  $("#provList").innerHTML=providers.map(p=>`<div class="prov"><div><b>${esc(p.name)}</b><small>${esc(p.model)} · ${esc(p.base)}${p.key?" · key ••••"+esc(p.key.slice(-4)):""}</small></div><button class="btn danger" data-delprov="${p.id}">Remove</button></div>`).join("")||`<p class="sub">No providers yet.</p>`;
+ }
+}
+let devTab="usage";
+function fillPreset(){const [n,b,m]=PRESETS[$("#pvPreset").value];$("#pvName").value=n;$("#pvBase").value=b;$("#pvModel").value=m}
+document.addEventListener("click",e=>{
+ const t=e.target.closest("[data-dtab]");if(t){renderDev(t.dataset.dtab);return}
+ if(e.target.closest("#dExport")){download("orthosie-stats.json",JSON.stringify({stats:store.get("stats",[]),errors:store.get("errlog",[])},null,1));return}
+ if(e.target.closest("#dClear")){store.set("stats",[]);renderDev();toast("Stats cleared");return}
+ if(e.target.closest("#dErrClear")){store.set("errlog",[]);renderDev();return}
+ const d=e.target.closest("[data-delprov]");if(d){providers=providers.filter(p=>p.id!==d.dataset.delprov);store.set("providers",providers);syncProviders();if(S.model.startsWith("custom:")&&!MODELS.some(m=>m.id===S.model)){S.model="auto";saveS()}renderPicker();renderDev();toast("Provider removed")}
+});
+$("#pvPreset").onchange=fillPreset;
+$("#provForm").onsubmit=e=>{
+ e.preventDefault();
+ let base=$("#pvBase").value.trim().replace(/\/+$/,"");
+ try{const u=new URL(base);if(!/^https:$/.test(u.protocol)&&!/^(localhost|127\.0\.0\.1)$/.test(u.hostname))throw 0}catch{toast("Use an https:// address (or localhost for local models)");return}
+ const p={id:uid(),name:$("#pvName").value.trim().slice(0,40),base,model:$("#pvModel").value.trim().slice(0,80),key:$("#pvKey").value.trim()};
+ providers.push(p);store.set("providers",providers);syncProviders();$("#pvKey").value="";renderPicker();renderDev("providers");toast(p.name+" added to the model picker");
+};
+fillPreset();
 function openModal(n){
  closeModals();closeSide();
+ if(n==="dev")renderDev();
  if(n==="plans")renderPlans();
  if(n==="settings")renderSettings();
  if(n==="admin")renderAdmin();

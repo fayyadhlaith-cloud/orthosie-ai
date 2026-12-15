@@ -174,7 +174,7 @@ aside,main,#scroll{min-height:0}
  @keyframes pop{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
  #webBtn svg{width:16px;height:16px}
  #webBtn.on{color:var(--acc);border-color:color-mix(in srgb,var(--acc) 40%,var(--line))}
- #webBtn.off{opacity:.55;text-decoration:line-through}
+ #webBtn.off{opacity:.75}
  .srcs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 4px}
  .srcl{font-size:12px;color:var(--dim);margin-right:2px}
  .src{display:inline-flex;align-items:center;gap:6px;max-width:260px;border:1px solid var(--line);border-radius:999px;padding:4px 10px 4px 4px;font-size:12.5px;color:inherit;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -524,14 +524,14 @@ aside,main,#scroll{min-height:0}
   <div class="composer">
    <form class="box" id="form">
     <div class="attach" id="attach" hidden></div>
-    <textarea id="input" rows="1" placeholder="Ask Phobos anything" aria-label="Message"></textarea>
+    <textarea id="input" dir="auto" rows="1" placeholder="Ask Phobos anything" aria-label="Message"></textarea>
     <div class="imgopts" id="imgOpts" hidden>
      <div class="segs" id="styleSeg" role="group" aria-label="Picture style"></div>
      <select id="imgSize" aria-label="Picture shape"><option value="square">Square</option><option value="wide">Wide</option><option value="tall">Tall</option></select>
     </div>
     <div class="row">
      <button type="button" class="tool icon-only" id="attachBtn" aria-label="Attach files" title="Attach a file or PDF"><svg><use href="#i-clip"/></svg></button>
-     <input type="file" id="fileIn" multiple hidden accept=".pdf,.txt,.md,.csv,.tsv,.json,.js,.mjs,.ts,.tsx,.jsx,.lua,.luau,.py,.java,.c,.cpp,.h,.hpp,.cs,.go,.rs,.rb,.php,.html,.htm,.css,.scss,.xml,.yml,.yaml,.toml,.ini,.sql,.sh,.bat,.ps1,.log,.srt,text/*,application/pdf,application/json">
+     <input type="file" id="fileIn" multiple hidden accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.js,.mjs,.ts,.tsx,.jsx,.lua,.luau,.py,.java,.c,.cpp,.h,.hpp,.cs,.go,.rs,.rb,.php,.html,.htm,.css,.scss,.xml,.yml,.yaml,.toml,.ini,.sql,.sh,.bat,.ps1,.log,.srt,text/*,application/pdf,application/json">
      <button type="button" class="tool" id="imgTool" aria-pressed="false"><svg><use href="#i-image"/></svg><span class="tl">Create image</span></button>
      <button type="button" class="tool" id="webBtn"><svg><use href="#i-globe"/></svg><span>Search</span></button>
      <button type="button" class="tool" id="personaBtn" aria-haspopup="menu"></button>
@@ -605,6 +605,18 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 .hdbtn{min-height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--dim);font-weight:700;font-size:12.5px;letter-spacing:.04em;cursor:pointer}
 .hdbtn[aria-pressed=true]{background:linear-gradient(90deg,#7b6cff,#3a7bff);color:#fff;border-color:transparent}
 #lbFull{margin-top:10px;font-size:13px;color:var(--dim)}#lbFull summary{cursor:pointer;color:var(--acc);font-weight:600}#lbFull p{margin:6px 0 0;line-height:1.5}
+.fic img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+.fchip .fic:has(img){padding:0;overflow:hidden}
+.dtabs{display:flex;gap:6px;margin:6px 0 14px;flex-wrap:wrap}
+.dtabs button{border:1px solid var(--line);background:transparent;border-radius:999px;padding:6px 14px;cursor:pointer;color:var(--dim)}
+.dtabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+.dcard{border:1px solid var(--line);border-radius:14px;padding:12px}.dcard b{display:block;font-size:20px}.dcard span{font-size:12.5px;color:var(--dim)}
+.dbar{display:grid;grid-template-columns:140px 1fr 48px;gap:8px;align-items:center;font-size:13.5px;margin:6px 0}
+.dbar i{display:block;height:10px;border-radius:6px;background:linear-gradient(90deg,#7b6cff,#3a7bff)}
+.dlog{font:12.5px/1.5 ui-monospace,Menlo,monospace;max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.dlog div{border-bottom:1px dashed var(--line);padding:4px 0}.dlog div:last-child{border:0}
+.prov{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}.prov div{flex:1;min-width:0}.prov small{color:var(--dim);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* ===== welcome screen ===== */
 #gate{position:fixed;inset:0;z-index:80;overflow:auto;background:radial-gradient(90% 70% at 15% 10%,#2a2470 0%,transparent 60%),radial-gradient(80% 60% at 100% 100%,#0f3a7a 0%,transparent 60%),#090a14;color:#fff;display:flex;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
 #gate[hidden]{display:none}
@@ -643,9 +655,42 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 .vav{display:inline-block;width:34px;height:34px;border-radius:50%;flex:none;box-shadow:0 0 14px rgba(255,255,255,.15)}
 .vpick .vav{width:20px;height:20px}
 .vcard .vav{margin-bottom:6px}.vcard b{font-size:14px}.vcard small{font-size:11.5px;color:rgba(255,255,255,.6);line-height:1.3}
+.vsheet{max-height:min(62dvh,560px);overflow:auto}
+.vfil{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.vfil button{border:1px solid rgba(255,255,255,.18);background:transparent;color:#fff;border-radius:999px;padding:5px 12px;font-size:13px;cursor:pointer}
+.vfil button.on{background:#fff;color:#16172b}
+.vcard i{font-style:normal;font-size:10.5px;color:rgba(255,255,255,.5);margin-top:2px}
+.vsl{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px;color:rgba(255,255,255,.8)}
+.vsl span{min-width:44px;color:#b8c4ff;font-variant-numeric:tabular-nums}
+.vsl input{flex:1;accent-color:#8f80ff}
+.vsh2{margin:10px 0 0;font-size:11.5px;color:rgba(255,255,255,.45)}
 @media (max-width:420px){.vgrid{grid-template-columns:repeat(2,1fr)}}
 
 </style>
+
+<div class="modal" id="m-dev" hidden role="dialog" aria-modal="true" aria-labelledby="devTitle">
+ <div class="mcard wide">
+  <button class="icon mclose" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+  <h2 id="devTitle">Developer tools</h2>
+  <div class="dtabs" role="tablist"><button data-dtab="usage" class="on">Usage</button><button data-dtab="models">Models</button><button data-dtab="errors">Errors</button><button data-dtab="providers">AI providers</button></div>
+  <div class="dpane" id="d-usage"></div>
+  <div class="dpane" id="d-models" hidden></div>
+  <div class="dpane" id="d-errors" hidden></div>
+  <div class="dpane" id="d-providers" hidden>
+   <p class="sub">Connect other AI models with <b>your own</b> API key. They show up in the model picker. Keys are saved only in this browser and sent only to that provider.</p>
+   <div id="provList"></div>
+   <form id="provForm" class="authf">
+    <label>Provider<select id="pvPreset"><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="claude">Anthropic Claude</option><option value="local">Local model (Ollama / LM Studio)</option><option value="other">Other (OpenAI-compatible)</option></select></label>
+    <label>Name<input type="text" id="pvName" maxlength="40" required></label>
+    <label>Server address<input type="text" id="pvBase" required></label>
+    <label>Model name<input type="text" id="pvModel" required></label>
+    <label>API key<input type="password" id="pvKey" autocomplete="off" placeholder="Not needed for local models"></label>
+    <button class="btn pri" type="submit">Add provider</button>
+   </form>
+   <p class="note">Never share your API keys or paste someone else's. Providers charge your account for what you use.</p>
+  </div>
+ </div>
+</div>
 
 <div class="modal" id="m-keys" hidden role="dialog" aria-modal="true" aria-labelledby="keysTitle">
  <div class="mcard" style="width:min(460px,100%)">
@@ -672,7 +717,9 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
    <div id="setAccount"></div>
    <div class="srow"><div class="t"><b>Theme</b></div><select id="sTheme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
    <div class="srow"><div class="t"><b>Text size</b></div><select id="sSize"><option value="15px">Small</option><option value="16px">Normal</option><option value="18px">Large</option></select></div>
-   <div class="srow"><div class="t"><b>Answer length</b><span>How long Phobos's replies are</span></div><select id="sLength"><option value="short">Short</option><option value="normal">Normal</option><option value="long">Detailed</option></select></div>
+   <div class="srow"><div class="t"><b>Answer length</b><span>How long Phobos's replies are</span></div><select id="sLength"><option value="short">Short</option><option value="normal">Medium</option><option value="long">Detailed</option></select></div>
+   <div class="srow"><div class="t"><b>Language</b><span>Phobos replies in this language (Auto matches yours)</span></div><select id="sLang"></select></div>
+   <div class="srow"><div class="t"><b>Knowledge mode</b><span>When Phobos searches the web</span></div><select id="sKnow"><option value="off">Fast (no search)</option><option value="auto">Smart (search when needed)</option><option value="on">Research (always search)</option></select></div>
    <div class="srow"><div class="t"><b>Enter to send</b><span>Turn off to use Enter for new lines</span></div><label class="sw"><input type="checkbox" id="sEnter"><span></span></label></div>
    <div class="srow" style="display:block"><div class="t" style="margin-bottom:8px"><b>Custom instructions</b><span>What should Phobos know about you, or how should it answer?</span></div><textarea id="sCustom" maxlength="800" placeholder="Example: I'm learning Roblox scripting. Explain code step by step."></textarea></div>
    <div class="srow"><div class="t"><b>Memory</b><span>Phobos uses these to personalize answers. Saved only in this browser.</span></div><label class="sw"><input type="checkbox" id="sMemory"><span></span></label></div>
@@ -681,6 +728,7 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
     <form class="memform" id="memForm"><input id="memAdd" maxlength="200" placeholder="Add something, like: I'm learning Luau" aria-label="Add a memory"><button class="btn" type="submit">Add</button></form>
     <button type="button" class="linkbtn" id="memClear" hidden>Clear all memory</button>
    </div>
+   <div class="srow"><div class="t"><b>Developer tools</b><span>Usage stats, errors and your own AI providers</span></div><button class="btn" data-open="dev">Open</button></div>
    <div class="srow"><div class="t"><b>Keyboard shortcuts</b><span>Work faster without the mouse</span></div><button class="btn" data-open="keys">View</button></div>
    <div class="srow"><div class="t"><b>Export chats</b><span>Copy all chats as text</span></div><button class="btn" id="sExport">Copy</button></div>
    <div class="srow"><div class="t"><b>Delete all chats</b><span>This can't be undone</span></div><button class="btn danger" id="sClear">Delete</button></div>
@@ -737,7 +785,8 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
    <ul class="gfeat">
     <li><span><svg><use href="#i-spark"/></svg></span><div><b>Ask anything</b><small>Homework, ideas, stories, advice</small></div></li>
     <li><span><svg><use href="#i-image"/></svg></span><div><b>Draw amazing pictures</b><small>Type an idea, get art in seconds</small></div></li>
-    <li><span><svg><use href="#i-wave"/></svg></span><div><b>Talk out loud</b><small>Voice mode with 6 different voices</small></div></li>
+    <li><span><svg><use href="#i-wave"/></svg></span><div><b>Talk out loud</b><small>12 human-like voices, male and female</small></div></li>
+    <li><span><svg><use href="#i-pen"/></svg></span><div><b>Speaks 10 languages</b><small>English, العربية, Español, Français, 中文 and more</small></div></li>
     <li><span><svg><use href="#i-globe"/></svg></span><div><b>Searches the web</b><small>Fresh facts with real sources</small></div></li>
     <li><span><svg><use href="#i-code"/></svg></span><div><b>Roblox and code pro</b><small>Working Luau scripts, explained</small></div></li>
    </ul>
@@ -754,6 +803,6 @@ select,input[type=text],input[type=email],input[type=password],.mcard textarea{b
 </div>
 <div class="toast" id="toast" hidden role="status"></div>
 <noscript><p style="padding:24px">Orthosie AI is a free, friendly AI assistant for questions, homework help, writing, Roblox and JavaScript code, and image creation. Please turn on JavaScript to use it.</p></noscript>
-<script src="app.js?v=37"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>

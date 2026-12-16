@@ -1,21 +1,29 @@
 // Orthosie AI server (Cloudflare Worker)
 // GET  /image?prompt=...&width=1024&height=1024&seed=123 -> picture made by FLUX.2 Klein
 // POST /chat  {messages:[...], mode:"fast"|"deep"}  -> OpenAI-style streaming answer (Qwen3)
-// GET  /speak?text=...&voice=asteria  -> MP3 of a realistic Deepgram Aura voice
+// GET  /speak?text=...&voice=thalia  -> MP3 of a realistic Deepgram Aura-2 voice
+// POST /listen (audio body)          -> {text} what was said (Whisper), so voice mode works in every browser
 // GET  /news?q=...  -> latest news articles from around the world (GDELT)
 // GET  /read?url=... -> the title and text of a web page
 // Needs a Workers AI binding named "AI" (Settings -> Bindings -> Workers AI).
 
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"; // newer, much better pictures
-const HD_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b"; // bigger and slower, best quality (costs more of the free daily amount)
+const HD_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b"; // sharper, still fast
+const MAX_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-dev";       // slow and super realistic (most of the free daily amount)
 const BACKUP_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const CHAT_MODEL = "@cf/qwen/qwen3-30b-a3b-fp8";          // smart and cheap
 const BACKUP_CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 const CODE_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";        // made for programming
 const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";   // can look at pictures
 const ART_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"; // quick picture-prompt writer
-const VOICE_MODEL = "@cf/deepgram/aura-1";
-const VOICES = ["asteria","luna","stella","athena","hera","orion","arcas","perseus","angus","orpheus","helios","zeus"];
+const VOICE_MODEL = "@cf/deepgram/aura-2-en";  // newer, much more natural voices
+const OLD_VOICE_MODEL = "@cf/deepgram/aura-1";
+const ES_VOICE_MODEL = "@cf/deepgram/aura-2-es";
+const ES_VOICES = ["celeste","estrella","carina","diana","selena","javier","alvaro","nestor","sirio","aquila"];
+const VOICES = ["thalia","andromeda","helena","luna","cora","pandora","apollo","arcas","aries","orion","hermes","draco","asteria","athena","hera","zeus","amalthea","aurora","callista","cordelia","delia","electra","harmonia","iris","juno","minerva","ophelia","phoebe","theia","vesta","atlas","hyperion","janus","jupiter","mars","neptune","odysseus","orpheus","pluto","saturn"];
+const OLD_VOICES = { female: "asteria", male: "orion", thalia: "asteria", andromeda: "stella", helena: "hera", luna: "luna", cora: "athena", pandora: "athena", apollo: "perseus", arcas: "arcas", aries: "arcas", orion: "orion", hermes: "orpheus", draco: "helios", zeus: "zeus" };
+const LISTEN_MODEL = "@cf/openai/whisper-large-v3-turbo";
+const BACKUP_LISTEN_MODEL = "@cf/openai/whisper";
 const ALLOWED_ORIGINS = ["https://fayyadhlaith-cloud.github.io"];
 const BLOCKED = /\b(nude|naked|nsfw|porn|sexy|sex|gore|gory|blood|bloody|kill|murder|corpse|weapon|gun|drugs?)\b/i;
 
@@ -26,6 +34,7 @@ function corsHeaders(req) {
     "Access-Control-Allow-Origin": ok ? origin : ALLOWED_ORIGINS[0],
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
 }
@@ -75,15 +84,20 @@ async function handleImage(url, env, cors) {
     const form = new FormData();
     form.append("prompt", full); form.append("width", String(width)); form.append("height", String(height)); form.append("seed", String(seed));
     const fr = new Response(form);
-    const hd = url.searchParams.get("hd") === "1";
-    let out;
-    try { out = await env.AI.run(hd ? HD_IMAGE_MODEL : IMAGE_MODEL, { multipart: { body: fr.body, contentType: fr.headers.get("content-type") } }); }
-    catch (e) {
-      if (!hd) throw e;
-      const f2 = new FormData(); f2.append("prompt", full); f2.append("width", String(width)); f2.append("height", String(height)); f2.append("seed", String(seed));
-      const r2 = new Response(f2);
-      out = await env.AI.run(IMAGE_MODEL, { multipart: { body: r2.body, contentType: r2.headers.get("content-type") } });
+    // quality: fast (klein 4B), hd (klein 9B) or max (FLUX.2 dev with many steps, super realistic)
+    const q = url.searchParams.get("q") || (url.searchParams.get("hd") === "1" ? "hd" : "fast");
+    const steps = Math.min(50, Math.max(10, parseInt(url.searchParams.get("steps") || "30", 10) || 30));
+    const chain = q === "max" ? [MAX_IMAGE_MODEL, HD_IMAGE_MODEL, IMAGE_MODEL] : q === "hd" ? [HD_IMAGE_MODEL, IMAGE_MODEL] : [IMAGE_MODEL];
+    let out, lastErr;
+    for (const model of chain) {
+      const f = new FormData();
+      f.append("prompt", full); f.append("width", String(width)); f.append("height", String(height)); f.append("seed", String(seed));
+      if (model === MAX_IMAGE_MODEL) { f.append("steps", String(steps)); f.append("guidance", "4"); }
+      const r = new Response(f);
+      try { out = await env.AI.run(model, { multipart: { body: r.body, contentType: r.headers.get("content-type") } }); break; }
+      catch (e) { lastErr = e; if (/4006|neurons/i.test(String(e && e.message))) throw e; }
     }
+    if (!out) throw lastErr || new Error("no image");
     bytes = await imageBytes(out);
   } catch (e) {
     if (/4006|neurons/i.test(String(e && e.message))) throw e;
@@ -173,11 +187,73 @@ async function handleChat(req, env, cors) {
 async function handleSpeak(url, env, cors) {
   const text = (url.searchParams.get("text") || "").replace(/\s+/g, " ").trim().slice(0, 600);
   if (!text) return json({ error: "Missing text" }, 400, cors);
-  const v = (url.searchParams.get("voice") || "asteria").toLowerCase();
-  const speaker = VOICES.includes(v) ? v : "asteria";
-  const r = await env.AI.run(VOICE_MODEL, { text, speaker, encoding: "mp3" }, { returnRawResponse: true });
+  const v = (url.searchParams.get("voice") || "thalia").toLowerCase();
+  let r;
+  if (url.searchParams.get("lang") === "es") {
+    r = await env.AI.run(ES_VOICE_MODEL, { text, speaker: ES_VOICES.includes(v) ? v : "celeste", encoding: "mp3" }, { returnRawResponse: true });
+    const b = r instanceof Response ? r.body : r;
+    return new Response(b, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" } });
+  }
+  const speaker = VOICES.includes(v) ? v : "thalia";
+  try {
+    r = await env.AI.run(VOICE_MODEL, { text, speaker, encoding: "mp3" }, { returnRawResponse: true });
+    if (r instanceof Response && !r.ok) throw new Error("aura-2 " + r.status);
+  } catch (e) {
+    if (/4006|neurons/i.test(String(e && e.message))) throw e;
+    r = await env.AI.run(OLD_VOICE_MODEL, { text, speaker: OLD_VOICES[speaker] || "asteria", encoding: "mp3" }, { returnRawResponse: true });
+  }
   const body = r instanceof Response ? r.body : r;
   return new Response(body, { headers: { ...cors, "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" } });
+}
+
+// Picture editing: the app sends your photo(s) (max 512x512 each) + what to change
+async function handleEdit(req, url, env, cors) {
+  const len = +(req.headers.get("content-length") || 0);
+  if (len > 4_000_000) return json({ error: "That picture is too big" }, 413, cors);
+  const inp = await req.formData();
+  const ask = String(inp.get("prompt") || "").slice(0, 1500).trim();
+  if (!ask) return json({ error: "Say what to change" }, 400, cors);
+  const imgs = [0, 1, 2, 3].map(i => inp.get("image" + i)).filter(f => f && typeof f !== "string" && f.size > 100);
+  if (!imgs.length) return json({ error: "Add a photo to edit" }, 400, cors);
+  const width = Math.min(1536, Math.max(256, parseInt(inp.get("width") || "1024", 10) || 1024)) & ~15;
+  const height = Math.min(1536, Math.max(256, parseInt(inp.get("height") || "1024", 10) || 1024)) & ~15;
+  const fast = inp.get("q") === "fast";
+  const prompt = imgs.length > 1
+    ? `${ask}. Use the reference images exactly as asked; keep each person's face and identity, and keep everything not mentioned the same.`
+    : `Edit this image: ${ask}. Keep everything else exactly the same: the same subject, face and identity, pose, framing, background and style, unless the request changes them. Make the edit look natural and realistic.`;
+  const chain = fast ? [IMAGE_MODEL] : [MAX_IMAGE_MODEL, HD_IMAGE_MODEL, IMAGE_MODEL];
+  let out, lastErr;
+  for (const model of chain) {
+    const f = new FormData();
+    f.append("prompt", prompt); f.append("width", String(width)); f.append("height", String(height));
+    imgs.forEach((b, i) => f.append("input_image_" + i, b, "in" + i + ".jpg"));
+    if (model === MAX_IMAGE_MODEL) { f.append("steps", "30"); f.append("guidance", "4"); }
+    const r = new Response(f);
+    try { out = await env.AI.run(model, { multipart: { body: r.body, contentType: r.headers.get("content-type") } }); break; }
+    catch (e) { lastErr = e; if (/4006|neurons/i.test(String(e && e.message))) throw e; }
+  }
+  if (!out) throw lastErr || new Error("edit failed");
+  const bytes = await imageBytes(out);
+  return new Response(bytes, { headers: { ...cors, "Content-Type": imageType(bytes), "Cache-Control": "no-store" } });
+}
+
+// Speech to text: the app records your voice and sends it here
+async function handleListen(req, url, env, cors) {
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.length < 800) return json({ text: "" }, 200, cors);
+  if (bytes.length > 6_000_000) return json({ error: "That recording is too long" }, 413, cors);
+  const lang = (url.searchParams.get("lang") || "").toLowerCase().replace(/[^a-z]/g, "").slice(0, 3);
+  let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  let text = "";
+  try {
+    const r = await env.AI.run(LISTEN_MODEL, lang ? { audio: btoa(bin), language: lang } : { audio: btoa(bin) });
+    text = r.text || (r.segments || []).map(s => s.text).join(" ");
+  } catch (e) {
+    if (/4006|neurons/i.test(String(e && e.message))) throw e;
+    const r = await env.AI.run(BACKUP_LISTEN_MODEL, { audio: [...bytes] });
+    text = r.text || "";
+  }
+  return json({ text: String(text).replace(/\s+/g, " ").trim() }, 200, cors);
 }
 
 // Worldwide news search (GDELT, free and open). Browsers can't call it directly, so the server does.
@@ -221,6 +297,8 @@ export default {
       if (url.pathname === "/image" && req.method === "GET") return await handleImage(url, env, cors);
       if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors);
       if (url.pathname === "/speak" && req.method === "GET") return await handleSpeak(url, env, cors);
+      if (url.pathname === "/edit" && req.method === "POST") return await handleEdit(req, url, env, cors);
+      if (url.pathname === "/listen" && req.method === "POST") return await handleListen(req, url, env, cors);
       if (url.pathname === "/news" && req.method === "GET") return await handleNews(url, env, cors);
       if (url.pathname === "/read" && req.method === "GET") return await handleRead(url, env, cors);
       if (url.pathname === "/") return json({ ok: true, name: "Orthosie AI server" }, 200, cors);

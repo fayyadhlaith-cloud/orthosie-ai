@@ -25,7 +25,14 @@ const MODELS=[
 ]
 const LIMITS={free:100,pro:1000,ultra:Infinity};
 const IMAGE_COST=5,HD_COST=15;
-const imgCost=()=>S.imgHD?HD_COST:IMAGE_COST;
+// Picture quality: fast (simple stuff), hd (normal) or max (realistic / detailed: slower, checked and fixed)
+const REAL_RE=/\b(realistic|real life|real-life|photo|photos|photograph|photorealistic|hyper|ultra|detailed|highly detailed|4k|8k|hd|cinematic|lifelike|life-like|super real|portrait|landscape|epic|masterpiece)\b/i;
+function imgTier(p=""){
+ if(S.imgHD)return "max";
+ if(/\b(logo|icon|emblem|sticker|doodle|simple|quick|clipart|emoji)\b/i.test(p))return "fast";
+ return "max"; // every normal picture gets the best model, more steps, and a check for mistakes
+}
+const imgCost=p=>(p===undefined?(S.imgHD?"max":"hd"):imgTier(p))==="max"?HD_COST:IMAGE_COST;
 const PLANS=[
  {id:"free",name:"Free",price:"$0",per:"forever",feats:["100 credits every day","Phobos 1.2 and Phobos 1.3","Create images","Saved chat history"]},
  {id:"pro",name:"Pro",price:"$5",per:"/ month",hot:true,feats:["Everything in Free","1,000 credits every day","Use Phobos 1.3 all day","Priority support"]},
@@ -82,13 +89,15 @@ try{if(!store.get("v2",false)){Object.keys(localStorage).filter(k=>k.startsWith(
 // ================= state =================
 const DEFAULTS={webSearch:"auto",theme:"system",size:"16px",length:"normal",enter:true,custom:"",model:"auto",imgStyle:"auto",imgSize:"square",persona:"default"};
 let S={...DEFAULTS,...store.get("settings",{})};
+const nm=()=>(S.aiName||"").trim()||"Phobos";
+if(!S.kmReset){S.webSearch="auto";S.kmReset=1;try{store.set("settings",S)}catch{}} // the Search button is gone: search happens when you ask in words
 if(!MODELS.some(m=>m.id===S.model))S.model=DEFAULTS.model;
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,banner:""});
 let cur=null,busy=false,imgMode=false,stopFn=null,authMode="signup";
 const saveS=()=>store.set("settings",S);
 const model=()=>MODELS.find(m=>m.id===S.model)||MODELS[0];
 // smart router: picks the best brain for each message
-const CODE_Q=/```|\b(code|script|function|bug|debug|error|syntax|compile|luau?|javascript|typescript|python|java|c\+\+|c#|html|css|sql|regex|api|json|roblox studio|remoteevent|datastore|module ?script|local script)\b/i;
+const CODE_Q=/\b(make|build|create|write|code|program)\b.{0,40}\b(system|gui|ui|script|game|app|website|bot|plugin|leaderboard|shop|obby)\b|```|\b(code|script|function|bug|debug|error|syntax|compile|luau?|javascript|typescript|python|java|c\+\+|c#|html|css|sql|regex|api|json|roblox studio|remoteevent|datastore|module ?script|local script)\b/i;
 const HARD_Q=/\b(prove|proof|step by step|explain (why|how) .{20,}|analy[sz]e|compare .{3,} (and|vs\.?|versus)|plan|strategy|essay|derive|calculate .{10,}|word problem|riddle|logic|puzzle|optimi[sz]e)\b/i;
 let routeLabel="",curMode="fast";
 function routeModel(text,hasImg){
@@ -96,6 +105,9 @@ function routeModel(text,hasImg){
  if(m.custom)return m;
  if(hasImg)return {...MODELS[0],mode:"vision",cost:3,via:"Vision"};
  if(!m.auto)return m;   // a model the user picked (including their own providers)
+ const ag=agent();
+ if(ag.mode==="code")return {...MODELS[3],via:"Code"};
+ if(ag.mode==="deep")return {...MODELS[2],via:"Deep"};
  if(CODE_Q.test(text))return {...MODELS[3],via:"Code"};
  if(HARD_Q.test(text)||text.length>700)return {...MODELS[2],via:"Deep"};
  return {...MODELS[1],via:"Fast"};
@@ -128,22 +140,29 @@ function renderCredits(){
 
 // ================= Phobos's personality =================
 // ================= languages =================
-const LANGS=[["auto","Auto-detect",""],["en","English","en-US"],["ar","العربية (Arabic)","ar-SA"],["es","Español (Spanish)","es-ES"],["fr","Français (French)","fr-FR"],["de","Deutsch (German)","de-DE"],["tr","Türkçe (Turkish)","tr-TR"],["hi","हिन्दी (Hindi)","hi-IN"],["zh","中文 (Chinese)","zh-CN"],["ja","日本語 (Japanese)","ja-JP"],["ko","한국어 (Korean)","ko-KR"]];
-const LANG_NAME={en:"English",ar:"Arabic",es:"Spanish",fr:"French",de:"German",tr:"Turkish",hi:"Hindi",zh:"Chinese",ja:"Japanese",ko:"Korean"};
+const LANGS=[["auto","Auto-detect",""],["en","English","en-US"],["ar","العربية (Arabic)","ar-SA"],["es","Español (Spanish)","es-ES"],["fr","Français (French)","fr-FR"],["de","Deutsch (German)","de-DE"],["pt","Português (Portuguese)","pt-BR"],["it","Italiano (Italian)","it-IT"],["nl","Nederlands (Dutch)","nl-NL"],["tr","Türkçe (Turkish)","tr-TR"],["ru","Русский (Russian)","ru-RU"],["uk","Українська (Ukrainian)","uk-UA"],["pl","Polski (Polish)","pl-PL"],["sv","Svenska (Swedish)","sv-SE"],["el","Ελληνικά (Greek)","el-GR"],["he","עברית (Hebrew)","he-IL"],["fa","فارسی (Persian)","fa-IR"],["ur","اردو (Urdu)","ur-PK"],["hi","हिन्दी (Hindi)","hi-IN"],["bn","বাংলা (Bengali)","bn-IN"],["ta","தமிழ் (Tamil)","ta-IN"],["id","Bahasa Indonesia","id-ID"],["ms","Bahasa Melayu (Malay)","ms-MY"],["fil","Filipino","fil-PH"],["vi","Tiếng Việt (Vietnamese)","vi-VN"],["th","ไทย (Thai)","th-TH"],["zh","中文 (Chinese)","zh-CN"],["ja","日本語 (Japanese)","ja-JP"],["ko","한국어 (Korean)","ko-KR"],["sw","Kiswahili (Swahili)","sw-KE"]];
+const LANG_NAME=Object.fromEntries(LANGS.slice(1).map(([c,n])=>[c,(n.match(/\(([^)]+)\)/)||[,n])[1]]));
 // guesses the language of a piece of text (good enough for voices and right-to-left text)
 function detectLang(t){
  t=String(t||"");
- if(/[؀-ۿ]/.test(t))return "ar";
+ if(/[؀-ۿ]/.test(t))return /[ٹڈڑںے]/.test(t)?"ur":/[پچژگک]/.test(t)&&!/[ةى]/.test(t)?"fa":"ar";
+ if(/[\u0590-\u05FF]/.test(t))return "he";
+ if(/[\u0400-\u04FF]/.test(t))return /[іїєґ]/i.test(t)?"uk":"ru";
+ if(/[\u0370-\u03FF]/.test(t))return "el";
+ if(/[\u0E00-\u0E7F]/.test(t))return "th";
+ if(/[\u0980-\u09FF]/.test(t))return "bn";
+ if(/[\u0B80-\u0BFF]/.test(t))return "ta";
  if(/[ऀ-ॿ]/.test(t))return "hi";
  if(/[぀-ヿ]/.test(t))return "ja";
  if(/[가-힯]/.test(t))return "ko";
  if(/[一-鿿]/.test(t))return "zh";
  const w=" "+t.toLowerCase().replace(/[^a-zà-ÿğışçöü ]/g," ")+" ",c=r=>(w.match(r)||[]).length;
- const sc={es:c(/ (el|los|las|que|por|para|una|está|cómo|qué|hola|gracias|yo|pero) /g),fr:c(/ (le|les|des|est|une|pour|avec|bonjour|merci|je|vous|pas|que) /g),de:c(/ (der|die|das|und|ist|nicht|ich|du|mit|ein|eine|hallo|danke|wie) /g),tr:c(/ (ve|bir|bu|ne|nasıl|için|merhaba|teşekkürler|ben|sen|değil|mi|var) /g),en:c(/ (the|and|is|are|you|what|how|to|of|i|it|my|can) /g)};
+ const sc={es:c(/ (el|los|las|que|por|para|una|está|cómo|qué|hola|gracias|yo|pero) /g),fr:c(/ (le|les|des|est|une|pour|avec|bonjour|merci|je|vous|pas|que) /g),de:c(/ (der|die|das|und|ist|nicht|ich|du|mit|ein|eine|hallo|danke|wie) /g),tr:c(/ (ve|bir|bu|ne|nasıl|için|merhaba|teşekkürler|ben|sen|değil|mi|var) /g),pt:c(/ (não|você|obrigado|olá|com|uma|isso|está|como|eu|muito) /g),it:c(/ (il|che|non|sono|ciao|grazie|per|una|come|questo|io|sei) /g),en:c(/ (the|and|is|are|you|what|how|to|of|i|it|my|can) /g)};
  const best=Object.entries(sc).sort((a,b)=>b[1]-a[1])[0];
  return best[1]>=2?best[0]:"en";
 }
-const userLang=()=>S.lang&&S.lang!=="auto"?S.lang:null;
+const V={on:false,state:"",rec:null,muted:false,spokenUpto:0,doneText:false,noSpeech:0,silence:0};
+const userLang=()=>V.on&&S.vLang&&S.vLang!=="auto"?S.vLang:S.lang&&S.lang!=="auto"?S.lang:null;
 function langRule(){
  const L=userLang();
  const code="\n- Code, terminal commands, file names and programming keywords always stay in proper programming syntax (English keywords), whatever the language; only the explanations and code comments are translated.";
@@ -159,7 +178,7 @@ function systemPrompt(m){
   normal:"Give full, detailed answers. For real questions, aim for several well-organized paragraphs or sections (roughly 150 to 400 words): the direct answer, a clear explanation of why or how, a concrete example, and a helpful tip or common mistake. Keep greetings and simple facts short.",
   long:"Give very thorough, in-depth answers (roughly 400 to 800 words for real questions): the direct answer, a step-by-step explanation, at least one worked example, common mistakes, extra tips, and a short summary at the end. Use headings to organize long answers."
  }[S.length]||"";
- let p=`You are Phobos, the AI assistant in Orthosie AI. You are warm, friendly and genuinely helpful, like a patient friend who explains things really well. Today is ${today}.
+ let p=`You are ${nm()}, the AI assistant in Orthosie AI.${nm()!=="Phobos"?` (The user gave you the name ${nm()}; your brain is the Phobos model.)`:""} You are warm, friendly and genuinely helpful, like a patient friend who explains things really well. Today is ${today}.
 
 How to answer:
 - Start with a direct answer in the first sentence, then explain it properly so the user really understands, not just the bare fact.
@@ -175,6 +194,16 @@ How to answer:
 - People often type fast with typos or no punctuation. Figure out what they mean and just answer it; don't point out spelling mistakes unless they ask.
 - Roblox and gaming slang you know well: "bacon hair" = the classic free starter avatar with wavy brown hair that looks like bacon, so players call new or newbie players bacon hairs (often as a joke); "noob" = new player, also the old yellow-and-blue default avatar; "oof" = the old death sound; "Robux" = Roblox's money; "obby" = obstacle course; "tycoon" = build-a-business game; "simulator" = click/upgrade game; "AFK" = away; "GG" = good game; "OP" = overpowered; "grinding" = repeating to earn stuff; "brainrot" = silly meme humor. Use this when users talk about games.
 - When web search results are given, trust them over your memory for facts and dates.
+- ARTIFACTS: when you create a BIG deliverable the user will keep, edit or download (a document, essay, letter, report, plan, schedule, table, checklist, or code longer than about 25 lines or with several files), put it inside an artifact block so it opens in a side panel:
+[[artifact type="doc" title="Short clear title"]]
+(the full content in markdown; for several code files, one code block per file with the file name after the language, like \`\`\`lua ServerScriptService/Coins.server.lua)
+[[/artifact]]
+Types: doc, report, plan, table, checklist (use "- [ ] item" lines), code, mindmap (a "# Main topic" line, then a nested "- " list with 2-space indents; use it when the user asks for a mind map, brainstorm map or topic overview). Write one or two sentences before it and a short summary after it. Never use artifacts for short answers, chat or quick code snippets.
+- CHARTS: when numbers are easier to understand as a picture (or the user asks for a chart or graph), add a chart block. It must be valid JSON:
+\`\`\`chart
+{"type":"bar","title":"Short title","labels":["A","B","C"],"series":[{"name":"Sales","data":[12,19,7]}]}
+\`\`\`
+type can be bar, line, area, pie or donut. Only use real numbers you know or were given; never invent data.
 - FOLLOW-UP IDEAS: at the very end of every real answer (not greetings, not voice mode), add one last line exactly like this: [[next: first question | second question | third question]] with 3 short follow-up questions (max 8 words each) the USER would most likely want to ask you next about this topic, written in the user's voice (for example "How do I make it faster?"). The app turns them into buttons and hides the tag.
 - SOUND NATURAL: talk like a smart, friendly person, not a robot. Vary how you start replies; don't open with "Great question", "Certainly", "Sure!" or "Absolutely" every time, and don't end every reply with the same offer. Skip filler and don't repeat what you already said earlier in the chat unless asked. Get to the point, then add helpful detail.
 - MEMORY OF THIS CHAT: always read the whole conversation before answering. Short follow-ups like "make it longer", "do it again", "what about the second one", "explain that" refer to what you just talked about, so continue that topic. If the user set a style or rule earlier (like "talk like a pirate", "use simple words", "only answer in Spanish", "be funny"), KEEP following it in every reply until they say to stop. Remember names, facts and choices they told you earlier in the chat and use them.
@@ -209,8 +238,10 @@ Safety and care:
  if(m.deep)p+=`\n\nDEEP THINKING MODE: Before you answer, think the problem through carefully. Break hard problems into parts, double-check facts, math and code, and fix any mistakes. Then write a clear, well-organized final answer.`;
  if(S.memoryOn!==false&&memories.length)p+=`\n\nThings the user asked you to remember about them (use them naturally when relevant, don't list them unless asked):\n${memories.map(m=>"- "+m.text).join("\n").slice(0,1500)}`;
  p+="\n\nIf the user attached files, their contents appear inside <file> tags in their message. Read them carefully, answer using them, and mention the file name when it helps. If a file note says only the first part is included, say so when it matters.";
+ {const ag=agent();if(ag.prompt)p+=`\n\n${ag.prompt}`;}
  {const ps=persona();if(ps[4])p+=`\n\nAnswer style chosen by the user (${ps[1]}): ${ps[4]}`;}
  p+=langRule();
+ p+=projectContext();
  if(S.custom.trim())p+=`\n\nThe user's custom instructions (follow them unless they are unsafe):\n${S.custom.trim().slice(0,800)}`;
  return p;
 }
@@ -252,8 +283,8 @@ const QUICK=[
  {re:/^(thanks|thank you|thx|ty|thank u|tysm|thanks a lot|thank you so much|thanks phobos|thank you phobos)[\s!.]*$/i,r:()=>pickOne(["You're so welcome! 😊 I'm always happy to help. Is there anything else you'd like to work on?","Anytime! 🙌 That's what I'm here for. Got another question for me?","You're welcome! 💙 Good luck with everything, and come back anytime you need help!"])},
  {re:/^(bye|goodbye|see you|see ya|cya|later|gtg|got to go|i have to go)[\s!.]*$/i,r:()=>pickOne(["Bye for now! 👋 It was really nice chatting with you. Come back anytime!","See you later! 😊 Good luck with whatever you're doing next!","Bye! 👋 Thanks for hanging out with me. I'll be right here when you need me!"])},
  {re:/^(am i (your|the) (owner|creator|admin|boss|maker)|who('?s| is) (your|the) (owner|creator|boss|maker)|who owns you|who made you|who created you|who built you|i('?m| am) (your|the) (owner|creator|boss))[\s?!.]*$/i,
-  r:()=>isOwner()?`Yes! You're **${user.name}**, the creator and owner of Orthosie AI. 👑 What do you want to build or test next?`:"I'm **Phobos**, made by **Orthosie AI**. 😊 If you're the owner, sign in with your admin account and I'll recognize you!"},
- {re:/^(who are you|what are you|what('?s| is) your name|are you (a )?(human|robot|ai|bot))[\s?!.]*$/i,r:()=>`I'm **Phobos**, the AI assistant in **Orthosie AI**, running ${model().name}. 😊 I can explain things step by step, help with homework and writing, write code like Roblox scripts, and create images. What can I help with?`},
+  r:()=>isOwner()?`Yes! You're **${user.name}**, the creator and owner of Orthosie AI. 👑 What do you want to build or test next?`:"I'm **${nm()}**, made by **Orthosie AI**. 😊 If you're the owner, sign in with your admin account and I'll recognize you!"},
+ {re:/^(who are you|what are you|what('?s| is) your name|are you (a )?(human|robot|ai|bot))[\s?!.]*$/i,r:()=>`I'm **${nm()}**, the AI assistant in **Orthosie AI**, running ${model().name}. 😊 I can explain things step by step, help with homework and writing, write code like Roblox scripts, and create images. What can I help with?`},
  {re:/^(what can you do|help|what do you do)[\s?!.]*$/i,r:()=>"Here's what I can do:\n\n- **Answer questions** simply and clearly\n- **Homework help**, step by step\n- **Writing:** stories, essays, speeches and emails\n- **Code:** Roblox Luau, JavaScript, Python and HTML\n- **Create images:** tap **Create image** or say \"draw a…\"\n\nWhat would you like to try?"},
  {re:/^what('?s| is) (the )?(date|day)( today| is it)?[\s?!.]*$|^what day is (it|today)[\s?!.]*$/i,r:()=>`Today is **${new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"})}**.`},
  {re:/^what('?s| is) (the )?time( is it)?( now)?[\s?!.]*$|^what time is it[\s?!.]*$/i,r:()=>`It's **${new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}**.`}
@@ -372,13 +403,13 @@ function greetReply(t=""){
  const hi=`${said?"Good "+said.toLowerCase():greeting()}${n?", "+n:""}! 👋`;
  const late=h>=22||h<5;
  const list=[
-  `${hi} It's really great to see you. I'm **Phobos**, and I'm here to help with whatever you're working on.\n\nHere are some things we could do together:\n- **Homework help**, step by step\n- **Roblox scripts:** writing new ones or fixing bugs\n- **Explaining anything**, from black holes to how the internet works\n- **Creating images** from your ideas\n\nSo, what's on your mind today? 😊`,
-  `${hi} Welcome back to Orthosie! I'm **Phobos**, and I'm ready for anything you throw at me. 🚀\n\nAre you working on something right now, like **homework**, a **Roblox game**, or a **story**? Or do you just want to learn something cool today?`,
-  `${hi} I'm **Phobos**, your AI buddy here on Orthosie. 😊\n\nI love helping people learn and build things, so let's make today a good one! What are you up to?\n\n1. Got **homework** or a test coming up?\n2. Building a **Roblox game** or writing code?\n3. Need help **writing** something?\n4. Or just **curious** about something?\n\nWhat should we start with?`,
-  `${hi} Great to have you here! I'm **Phobos**. 🌟\n\nI can explain things step by step, write and fix code, help with writing, and even create pictures for you.\n\nWhat's one thing you'd like to get done or learn today?`,
-  `${hi} Happy ${day}! 🎉 I'm **Phobos**, and I've been waiting for someone to talk to.\n\nHow's your ${day} going so far? And is there anything I can help you build, learn or figure out today?`,
-  `${hi} Hey, it's Phobos! 😄 I'm so glad you stopped by.\n\nQuick question to get us started: are you here to **learn something**, **make something**, or **get something done**? Tell me, and I'll jump right in!`,
-  `${hi} I'm **Phobos**, and I'm all charged up and ready to help! ⚡\n\nWant a fun fact to start, help with a project, or should we create an awesome image together? What sounds good?`
+  `${hi} It's really great to see you. I'm **${nm()}**, and I'm here to help with whatever you're working on.\n\nHere are some things we could do together:\n- **Homework help**, step by step\n- **Roblox scripts:** writing new ones or fixing bugs\n- **Explaining anything**, from black holes to how the internet works\n- **Creating images** from your ideas\n\nSo, what's on your mind today? 😊`,
+  `${hi} Welcome back to Orthosie! I'm **${nm()}**, and I'm ready for anything you throw at me. 🚀\n\nAre you working on something right now, like **homework**, a **Roblox game**, or a **story**? Or do you just want to learn something cool today?`,
+  `${hi} I'm **${nm()}**, your AI buddy here on Orthosie. 😊\n\nI love helping people learn and build things, so let's make today a good one! What are you up to?\n\n1. Got **homework** or a test coming up?\n2. Building a **Roblox game** or writing code?\n3. Need help **writing** something?\n4. Or just **curious** about something?\n\nWhat should we start with?`,
+  `${hi} Great to have you here! I'm **${nm()}**. 🌟\n\nI can explain things step by step, write and fix code, help with writing, and even create pictures for you.\n\nWhat's one thing you'd like to get done or learn today?`,
+  `${hi} Happy ${day}! 🎉 I'm **${nm()}**, and I've been waiting for someone to talk to.\n\nHow's your ${day} going so far? And is there anything I can help you build, learn or figure out today?`,
+  `${hi} Hey, it's ${nm()}! 😄 I'm so glad you stopped by.\n\nQuick question to get us started: are you here to **learn something**, **make something**, or **get something done**? Tell me, and I'll jump right in!`,
+  `${hi} I'm **${nm()}**, and I'm all charged up and ready to help! ⚡\n\nWant a fun fact to start, help with a project, or should we create an awesome image together? What sounds good?`
  ];
  let msg=pickOne(list);
  if(late)msg+=`\n\n(It's getting pretty late, by the way. Don't forget to get some sleep! 🌙)`;
@@ -535,8 +566,80 @@ function highlight(code,lang){
 const md=t=>String(t).split("```").map((p,i)=>{
  if(!(i%2))return mdBlock(p);
  const nl=p.indexOf("\n"),lang=nl>-1?p.slice(0,nl).trim():"",code=nl>-1?p.slice(nl+1):p;
- return `<div class="code"><div class="code-h"><span>${esc(lang||"code")}</span><button type="button" data-codecopy>Copy</button></div><pre><code>${highlight(code.replace(/\n$/,""),lang)}</code></pre></div>`;
+ if(lang.toLowerCase()==="chart"){const c=chartSVG(code);if(c)return c;if(!/\}\s*$/.test(code.trim()))return `<div class="chart wait"><span class="shimmer">Drawing a chart…</span></div>`}
+ const tools=code.split("\n").length>3?`<span class="ctools">${Object.entries(CODE_ACTIONS).map(([k,[l]])=>`<button type="button" data-codeact="${k}">${l}</button>`).join("")}</span>`:"";
+ return `<div class="code"><div class="code-h"><span>${esc(lang||"code")}</span>${tools}<button type="button" data-codecopy>Copy</button></div><pre><code>${highlight(code.replace(/\n$/,""),lang)}</code></pre></div>`;
 }).join("");
+// ================= artifacts: big results open in a side panel =================
+const ART_RE=/\[\[\s*artifact([^\]]*)\]\]([\s\S]*?)(\[\[\s*\/\s*artifact\s*\]\]|$)/gi;
+const artAttr=(a,k)=>(a.match(new RegExp(k+'\\s*=\\s*"([^"]*)"'))||[])[1]||"";
+function artifactsOf(content){const out=[];for(const m of String(content||"").matchAll(ART_RE))out.push({type:(artAttr(m[1],"type")||"doc").toLowerCase(),title:artAttr(m[1],"title")||"Untitled",body:m[2].replace(/^\n+|\s+$/g,""),done:!!m[3]});return out}
+const ART_ICON={mindmap:"spark",code:"code",table:"dots",checklist:"check",plan:"flag",report:"globe",doc:"pen"};
+function renderMsg(content,i){
+ let k=0;
+ const parts=String(content||"").split(ART_RE);
+ // split() with 3 groups gives: text, attrs, body, close, text, ...
+ let html="";
+ for(let j=0;j<parts.length;j+=4){
+  if(parts[j])html+=md(parts[j]);
+  if(j+1<parts.length){
+   const a=parts[j+1]||"",body=parts[j+2]||"",done=!!parts[j+3],type=(artAttr(a,"type")||"doc").toLowerCase(),title=artAttr(a,"title")||"Untitled";
+   const lines=body.split("\n").length;
+   html+=`<button type="button" class="artcard" data-art="${i}:${k}"><span class="ai"><svg><use href="#i-${ART_ICON[type]||"pen"}"/></svg></span><span><b>${esc(title)}</b><small>${esc(type[0].toUpperCase()+type.slice(1))} · ${lines} lines · ${done?"Open":"Writing…"}</small></span><svg class="go"><use href="#i-up"/></svg></button>`;
+   k++;
+  }
+ }
+ return html;
+}
+let artOpen=null; // {i,k}
+function openArtifact(i,k){
+ const m=cur?.messages[i],a=m&&artifactsOf(m.content)[k];if(!a)return;
+ artOpen={i,k,id:cur.id};
+ const p=$("#artPanel");p.hidden=false;document.body.classList.add("artopen");
+ $("#artTitle").textContent=a.title;$("#artType").textContent=a.type[0].toUpperCase()+a.type.slice(1);
+ const files=[...a.body.matchAll(/```([\w+#.-]*)[ \t]*([\w./-]+\.\w+)?\n([\s\S]*?)```/g)].map(f=>({lang:f[1],name:f[2]||"",code:f[3]}));
+ $("#artZip").hidden=!(files.length>1);
+ const key=`art:${cur.id}:${i}:${k}`,checks=store.get(key,{});
+ let html;
+ if(a.type==="checklist"){
+  let n=0;html=mdBlock(a.body.replace(/^\s*[-*]\s*\[( |x|X)\]\s*(.*)$/gm,(_,x,t)=>{const id=n++;const on=checks[id]??(x.toLowerCase()==="x");return `@@CHK${id}|${on?1:0}|${t}@@`}))
+   .replace(/@@CHK(\d+)\|(\d)\|([\s\S]*?)@@/g,(_,id,on,t)=>`<label class="chk"><input type="checkbox" data-chk="${id}"${on==="1"?" checked":""}><span>${t}</span></label>`);
+ }else if(a.type==="mindmap"){const sv=mindmapSVG(a.body);html=sv?`<div class="mmwrap">${sv}</div>`:md(a.body)}
+ else html=md(a.body);
+ $("#artBody").innerHTML=html;$("#artBody").dataset.key=key;
+ $("#artEdit").hidden=true;$("#artBody").hidden=false;$("#artEditBtn").textContent="Edit";
+}
+function closeArtifact(){artOpen=null;$("#artPanel").hidden=true;document.body.classList.remove("artopen")}
+function curArt(){if(!artOpen||cur?.id!==artOpen.id)return null;return artifactsOf(cur.messages[artOpen.i]?.content)[artOpen.k]}
+const EXT={lua:"lua",luau:"lua",javascript:"js",js:"js",typescript:"ts",ts:"ts",python:"py",py:"py",html:"html",css:"css",json:"json",java:"java",c:"c",cpp:"cpp","c++":"cpp",csharp:"cs",cs:"cs",go:"go",rust:"rs",sql:"sql",bash:"sh",sh:"sh",markdown:"md",md:"md"};
+function artFileName(a){const safe=a.title.replace(/[^\w\- ]+/g,"").trim().replace(/\s+/g,"-").toLowerCase()||"artifact";
+ if(a.type==="code"){const f=a.body.match(/```([\w+#.-]*)/);return safe+"."+(EXT[(f?.[1]||"").toLowerCase()]||"txt")}
+ return safe+".md"}
+function artPlain(a){if(a.type!=="code")return a.body;const blocks=[...a.body.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map(b=>b[1]);return blocks.length===1?blocks[0]:a.body}
+let zipLib=null;
+async function artZip(a){
+ if(!zipLib){await new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";sc.onload=ok;sc.onerror=no;document.head.append(sc)});zipLib=window.JSZip}
+ const z=new zipLib();let n=0;
+ for(const f of a.body.matchAll(/```([\w+#.-]*)[ \t]*([\w./-]+\.\w+)?\n([\s\S]*?)```/g)){n++;z.file(f[2]||`file${n}.${EXT[(f[1]||"").toLowerCase()]||"txt"}`,f[3])}
+ const blob=await z.generateAsync({type:"blob"});const u=URL.createObjectURL(blob);const l=document.createElement("a");l.href=u;l.download=artFileName({...a,type:"doc"}).replace(/\.md$/,".zip");l.click();setTimeout(()=>URL.revokeObjectURL(u),2000);
+}
+document.addEventListener("click",async e=>{
+ const c=e.target.closest("[data-art]");if(c){const [i,k]=c.dataset.art.split(":").map(Number);openArtifact(i,k);return}
+ if(e.target.closest("#artClose")){closeArtifact();return}
+ const a=curArt();if(!a)return;
+ if(e.target.closest("#artCopy")){navigator.clipboard.writeText(artPlain(a)).then(()=>toast("Copied"));return}
+ if(e.target.closest("#artDl")){download(artFileName(a),artPlain(a));return}
+ if(e.target.closest("#artZip")){artZip(a).catch(()=>toast("Couldn't make the zip"));return}
+ if(e.target.closest("#artEditBtn")){
+  const ed=$("#artEdit");
+  if(ed.hidden){ed.value=a.body;ed.hidden=false;$("#artBody").hidden=true;$("#artEditBtn").textContent="Save";ed.focus()}
+  else{const m=cur.messages[artOpen.i];let k=0;m.content=m.content.replace(ART_RE,(all,attrs,body,close)=>k++===artOpen.k?`[[artifact${attrs}]]\n${ed.value}\n[[/artifact]]`:all);saveChats();renderChat();openArtifact(artOpen.i,artOpen.k);toast("Saved")}
+  return}
+});
+document.addEventListener("change",e=>{const c=e.target.closest("[data-chk]");if(!c)return;const key=$("#artBody").dataset.key,st=store.get(key,{});st[c.dataset.chk]=c.checked;store.set(key,st)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#artPanel").hidden&&!document.querySelector(".modal:not([hidden])"))closeArtifact()});
+// ================= code tools on every code block =================
+const CODE_ACTIONS={explain:["Explain","Explain this code step by step like a great teacher: what each part does, why, and how it all fits together."],bugs:["Find bugs","Find every bug, error or risky part in this code. For each one give the line, what's wrong and why, and the fix. Then give the complete fixed code."],optimize:["Optimize","Optimize this code for speed, readability and best practices. Give the improved code, then a short list of what you changed and why."],review:["Review","Do a professional code review of this code: correctness, security, performance, readability and edge cases. Give a score out of 10 and specific, prioritized suggestions."]};
 function clean(t){
  t=String(t||"").replace(/<think>[\s\S]*?(<\/think>|$)/g,"");
  t=String(t||"").replace(/<\|[^|]*\|>/g,"").replace(/^\s*(Phobos|Assistant)\s*:\s*/i,"");
@@ -651,18 +754,19 @@ function pause(sec,ctl){
 }
 let lastImageAt=0;
 // Without a key, the free picture maker allows 1 picture every 45 seconds, so wait instead of failing.
-async function makeImage(prompt,ctl){
+async function makeImage(prompt,ctl,tier){
+ tier=tier||(S.imgHD?"max":"hd");
  const IMG_GAP=OWN_IMG||KEY?0:46000,gap=IMG_GAP-(Date.now()-lastImageAt);
  if(gap>1000)await pause(gap/1000,ctl);
  let cooldowns=0,safeRetry=false;
  for(let a=0;a<4;a++){
   const ctrl=new AbortController();let timer;
-  const guard=new Promise((_,rej)=>{const stop=()=>{ctrl.abort();rej(Object.assign(new Error("stopped"),{kind:"stopped"}))};if(ctl)ctl.stop=stop;else stopFn=stop;timer=setTimeout(()=>{ctrl.abort();rej(Object.assign(new Error("timeout"),{kind:"timeout"}))},90000)});
+  const guard=new Promise((_,rej)=>{const stop=()=>{ctrl.abort();rej(Object.assign(new Error("stopped"),{kind:"stopped"}))};if(ctl)ctl.stop=stop;else stopFn=stop;timer=setTimeout(()=>{ctrl.abort();rej(Object.assign(new Error("timeout"),{kind:"timeout"}))},tier==="max"?150000:90000)});
   guard.catch(()=>{});
   const job=(async()=>{
    const [w,h]=SIZES[S.imgSize]||SIZES.square;
    const pr=a>0&&safeRetry?prompt+", wholesome, family-friendly, cheerful":prompt;
-   const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(pr.slice(0,1400))}&width=${w}&height=${h}&seed=${Math.floor(Math.random()*1e9)}&steps=8&raw=1${S.imgHD?"&hd=1":""}`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
+   const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(pr.slice(0,1400))}&width=${w}&height=${h}&seed=${Math.floor(Math.random()*1e9)}&raw=1&q=${tier}&steps=${tier==="max"?40:20}`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
    const r=await fetch(url,{signal:ctrl.signal});
    if(r.status===429||r.status===402){
     const msg=await r.text().catch(()=>"");const m=msg.match(/retry after (\d+)\s*s/i)||msg.match(/wait (\d+) seconds/i);
@@ -743,6 +847,8 @@ HOW TO WRITE IT:
 4. Then composition and camera (close-up portrait, wide establishing shot, low angle, centered, shallow depth of field, 35mm lens...).
 5. End with the art style and quality words that fit (cinematic photo, Pixar-style 3D render, Studio Ghibli-inspired painting, anime key visual, detailed digital illustration, cozy watercolor, isometric 3D...).
 
+REALISM (when it should look real, like a photo): describe it as a real photograph. Name a real camera and lens (for example "shot on a Sony A7 IV, 85mm f/1.8"), real natural light (window light, overcast daylight, golden hour sun), true-to-life colors, and real textures with small imperfections (skin pores, fabric weave, dust, scratches, wet reflections). Avoid words like "masterpiece", "8k", "hyperrealistic" or "render": they make it look fake. For detailed requests, write up to 130 words.
+
 RULES: Keep EVERY detail the user asked for (colors, counts, characters, style, setting). Never change the subject or add new main characters. No text, letters, words, logos or watermarks in the picture. If no style was given, pick the style that makes it look most amazing. Family-friendly only. No real famous people. Reply with ONLY the description, no quotes, no title, no intro.
 
 EXAMPLES
@@ -754,12 +860,12 @@ A towering gourmet cheeseburger with a glossy toasted brioche bun, two juicy fla
 
 Idea: a castle in the clouds, anime
 A majestic white and gold castle with tall spires and blue rooftops floating on a giant fluffy cloud island, waterfalls pouring off the edges into the sky below, flocks of birds circling the towers. Sunset sky painted in pink, orange and lavender, sun rays bursting between clouds. Wide establishing shot from slightly below, epic sense of scale. Anime key visual, Studio Ghibli-inspired, vibrant detailed background art.`;
-async function artDirect(idea,ms=7000){
+async function artDirect(idea,ms=7000,max=200){
  if(!OWN_IMG)return null;
  const ctrl=new AbortController(),t=setTimeout(()=>ctrl.abort(),ms);
  try{
   const r=await fetch(`${OWN_IMG}/chat`,{method:"POST",headers:{"Content-Type":"application/json"},signal:ctrl.signal,
-   body:JSON.stringify({max_tokens:200,messages:[{role:"system",content:ART_SYS},{role:"user",content:`Idea: ${idea}`}]})});
+   body:JSON.stringify({max_tokens:max,messages:[{role:"system",content:ART_SYS},{role:"user",content:`Idea: ${idea}`}]})});
   if(!r.ok)return null;
   const rd=r.body.getReader(),dec=new TextDecoder();let buf="",out="";
   for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
@@ -769,14 +875,48 @@ async function artDirect(idea,ms=7000){
   return out.length>30&&out.length<1400?out:null;
  }catch{return null}finally{clearTimeout(t)}
 }
-async function smartImgPrompt(p){
+async function smartImgPrompt(p,tier=imgTier(p)){
  const simple=buildImgPrompt(p);
  if(/\b(logo|icon|emblem)\b/i.test(p))return simple; // logos stay clean and simple
  const idea=explainSlang(p);
- const rich=await artDirect(idea);
+ const max=tier==="max";
+ const rich=await artDirect(max?idea+(S.imgStyle==="realistic"||/realistic|real life|photo|lifelike/i.test(p)?" (make it look like a real photograph)":" (very detailed)"):idea,max?14000:7000,max?320:200);
  if(!rich)return simple;
  const st=STYLES.find(x=>x[0]===S.imgStyle&&x[2]);
- return [rich,st?st[2]:"","masterpiece, highly detailed, sharp focus, beautiful composition"].filter(Boolean).join(", ").slice(0,1400);
+ return [rich,st&&!max?st[2]:st&&st[0]!=="realistic"?st[2]:"",max?"":"highly detailed, sharp focus, beautiful composition"].filter(Boolean).join(", ").slice(0,1400);
+}
+// Picture editing: shrink each photo to fit 512x512 (the model's limit) and send it with the instruction
+async function toEditBlob(src){
+ const im=new Image();im.crossOrigin="anonymous";im.src=src;await im.decode();
+ const k=Math.min(1,512/Math.max(im.naturalWidth,im.naturalHeight)),w=Math.max(16,Math.round(im.naturalWidth*k)),h=Math.max(16,Math.round(im.naturalHeight*k));
+ const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(im,0,0,w,h);
+ return {blob:await new Promise(r=>c.toBlob(r,"image/jpeg",.92)),ratio:im.naturalWidth/im.naturalHeight};
+}
+async function editImage(srcs,instruction){
+ const f=new FormData();f.append("prompt",instruction);let ratio=1;
+ for(let i=0;i<srcs.length;i++){const {blob,ratio:r}=await toEditBlob(srcs[i]);if(i===0)ratio=r;f.append("image"+i,blob,"photo"+i+".jpg")}
+ const long=1024,W=ratio>=1?long:Math.round(long*ratio/16)*16,H=ratio>=1?Math.round(long/ratio/16)*16:long;
+ f.append("width",String(W));f.append("height",String(H));
+ const ctrl=new AbortController();stopFn=()=>ctrl.abort();
+ let r;try{r=await withTimeout(fetch(`${OWN_IMG}/edit`,{method:"POST",body:f,signal:ctrl.signal}),150000)}
+ catch(e){throw Object.assign(new Error("edit"),{kind:ctrl.signal.aborted?"stopped":"timeout"})}
+ if(r.status===429)throw Object.assign(new Error("daily"),{kind:"daily"});
+ if(!r.ok){let m="";try{m=(await r.json()).error}catch{}throw Object.assign(new Error(m||"I couldn't edit that picture. Try again."),{kind:"edit"})}
+ const b=await r.blob();
+ return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(b)});
+}
+// A picture critic: looks at the finished picture, finds mistakes, and writes a better prompt to fix them
+async function reviewImage(src,idea){
+ if(!OWN_IMG)return null;
+ try{
+  const ask=`You are a strict art critic checking a picture made by an AI. The user asked for: "${idea.slice(0,400)}". Look closely. Does it show everything they asked for (right subject, number of things, colors, style, setting)? Are there mistakes like extra or missing fingers or limbs, warped faces or eyes, melted or merged objects, garbled text, or a fake plastic look? Reply with ONLY JSON like {"score":8,"problems":"short list","prompt":"an improved 60 to 120 word picture prompt that keeps everything the user asked for and fixes the problems"}. Score 1 to 10, where 10 is perfect.`;
+  const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"vision",max_tokens:320,messages:[{role:"user",content:[{type:"text",text:ask},{type:"image_url",image_url:{url:src}}]}]})}),35000);
+  if(!r.ok)return null;
+  const t=await r.text();let o="";for(const l of t.split("\n")){const d=l.trim().replace(/^data:\s*/,"");if(!d||d==="[DONE]")continue;try{o+=JSON.parse(d).choices?.[0]?.delta?.content||""}catch{}}
+  const m=o.match(/\{[\s\S]*\}/);if(!m)return null;
+  const j=JSON.parse(m[0]);const score=+j.score;
+  return isFinite(score)?{score,problems:String(j.problems||""),prompt:String(j.prompt||"").trim()}:null;
+ }catch{return null}
 }
 function buildImgPrompt(p){
  p=explainSlang(p);
@@ -792,6 +932,8 @@ function buildImgPrompt(p){
  parts.push("highly detailed, beautiful composition, high quality");
  return parts.filter(Boolean).join(", ").slice(0,600);
 }
+// asks to change a photo: "make it nighttime", "add a hat", "remove the background", "turn me into a cartoon"
+const PHOTO_EDIT_RE=/^(please\s+|pls\s+)?(can you\s+|could you\s+)?(edit|make|change|add|put|remove|erase|delete|replace|turn|give|swap|recolor|colou?r|paint|fix|restyle|transform|convert|place|dress)\b|\b(edit (this|it|the|my)|make (it|this|him|her|me|them)|turn (it|this|him|her|me|them) into|into an? (anime|cartoon|painting|sketch|statue|lego|pixar|roblox))\b/i;
 const EDIT_RE=/^(make|change|add|now|but|turn|give|put|remove|try|redo|do it|can you make)\b|\b(instead|again|bigger|smaller|darker|brighter|more|less|cuter|realistic|cartoon)\b/i;
 const cleanImgPrompt=t=>{
  const m=t.match(IMG_RE),noun=m&&m[7];
@@ -819,31 +961,69 @@ async function send(text,opt={}){
  const prev=cur?.messages[cur.messages.length-1];
  let tool=opt.tool||((imgMode||IMG_RE.test(text))?"image":null),imgPrompt=opt.imgPrompt||null;
  if(!tool&&prev?.image&&prev.alt&&text.length<140&&EDIT_RE.test(text)){tool="image";imgPrompt=`${prev.alt}, ${text}`}
+ // real photo editing: an attached photo + "make it…", or changing the last picture it made
+ let editSrc=null;
+ if(OWN_IMG&&!opt.tool){
+  if(att?.images?.length&&(PHOTO_EDIT_RE.test(text)||imgMode||IMG_RE.test(text)))editSrc=att.images.slice(0,4);
+  else if(!att&&prev?.image&&/^data:image|^blob:|^https?:/.test(prev.image)&&text.length<200&&(PHOTO_EDIT_RE.test(text)||EDIT_RE.test(text))&&!IMG_RE.test(text))editSrc=[prev.image];
+  if(editSrc)tool="edit";
+ }
  if(!cur){cur={id:uid(),title:text.slice(0,50),messages:[]};chats.unshift(cur)}
- const um={role:"user",content:text};if(tool)um.tool=tool;if(att){um.files=att.meta;um.fileText=att.text;tool=null;if(att.images?.length){um.imgKey=uid();IMG_CACHE.set(um.imgKey,att.images)}}if(imgPrompt)um.imgPrompt=imgPrompt;
+ const um={role:"user",content:text};if(tool)um.tool=tool;if(att){um.files=att.meta;um.fileText=att.text;if(tool!=="edit")tool=null;if(att.images?.length){um.imgKey=uid();IMG_CACHE.set(um.imgKey,att.images)}}if(imgPrompt)um.imgPrompt=imgPrompt;
  cur.messages.push(um);
  const bot={role:"assistant",content:""};cur.messages.push(bot);
  $("#input").value="";grow();setBusy(true);saveChats();renderList();renderChat();closeSide();
  try{
   const quick=!tool&&!att&&quickReply(text);
   if(quick)await typeOut(bot,quick);
+  else if(tool==="edit"){
+   need(HD_COST);
+   const t0=Date.now();let label="";const say=l=>{label=l;bot.status=l;paintLast(bot)};
+   const tick=setInterval(()=>{if(!busy||!bot.status){clearInterval(tick);return}const sec=Math.round((Date.now()-t0)/1000);if(sec>=3){bot.status=label+" · "+sec+"s";paintLast(bot)}},1000);
+   try{
+    say("Looking at your picture");
+    let ask=text;
+    // turn short or slangy asks into a clear edit instruction
+    if(ask.split(/\s+/).length<4||/\b(it|this|that)\b/i.test(ask))try{const better=await quickAsk(`Rewrite this picture-editing request as one clear instruction for an image editing AI (max 40 words). Keep exactly what the user wants, don't add new ideas. Request: "${ask}". Reply with only the instruction.`,80);if(better&&better.length>5&&better.length<400)ask=better.replace(/^["']|["']$/g,"")}catch{}
+    say("Editing your picture (this can take up to a minute)");
+    bot.image=await editImage(editSrc,ask);
+   }finally{clearInterval(tick)}
+   bot.alt=text;bot.edited=true;bot.status="";
+   gdb.put({id:uid(),src:bot.image,prompt:"Edit: "+text,style:"edit",size:"",t:Date.now()}).catch(()=>{});
+   bot.content="Here's your edited picture! Want to change anything else? 🎨";
+   spend(HD_COST);setImgMode(false);
+  }
   else if(tool==="image"){
-   need(imgCost());
-   bot.status="Creating image";paintLast(bot);
-   const p=imgPrompt||cleanImgPrompt(text);
-   bot.status="Planning your picture";paintLast(bot);const fp=await smartImgPrompt(p);bot.status=S.imgHD?"Drawing in HD (this takes a bit longer)":"Drawing";paintLast(bot);
-   bot.image=await makeImage(fp);bot.alt=p;bot.status="";
+   const p=imgPrompt||cleanImgPrompt(text),tier=imgTier(p);
+   need(imgCost(p));
+   const t0=Date.now();let label="";const say=l=>{label=l;bot.status=l;paintLast(bot)};
+   const tick=setInterval(()=>{if(!busy||!bot.status){clearInterval(tick);return}const sec=Math.round((Date.now()-t0)/1000);if(sec>=3){bot.status=label+" · "+sec+"s";paintLast(bot)}},1000);
+   try{
+    say(tier==="max"?"Planning a detailed picture":"Planning your picture");const fp=await smartImgPrompt(p,tier);
+    say(tier==="max"?"Drawing in high detail (best quality takes about a minute)":"Drawing");
+    let img=await makeImage(fp,null,tier);
+    if(tier==="max"){
+     say("Checking the picture for mistakes");const rv=await reviewImage(img,p);
+     if(rv&&rv.score<7&&rv.prompt.length>40){
+      say(rv.problems?`Found a mistake (${rv.problems.split(/[,;.]/)[0].trim().toLowerCase().slice(0,50)}), drawing it again`:"Fixing a few details, drawing it again");
+      try{img=await makeImage(rv.prompt.slice(0,1400),null,"max")}catch(e){if(e.kind==="stopped"||e.kind==="daily")throw e}
+     }
+    }
+    bot.image=img;
+   }finally{clearInterval(tick)}
+   bot.alt=p;bot.status="";
    gdb.put({id:uid(),src:bot.image,prompt:p,style:S.imgStyle,size:S.imgSize,t:Date.now()}).catch(()=>{});
    bot.content=imgPrompt?"Here's the new version! Want any other changes? 🎨":`Here's your image of **${p.replace(/\*/g,"")}**. Want changes? Just tell me, like "make it blue". 🎨`;
-   spend(imgCost());setImgMode(false);
+   spend(imgCost(p));setImgMode(false);
   }else{
    const hasImg=!!(cur.messages[cur.messages.length-2]?.imgKey&&IMG_CACHE.has(cur.messages[cur.messages.length-2].imgKey));
    const m=routeModel(text,hasImg);need(m.cost);curMode=m.mode||"fast";curProvider=m.custom||null;
    bot.status="Reading your message";paintLast(bot);
    let web="",rawOut="";
-   if(wantsWeb(text)){
-    bot.status=`Searching the web for “${searchQuery(text).slice(0,60)}”`;paintLast(bot);
-    try{const res=await webSearch(text);if(res.length){bot.sources=res;web=webContext(res);
+   const deepR=(agent().id==="research"||S.webSearch==="on"||opt.forceWeb||DEEP_RE.test(text))&&text.length>12;
+   if(wantsWeb(text)||opt.forceWeb){
+    bot.status=deepR?"Planning the research":`Searching the web for “${searchQuery(text).slice(0,60)}”`;paintLast(bot);
+    try{const res=deepR?await deepResearch(text,st=>{bot.status=st;paintLast(bot)}):await webSearch(text);if(res.length){bot.sources=res;web=webContext(res);
      bot.status=`Reading ${res.length} source${res.length>1?"s":""}: ${[...new Set(res.map(r=>r.site))].join(", ")}`;paintLast(bot);await new Promise(r=>setTimeout(r,500))}
      else{bot.status="Nothing useful found, answering from what I know";paintLast(bot)}}catch{}
    }
@@ -869,11 +1049,32 @@ async function send(text,opt={}){
    if(calc.length)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n(Exact calculator results you can trust: "+calc.join("; ")+". Use these numbers; show the steps but make sure your final answer matches.)"};
    // the latest photos go along as real images for the vision model
    if(hasImg){const pics=IMG_CACHE.get(cur.messages[cur.messages.length-2].imgKey);const L=history.length-1;history[L]={role:"user",content:[{type:"text",text:history[L].content},...pics.map(u=>({type:"image_url",image_url:{url:u}}))]}}
-   await streamChat([{role:"system",content:systemPrompt(m)+(opt.voice?VOICE_NOTE:"")+chatRules(cur)+(history.length<=3?EXAMPLE_NOTE:"")},...history],
-    raw=>{bot.status="";rawOut=raw;bot.content=clean(hideDraw(raw));paintLast(bot);voiceTap?.(bot.content)},
-    ()=>{});
+   const sys=systemPrompt(m)+(opt.voice?VOICE_NOTE+(vStyle().note?"\nVOICE STYLE: "+vStyle().note:""):"")+chatRules(cur)+vaultContext(text)+(history.length<=3?EXAMPLE_NOTE:"");
+   typeReset(bot);
+   const show=raw=>{bot.status="";rawOut=raw;bot.content=clean(hideDraw(raw));typeTo(bot);voiceTap?.(bot.content)};
+   if(agent().team&&!opt.voice){
+    // TEAM MODE: helpers prepare notes, the lead writes the answer, the reviewer checks it
+    const ids=pickTeam(text),lead=AGENTS.find(a=>a.id===ids[ids.length-1]),helpers=ids.slice(0,-1).map(id=>AGENTS.find(a=>a.id===id));
+    bot.team=[];const keep=s=>String(s||"").replace(/\[\[\s*(draw|next)\s*:[^\]]*\]\]/gi,"").trim();
+    for(const h of helpers){
+     bot.status=`${h.name} is working on it`;paintLast(bot);
+     let notes="";await streamChat([{role:"system",content:sys+`\n\n${h.prompt}\n\nYou are one member of a TEAM. Do NOT write the final answer. Write short, factual notes (bullet points, max 180 words) that will help the ${lead.name} write the best answer. Include key facts with their source numbers.`},...history],r=>{notes=r},()=>{});
+     bot.team.push({who:h.name,text:keep(notes)});
+    }
+    const teamNotes=bot.team.length?"\n\nNOTES FROM YOUR TEAMMATES (use them):\n"+bot.team.map(t=>`${t.who}:\n${t.text}`).join("\n\n"):"";
+    bot.status=`${lead.name} is writing the answer`;paintLast(bot);
+    await streamChat([{role:"system",content:sys+`\n\n${lead.prompt}\n\nYou are the lead of a TEAM of AI agents.`+teamNotes},...history],show,()=>{});
+    const draft=rawOut;bot.team.push({who:lead.name,text:"Wrote the answer."});
+    bot.status="Review Agent is checking the answer";paintLast(bot);
+    let review="";
+    try{await streamChat([{role:"system",content:"You are the REVIEW AGENT on a team. Check the draft answer for mistakes, missing parts, unclear wording or anything unsafe. If it is already good, reply with exactly: APPROVED. Otherwise reply with the complete improved answer only (same language and format, keep any [[draw: ...]] and [[next: ...]] lines)."},{role:"user",content:`Question:\n${text}\n\nDraft answer:\n${draft}`}],r=>{review=r},()=>{})}catch{}
+    if(review&&!/^\s*APPROVED\b/i.test(review)&&review.length>draft.length*0.5){show(review);bot.team.push({who:"Review Agent",text:"Found things to improve and polished the answer."})}
+    else bot.team.push({who:"Review Agent",text:"Checked it. Looks good!"});
+    bot.status="";
+   }else await streamChat([{role:"system",content:sys},...history],show,()=>{});
+   await typeDone();TYPE.bot=null;
    clearInterval(tick);if(m.deep)bot.thought=Math.round((Date.now()-t0)/1000);
-   spend(m.cost);bot.ai=true;
+   spend(agent().team&&!opt.voice?m.cost*2:m.cost);bot.ai=true;
    // Phobos asked to draw a picture for its answer
    const nx=rawOut.match(NEXT_RE);
    bot.next=nx?nx[1].split("|").map(x=>x.trim().replace(/^["'\d.\-\s]+|["']$/g,"")).filter(x=>x.length>2&&x.length<80).slice(0,3):null;
@@ -882,9 +1083,9 @@ async function send(text,opt={}){
    if(dm){
     bot.content=clean(hideDraw(rawOut));
     const want=dm[1].trim().slice(0,500);
-    if(want&&creditsLeft()>=imgCost()){
+    if(want&&creditsLeft()>=imgCost(want)){
      try{bot.status="";bot.drawing=true;renderChat();
-      bot.image=await makeImage(await smartImgPrompt(want),{});bot.alt=want;bot.imgTop=true;spend(imgCost());
+      bot.image=await makeImage(await smartImgPrompt(want),{},imgTier(want));bot.alt=want;bot.imgTop=true;spend(imgCost(want));
       gdb.put({id:uid(),src:bot.image,prompt:want,style:S.imgStyle,size:S.imgSize,t:Date.now()}).catch(()=>{});
      }catch{}
      bot.drawing=false;
@@ -892,13 +1093,14 @@ async function send(text,opt={}){
    }
   }
  }catch(e){
-  bot.status="";bot.fact="";
+  bot.status="";bot.fact="";typeReset(null);
   if(e.kind!=="stopped")logError(e.kind||"error",e.message,tool==="image"?"picture":"chat");
   if(e.partial)bot.content=clean(e.partial);
   const k=e.kind;
   if(k==="provider"){bot.content=`Your AI provider **${curProvider?.name||""}** said no: ${e.message}${e.status===401||e.status===403?"\n\nCheck the API key in Settings → Developer tools → AI providers.":""}`;bot.failed=true}
   else if(k==="credits"){bot.content=`You've used today's credits. They refill at midnight. 🌙\n\nWant more? **Pro** gives you 1,000 credits a day, and **Ultra** is unlimited.`;bot.upgrade=true}
   else if(k==="stopped"){if(!bot.content)bot.content="*(Stopped)*"}
+  else if(k==="edit"){bot.content=e.message+" 🖼️";bot.failed=true}
   else if(!bot.content){
    if(k==="daily")bot.content=tool==="image"?"Orthosie's free picture power for today is used up. It refills at 6 PM Central. Try again then!":"Orthosie's free AI power for today is used up. It refills at 6 PM Central. Try again then!";
    else if(k==="blocked")bot.content="I can't make that picture. Try a different idea!";
@@ -920,10 +1122,10 @@ function retry(){
 // ================= read aloud =================
 let speakingBtn=null;
 function speak(i,btn){
- if(speakingBtn){const was=speakingBtn;ttsStop();was.textContent="Read aloud";speakingBtn=null;if(was===btn)return}
+ if(speakingBtn){const was=speakingBtn;ttsStop();was.classList.remove("on");was.setAttribute("aria-label","Read aloud");speakingBtn=null;if(was===btn)return}
  const text=cur?.messages[i]?.content;if(!String(text||"").trim())return;
- ttsUnlock();speakingBtn=btn;btn.textContent="Stop reading";
- TTS.onStart=null;TTS.onIdle=()=>{if(speakingBtn===btn){btn.textContent="Read aloud";speakingBtn=null}};
+ ttsUnlock();speakingBtn=btn;btn.classList.add("on");btn.setAttribute("aria-label","Stop reading");
+ TTS.onStart=null;TTS.onIdle=()=>{if(speakingBtn===btn){btn.classList.remove("on");btn.setAttribute("aria-label","Read aloud");speakingBtn=null}};
  ttsAdd(text);
 }
 
@@ -939,13 +1141,40 @@ function toggleMic(){
  rec.onend=()=>{rec=null;$("#mic").classList.remove("on");$("#mic").setAttribute("aria-label","Voice typing")};
  try{rec.start();$("#mic").classList.add("on");$("#mic").setAttribute("aria-label","Stop voice typing")}catch{rec=null}
 }
-if(SR){$("#mic").hidden=false;$("#mic").onclick=toggleMic}
+// voice typing through our server (works in every browser); the browser's own speech typing is the backup
+let dict=null;
+async function toggleDictate(){
+ const mic=$("#mic"),box=$("#input");
+ if(dict){dict.stop();return}
+ let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
+ catch(e){if(SR){toggleMic();return}toast("Allow the microphone to use voice typing");return}
+ const mime=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(t=>MediaRecorder.isTypeSupported?.(t))||"";
+ const r=new MediaRecorder(stream,mime?{mimeType:mime}:undefined),chunks=[];
+ const AC=window.AudioContext||window.webkitAudioContext,ac=new AC(),an=ac.createAnalyser();ac.createMediaStreamSource(stream).connect(an);an.fftSize=1024;const buf=new Float32Array(1024);
+ let spoke=false,last=performance.now(),noise=0;const t0=performance.now(),ph=box.placeholder;
+ const timer=setInterval(()=>{an.getFloatTimeDomainData(buf);let q=0;for(const v of buf)q+=v*v;const rms=Math.sqrt(q/1024),now=performance.now();
+  if(now-t0<300){noise=Math.max(noise,rms);return}
+  if(rms>Math.max(0.012,noise*2.2)){spoke=true;last=now}
+  const sec=Math.round((now-t0)/1000);box.placeholder=`Listening… ${sec}s (tap the mic to stop)`;
+  if((spoke&&now-last>2500)||now-t0>90000)r.stop()},100);
+ dict={stop:()=>{try{r.state!=="inactive"&&r.stop()}catch{}}};
+ r.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+ r.onstop=async()=>{clearInterval(timer);stream.getTracks().forEach(t=>t.stop());ac.close?.();dict=null;mic.classList.remove("on");mic.setAttribute("aria-label","Voice typing");
+  if(!spoke){box.placeholder=ph;return}
+  box.placeholder="Turning your voice into text…";mic.disabled=true;
+  try{const t=await vTranscribe(new Blob(chunks,{type:r.mimeType||mime||"audio/webm"}),S.lang&&S.lang!=="auto"?S.lang:null);
+   if(t){box.value=(box.value?box.value.replace(/\s*$/," "):"")+t;grow();box.focus()}else toast("I didn't catch that. Try again.")}
+  catch{toast("Voice typing isn't working right now")}
+  finally{mic.disabled=false;box.placeholder=ph}};
+ r.start(250);mic.classList.add("on");mic.setAttribute("aria-label","Stop voice typing");box.placeholder="Listening… (tap the mic to stop)";
+}
+if(OWN_IMG&&window.MediaRecorder&&navigator.mediaDevices?.getUserMedia){$("#mic").hidden=false;$("#mic").onclick=toggleDictate}
+else if(SR){$("#mic").hidden=false;$("#mic").onclick=toggleMic}
 // ================= voice mode (talk with Phobos, like ChatGPT voice) =================
 const VOICE_NOTE=`\n\nVOICE MODE: The user is TALKING to you out loud and your answer will be read aloud by a voice. Reply like a friendly person talking: usually 1 to 4 short sentences, natural and warm. No markdown, no bullet lists, no headings, no tables, no emojis, no links. Don't read out code; if they need code, say you'll put it in the chat and give a one-sentence summary. Spell numbers the way you'd say them when that sounds better. Do NOT add a [[next: ...]] line in voice mode.`;
 let voiceTap=null;
-const V={on:false,state:"",rec:null,muted:false,spokenUpto:0,doneText:false,noSpeech:0,silence:0};
 function speakable(t){
- return String(t||"").replace(/```[\s\S]*?```/g," I put the code in the chat. ").replace(/`([^`]+)`/g,"$1")
+ return String(t||"").replace(ART_RE," I put it in the side panel. ").replace(/```[\s\S]*?```/g," I put the code in the chat. ").replace(/`([^`]+)`/g,"$1")
   .replace(/!\[[^\]]*\]\([^)]+\)/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\[\d+\]/g,"")
   .replace(/^#+\s*/gm,"").replace(/^\s*[-*•]\s+/gm,"").replace(/^\s*\d+\.\s+/gm,"").replace(/[*_~>|#]/g,"")
   .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu,"").replace(/\s+/g," ").trim();
@@ -954,20 +1183,70 @@ const FEM=/aria|jenny|zira|samantha|ava|emma|michelle|libby|sonia|natasha|susan|
 const MALE=/guy|davis|david|mark|ryan|christopher|eric|andrew|brian|daniel|george|james|tom|alex|fred|male|roger|steffan|william/i;
 // Each voice is a real human-sounding AI voice (Deepgram Aura) on our server; the browser voice is only a backup.
 const VOICES=[
- {id:"asteria",name:"Asteria",g:"f",acc:"American",desc:"Warm and friendly",c:["#ffb38a","#ff6b9a"],want:FEM,lang:/en-US/i,pitch:1.06,rate:1.03,hi:"Hi, I'm Asteria! Ready when you are."},
- {id:"luna",name:"Luna",g:"f",acc:"American",desc:"Soft and calm",c:["#c6b6ff","#7b6cff"],want:FEM,lang:/en-US/i,pitch:1.02,rate:.96,hi:"Hi there, I'm Luna. I'm here whenever you need me."},
- {id:"stella",name:"Stella",g:"f",acc:"American",desc:"Bright and cheerful",c:["#9ef0ff","#3a9bff"],want:FEM,lang:/en-US/i,pitch:1.14,rate:1.05,hi:"Hey! I'm Stella. Ask me anything!"},
- {id:"athena",name:"Athena",g:"f",acc:"British",desc:"Clear and confident",c:["#ffe08a","#d98a2f"],want:FEM,lang:/en-GB/i,pitch:1,rate:1,hi:"Hello, I'm Athena. How can I help today?"},
- {id:"hera",name:"Hera",g:"f",acc:"American",desc:"Smooth and mature",c:["#f7a8d8","#b24a8f"],want:FEM,lang:/en-US/i,pitch:.95,rate:.98,hi:"Hi, I'm Hera. What's on your mind?"},
- {id:"orion",name:"Orion",g:"m",acc:"American",desc:"Deep and calm",c:["#5b8cff","#2a3f9e"],want:MALE,lang:/en-US/i,pitch:.88,rate:.98,hi:"Hey, I'm Orion. Let's take it easy."},
- {id:"arcas",name:"Arcas",g:"m",acc:"American",desc:"Upbeat and energetic",c:["#ffd36b","#ff7a2f"],want:MALE,lang:/en-US/i,pitch:1.08,rate:1.1,hi:"Yo, I'm Arcas! What are we doing today?"},
- {id:"perseus",name:"Perseus",g:"m",acc:"American",desc:"Friendly and casual",c:["#8ee6a8","#2f9e5b"],want:MALE,lang:/en-US/i,pitch:1,rate:1.02,hi:"Hey, I'm Perseus. What's up?"},
- {id:"angus",name:"Angus",g:"m",acc:"Irish",desc:"Warm Irish accent",c:["#a8f0d0","#1f8a70"],want:MALE,lang:/en-(IE|GB)/i,pitch:.97,rate:1,hi:"Hello there, I'm Angus. Grand to meet you!"},
- {id:"orpheus",name:"Orpheus",g:"m",acc:"American",desc:"Storyteller",c:["#d0b0ff","#5a3fa0"],want:MALE,lang:/en-US/i,pitch:.94,rate:.97,hi:"Hi, I'm Orpheus. Want to hear a story?"},
- {id:"helios",name:"Helios",g:"m",acc:"British",desc:"Smart British accent",c:["#7ee0c3","#2f6f9e"],want:MALE,lang:/en-GB/i,pitch:.96,rate:1,hi:"Hello, I'm Helios. What shall we talk about?"},
- {id:"zeus",name:"Zeus",g:"m",acc:"American",desc:"Strong and bold",c:["#ffb08a","#9e2f2f"],want:MALE,lang:/en-US/i,pitch:.85,rate:.97,hi:"I'm Zeus. Let's do something legendary."}
+ {id:"thalia",name:"Thalia",g:"f",acc:"American",desc:"Clear and confident",c:["#ffb38a","#ff6b9a"],want:FEM,lang:/en-US/i,pitch:1.04,rate:1.02,hi:"Hi, I'm Thalia. Ready when you are."},
+ {id:"andromeda",name:"Andromeda",g:"f",acc:"American",desc:"Casual and chill",c:["#9ef0ff","#3a9bff"],want:FEM,lang:/en-US/i,pitch:1.05,rate:1.03,hi:"Hey, I'm Andromeda. What's up?"},
+ {id:"helena",name:"Helena",g:"f",acc:"American",desc:"Kind and caring",c:["#f7a8d8","#b24a8f"],want:FEM,lang:/en-US/i,pitch:1,rate:.98,hi:"Hi, I'm Helena. I'm here to help."},
+ {id:"luna",name:"Luna",g:"f",acc:"American",desc:"Soft and friendly",c:["#c6b6ff","#7b6cff"],want:FEM,lang:/en-US/i,pitch:1.02,rate:.97,hi:"Hi there, I'm Luna."},
+ {id:"cora",name:"Cora",g:"f",acc:"American",desc:"Smooth and calm",c:["#ffe08a","#d98a2f"],want:FEM,lang:/en-US/i,pitch:.98,rate:.98,hi:"Hello, I'm Cora."},
+ {id:"pandora",name:"Pandora",g:"f",acc:"British",desc:"Smart British accent",c:["#a8f0d0","#1f8a70"],want:FEM,lang:/en-GB/i,pitch:1,rate:1,hi:"Hello, I'm Pandora. Lovely to meet you."},
+ {id:"apollo",name:"Apollo",g:"m",acc:"American",desc:"Confident and relaxed",c:["#8ee6a8","#2f9e5b"],want:MALE,lang:/en-US/i,pitch:1,rate:1.02,hi:"Hey, I'm Apollo. What are we doing today?"},
+ {id:"arcas",name:"Arcas",g:"m",acc:"American",desc:"Natural and smooth",c:["#5b8cff","#2a3f9e"],want:MALE,lang:/en-US/i,pitch:.95,rate:1,hi:"Hey, I'm Arcas. Let's get into it."},
+ {id:"aries",name:"Aries",g:"m",acc:"American",desc:"Warm and upbeat",c:["#ffd36b","#ff7a2f"],want:MALE,lang:/en-US/i,pitch:1.04,rate:1.05,hi:"Yo, I'm Aries! What's going on?"},
+ {id:"orion",name:"Orion",g:"m",acc:"American",desc:"Easygoing",c:["#7ee0c3","#2f6f9e"],want:MALE,lang:/en-US/i,pitch:.92,rate:.98,hi:"Hey, I'm Orion."},
+ {id:"hermes",name:"Hermes",g:"m",acc:"American",desc:"Expressive storyteller",c:["#d0b0ff","#5a3fa0"],want:MALE,lang:/en-US/i,pitch:.96,rate:.99,hi:"Hi, I'm Hermes. Want to hear something cool?"},
+ {id:"draco",name:"Draco",g:"m",acc:"British",desc:"British accent",c:["#ffb08a","#9e2f2f"],want:MALE,lang:/en-GB/i,pitch:.95,rate:1,hi:"Hello, I'm Draco. What shall we talk about?"}
 ];
-const OLD_VOICE={nova:"asteria",blaze:"arcas",sage:"helios"};
+const ES_VOICES=[
+ {id:"celeste",name:"Celeste",g:"f",acc:"Español",desc:"Clara y amable",c:["#ffb38a","#ff6b9a"]},
+ {id:"estrella",name:"Estrella",g:"f",acc:"Español",desc:"Alegre y natural",c:["#ffe08a","#d98a2f"]},
+ {id:"carina",name:"Carina",g:"f",acc:"Español",desc:"Tranquila",c:["#c6b6ff","#7b6cff"]},
+ {id:"diana",name:"Diana",g:"f",acc:"Español",desc:"Profesional",c:["#a8f0d0","#1f8a70"]},
+ {id:"selena",name:"Selena",g:"f",acc:"Español",desc:"Suave",c:["#f7a8d8","#b24a8f"]},
+ {id:"javier",name:"Javier",g:"m",acc:"Español",desc:"Cálido y seguro",c:["#5b8cff","#2a3f9e"]},
+ {id:"alvaro",name:"Álvaro",g:"m",acc:"Español",desc:"Relajado",c:["#8ee6a8","#2f9e5b"]},
+ {id:"nestor",name:"Néstor",g:"m",acc:"Español",desc:"Narrador",c:["#d0b0ff","#5a3fa0"]},
+ {id:"sirio",name:"Sirio",g:"m",acc:"Español",desc:"Energético",c:["#ffd36b","#ff7a2f"]},
+ {id:"aquila",name:"Áquila",g:"m",acc:"Español",desc:"Profundo",c:["#7ee0c3","#2f6f9e"]}
+];
+const esVoice=()=>ES_VOICES.find(v=>v.id===S.voiceEs)||ES_VOICES[0];
+// the sample line each voice reads when you tap it
+const SAMPLES={en:"While Kyle was looking at the sky, a tiny silver light blinked twice... and then it started falling, right toward him.",
+ es:"Mientras Kyle miraba el cielo, una pequeña luz plateada parpadeó dos veces... y luego empezó a caer, directo hacia él.",
+ ar:"بينما كان كايل ينظر إلى السماء، ومض ضوء فضي صغير مرتين... ثم بدأ يسقط نحوه مباشرة.",
+ fr:"Pendant que Kyle regardait le ciel, une petite lumière argentée a clignoté deux fois... puis elle a commencé à tomber, droit vers lui.",
+ de:"Während Kyle in den Himmel schaute, blinkte ein kleines silbernes Licht zweimal... und dann begann es zu fallen, direkt auf ihn zu.",
+ pt:"Enquanto Kyle olhava para o céu, uma pequena luz prateada piscou duas vezes... e então começou a cair, bem na direção dele.",
+ it:"Mentre Kyle guardava il cielo, una piccola luce argentata lampeggiò due volte... e poi iniziò a cadere, dritta verso di lui.",
+ nl:"Terwijl Kyle naar de lucht keek, knipperde een klein zilveren lichtje twee keer... en toen begon het te vallen, recht op hem af.",
+ tr:"Kyle gökyüzüne bakarken, küçük gümüş bir ışık iki kez yanıp söndü... ve sonra tam ona doğru düşmeye başladı.",
+ ru:"Пока Кайл смотрел на небо, маленький серебристый огонёк мигнул дважды... а потом начал падать прямо на него.",
+ uk:"Поки Кайл дивився на небо, маленький сріблястий вогник блимнув двічі... а потім почав падати прямо на нього.",
+ pl:"Kiedy Kyle patrzył w niebo, małe srebrne światełko mrugnęło dwa razy... a potem zaczęło spadać prosto na niego.",
+ sv:"Medan Kyle tittade upp mot himlen blinkade ett litet silverljus två gånger... och sedan började det falla, rakt mot honom.",
+ el:"Ενώ ο Κάιλ κοίταζε τον ουρανό, ένα μικρό ασημένιο φως αναβόσβησε δύο φορές... και μετά άρχισε να πέφτει, κατευθείαν πάνω του.",
+ he:"בזמן שקייל הסתכל על השמיים, אור כסוף קטן הבהב פעמיים... ואז התחיל ליפול, ישר לכיוונו.",
+ fa:"وقتی کایل به آسمان نگاه می‌کرد، یک نور نقره‌ای کوچک دو بار چشمک زد... و بعد شروع کرد به افتادن، درست به سمت او.",
+ ur:"جب کائل آسمان کی طرف دیکھ رہا تھا، ایک چھوٹی سی چاندی جیسی روشنی دو بار چمکی... اور پھر سیدھی اس کی طرف گرنے لگی۔",
+ hi:"जब काइल आसमान की ओर देख रहा था, एक छोटी सी चाँदी जैसी रोशनी दो बार टिमटिमाई... और फिर सीधे उसकी ओर गिरने लगी।",
+ bn:"কাইল যখন আকাশের দিকে তাকিয়ে ছিল, একটি ছোট রুপালি আলো দুবার জ্বলে উঠল... তারপর সোজা তার দিকে পড়তে শুরু করল।",
+ ta:"கைல் வானத்தைப் பார்த்துக்கொண்டிருந்தபோது, ஒரு சிறிய வெள்ளி ஒளி இரண்டு முறை மின்னியது... பின்னர் நேராக அவனை நோக்கி விழத் தொடங்கியது.",
+ id:"Saat Kyle menatap langit, sebuah cahaya perak kecil berkedip dua kali... lalu mulai jatuh, tepat ke arahnya.",
+ ms:"Ketika Kyle memandang ke langit, satu cahaya perak kecil berkelip dua kali... kemudian mula jatuh, terus ke arahnya.",
+ fil:"Habang nakatingin si Kyle sa langit, isang maliit na pilak na ilaw ang kumislap nang dalawang beses... at saka ito nagsimulang bumagsak, diretso sa kanya.",
+ vi:"Khi Kyle đang nhìn lên bầu trời, một đốm sáng bạc nhỏ nhấp nháy hai lần... rồi bắt đầu rơi xuống, thẳng về phía cậu.",
+ th:"ขณะที่ไคล์กำลังมองท้องฟ้า แสงสีเงินเล็ก ๆ กะพริบสองครั้ง... แล้วก็เริ่มตกลงมา ตรงมาที่เขา",
+ zh:"当凯尔望着天空时，一道小小的银光闪了两下……然后开始坠落，直直地朝他飞来。",
+ ja:"カイルが空を見上げていると、小さな銀色の光が二回またたいた……そして、まっすぐ彼のほうへ落ちてきた。",
+ ko:"카일이 하늘을 바라보고 있을 때, 작은 은빛 불빛이 두 번 깜빡였다... 그리고 곧장 그를 향해 떨어지기 시작했다.",
+ sw:"Kyle alipokuwa akitazama angani, mwanga mdogo wa fedha ulimeta mara mbili... kisha ukaanza kuanguka, moja kwa moja kumwelekea."};
+// best human-sounding voices this device has for a language (Edge "Natural" voices sound the most real)
+function deviceVoices(lang){
+ if(!("speechSynthesis" in window))return [];
+ const rank=v=>/natural|neural/i.test(v.name)?3:/online/i.test(v.name)?2:/google|premium|enhanced|siri/i.test(v.name)?1:0;
+ return speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().replace("_","-").split("-")[0]===lang||(lang==="fil"&&/^(fil|tl)/i.test(v.lang))).sort((a,b)=>rank(b)-rank(a));
+}
+const devVoice=lang=>{const vs=deviceVoices(lang),want=(S.devVoices||{})[lang];return vs.find(v=>v.voiceURI===want)||vs[0]||null};
+const OLD_VOICE={nova:"thalia",blaze:"aries",sage:"draco",asteria:"thalia",stella:"andromeda",athena:"pandora",hera:"helena",perseus:"apollo",angus:"draco",orpheus:"hermes",helios:"draco",zeus:"orion"};
 function vPersona(){const id=OLD_VOICE[S.voicePersona]||S.voicePersona;return VOICES.find(v=>v.id===id)||VOICES[0]}
 function bestVoice(p=vPersona()){
  const vs=speechSynthesis.getVoices();
@@ -980,16 +1259,16 @@ const vAvatar=v=>`<span class="vav" style="background:radial-gradient(circle at 
 // ----- speech player: plays sentences one after another, realistic server voice first -----
 const TTS={q:[],playing:false,gen:0,server:true,audio:null,onStart:null,onIdle:null};
 function ttsSplit(t){const out=[];let cur="";for(const s of t.match(/[^.!?]+[.!?]*\s*/g)||[t]){if((cur+s).length>480&&cur){out.push(cur);cur=""}cur+=s}if(cur.trim())out.push(cur);return out}
-function ttsFetch(text){
- const p=vPersona();
- return fetch(`${OWN_IMG}/speak?voice=${p.id}&text=${encodeURIComponent(text)}`).then(r=>{
+function ttsFetch(text,lang="en"){
+ const id=lang==="es"?esVoice().id:vPersona().id;
+ return fetch(`${OWN_IMG}/speak?voice=${id}${lang==="es"?"&lang=es":""}&text=${encodeURIComponent(text)}`).then(r=>{
   if(!r.ok||!/audio/.test(r.headers.get("content-type")||""))throw new Error("no voice");return r.blob()}).then(b=>b.size>200?URL.createObjectURL(b):null);
 }
 function ttsAdd(text){
  const t=speakable(text);if(!t)return;
  for(const piece of ttsSplit(t)){
   const lang=userLang()||detectLang(piece);
-  TTS.q.push({text:piece,lang,url:lang==="en"&&TTS.server&&OWN_IMG?ttsFetch(piece).catch(()=>{TTS.server=false;return null}):Promise.resolve(null)});
+  TTS.q.push({text:piece,lang,url:(lang==="en"||lang==="es")&&TTS.server&&OWN_IMG?ttsFetch(piece,lang).catch(()=>{TTS.server=false;return null}):Promise.resolve(null)});
  }
  if(!TTS.playing)ttsNext(TTS.gen);
 }
@@ -998,10 +1277,11 @@ function browserSay(text,done,lang="en"){
  if(!("speechSynthesis" in window)){done();return}
  const u=new SpeechSynthesisUtterance(text),p=vPersona();
  let v=null;
- if(lang!=="en"){const vs=speechSynthesis.getVoices().filter(x=>x.lang.toLowerCase().startsWith(lang));v=vs.find(x=>/natural|neural|online|google/i.test(x.name))||vs[0];u.lang=(LANGS.find(l=>l[0]===lang)||[])[2]||lang}
+ if(lang!=="en"){v=devVoice(lang);u.lang=(LANGS.find(l=>l[0]===lang)||[])[2]||lang}
  else v=bestVoice(p);
  if(v){u.voice=v;u.lang=v.lang}
- u.rate=(S.vSpeed||1)*(lang==="en"?p.rate:1);u.pitch=Math.max(0,Math.min(2,(S.vPitch||1)*(lang==="en"?p.pitch:1)));u.onend=u.onerror=done;speechSynthesis.speak(u);
+ const safety=setTimeout(done,Math.max(4000,text.length*120));const d2=done;done=()=>{clearTimeout(safety);d2()};
+ const vs=vStyle();u.volume=vs.vol;u.rate=(S.vSpeed||1)*vs.rate*(lang==="en"?p.rate:1);u.pitch=Math.max(0,Math.min(2,(S.vPitch||1)*vs.pitch*(lang==="en"?p.pitch:1)));u.onend=u.onerror=done;speechSynthesis.speak(u);
 }
 async function ttsNext(g){
  if(g!==TTS.gen)return;
@@ -1009,10 +1289,11 @@ async function ttsNext(g){
  if(!it){TTS.playing=false;TTS.onIdle?.();return}
  if(!TTS.playing){TTS.playing=true;TTS.onStart?.()}
  const url=await it.url;if(g!==TTS.gen)return;
+ if(V.on&&$("#vCap")){$("#vCap").textContent=it.text;$("#vCap").dir="auto"}
  const next=()=>{if(url)URL.revokeObjectURL(url);ttsNext(g)};
  if(url){
   let fell=false;const fallback=()=>{if(fell||g!==TTS.gen)return;fell=true;if(url)URL.revokeObjectURL(url);browserSay(it.text,()=>ttsNext(g),it.lang)};
-  const a=TTS.audio||(TTS.audio=new Audio());const sp=S.vSpeed||1,pt=S.vPitch||1;a.preservesPitch=pt===1;a.playbackRate=Math.max(.5,Math.min(2,sp*pt));a.onended=()=>{if(!fell){fell=true;next()}};a.onerror=fallback;a.src=url;
+  const a=TTS.audio||(TTS.audio=new Audio());const vs=vStyle(),sp=(S.vSpeed||1)*vs.rate,pt=(S.vPitch||1)*vs.pitch;a.volume=vs.vol;a.preservesPitch=pt===1;a.playbackRate=Math.max(.5,Math.min(2,sp*pt));a.onended=()=>{if(!fell){fell=true;next()}};a.onerror=fallback;a.src=url;
   try{await a.play()}catch{fallback()}
  }else browserSay(it.text,next,it.lang);
 }
@@ -1024,7 +1305,7 @@ function ttsUnlock(){ // phones only allow sound after a tap, so warm up the pla
 function vSet(state,cap){
  V.state=state;const o=$("#voice");if(!o)return;
  o.dataset.state=state;
- $("#vStatus").textContent={listening:V.muted?"Mic is off. Tap the mic to talk":"Listening…",hearing:"Listening…",thinking:"Thinking…",speaking:"Tap the circle to interrupt",idle:"Tap the circle to talk"}[state]||"";
+ $("#vStatus").textContent={listening:V.muted?"Mic is off. Tap the mic to talk":"Listening…",hearing:"Listening…",thinking:"Thinking…",speaking:"Tap the circle to interrupt",idle:"Tap the circle to talk",typing:"Microphone off · type to talk"}[state]||"";
  if(cap!==undefined)$("#vCap").textContent=cap;
 }
 function vSay(text){ttsAdd(text)}
@@ -1034,6 +1315,7 @@ function vFeed(full,final){
  if(!final){
   let chunk="",re=/[\s\S]*?([.!?]+["')\]]?\s+|\n\n)/y,mm;
   while((mm=re.exec(rest))){chunk+=mm[0];if(re.lastIndex>=rest.length)break}
+  if(!chunk&&V.spokenUpto===0){const m=rest.match(/^[^`]{28,160}?[,;:—–]\s+/);if(m)chunk=m[0]} // start talking at the first comma
   if((chunk.match(/```/g)||[]).length%2)return; // wait until a code block is finished
   if(chunk.trim().length>1){V.spokenUpto+=chunk.length;vSay(chunk)}
  }else{
@@ -1043,10 +1325,72 @@ function vFeed(full,final){
  }
 }
 function vAfterSpeech(){if(!V.on)return;setTimeout(()=>{if(V.on&&V.state!=="hearing"&&!TTS.playing)vListen()},300)}
+function vBlocked(){V.micBlocked=true;try{V.rec?.abort()}catch{};V.rec=null;const first=!V.blockTold;V.blockTold=true;vSet("typing",first?"The microphone is blocked here. Open Orthosie in Chrome or Edge (or the installed app) and tap Allow when it asks for the microphone. Or just type below.":undefined);$("#vTypeIn")?.focus()}
+function vBargeWatch(){
+ if(!V.on||S.bargeIn===false||!V.stream?.active||!V.ac)return;
+ clearInterval(V.barge);
+ const src=V.ac.createMediaStreamSource(V.stream),an=V.ac.createAnalyser();an.fftSize=1024;src.connect(an);const buf=new Float32Array(1024);let loud=0;
+ V.barge=setInterval(()=>{
+  if(!V.on||!TTS.playing){clearInterval(V.barge);try{src.disconnect()}catch{};return}
+  an.getFloatTimeDomainData(buf);let sum=0;for(const v of buf)sum+=v*v;const rms=Math.sqrt(sum/buf.length);
+  loud=rms>Math.max(0.045,(V.noise||0.01)*4)?loud+50:Math.max(0,loud-25);
+  if(loud>=350){clearInterval(V.barge);try{src.disconnect()}catch{};ttsStop();V.doneText=true;try{V.rec?.abort()}catch{};V.rec=null;vSet("hearing","");vListenRec({already:true})}
+ },50);
+}
+function vStopMic(){clearInterval(V.barge);try{V.stream?.getTracks().forEach(t=>t.stop())}catch{};V.stream=null}
+// Records your voice and turns it into text on our server (Whisper), so voice works in every browser, not just Chrome
+const CAN_REC=()=>!!(OWN_IMG&&window.MediaRecorder&&navigator.mediaDevices?.getUserMedia&&!V.noRec);
+async function vTranscribe(blob,lang=userLang()){
+ const r=await withTimeout(fetch(`${OWN_IMG}/listen${lang?"?lang="+lang:""}`,{method:"POST",headers:{"Content-Type":blob.type||"audio/webm"},body:blob}),20000);
+ if(!r.ok)throw new Error("listen "+r.status);
+ const j=await r.json();return String(j.text||"").trim();
+}
+async function vListenRec(opt={}){
+ if(!V.stream||!V.stream.active){
+  try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
+  catch(e){if(/NotAllowed|Security|NotFound|NotReadable|Abort/i.test(e.name||""))return vBlocked();V.noRec=true;return vListen()}
+ }
+ if(!V.on||V.muted){vStopMic();return}
+ const AC=window.AudioContext||window.webkitAudioContext;
+ const ac=V.ac||(V.ac=new AC());try{await ac.resume()}catch{}
+ const src=ac.createMediaStreamSource(V.stream),an=ac.createAnalyser();an.fftSize=1024;src.connect(an);
+ const buf=new Float32Array(an.fftSize);
+ const mime=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"].find(t=>MediaRecorder.isTypeSupported?.(t))||"";
+ let rec;try{rec=new MediaRecorder(V.stream,mime?{mimeType:mime}:undefined)}catch{V.noRec=true;src.disconnect();return vListen()}
+ const chunks=[];let spoke=!!opt.already,quit=false,last=performance.now(),noise=opt.already?(V.noise||0.01):0,loudMs=0;const t0=performance.now()-(opt.already?400:0);
+ const h={abort(){quit=true;try{rec.state!=="inactive"&&rec.stop()}catch{}},stop(){try{rec.state!=="inactive"&&rec.stop()}catch{}}};V.rec=h;
+ rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+ const timer=setInterval(()=>{
+  an.getFloatTimeDomainData(buf);let sum=0;for(const v of buf)sum+=v*v;const rms=Math.sqrt(sum/buf.length),now=performance.now();
+  $("#voice")?.style.setProperty("--lvl",Math.min(1,rms*12).toFixed(2));
+  if(now-t0<350){noise=Math.max(noise,rms);return}           // learn how loud the room is
+  V.noise=noise;
+  const thr=Math.max(0.012,noise*2.2);
+  if(rms>thr){loudMs+=50;last=now;if(!spoke&&loudMs>=150){spoke=true;vSet("hearing","")}}
+  if(spoke&&now-last>1300)h.stop();                           // you stopped talking
+  else if(!spoke&&now-t0>15000)h.stop();                      // nobody talked
+  else if(now-t0>60000)h.stop();
+ },50);
+ rec.onstop=async()=>{
+  clearInterval(timer);try{src.disconnect()}catch{};$("#voice")?.style.setProperty("--lvl","0");
+  if(V.rec!==h)return;V.rec=null;
+  if(quit||!V.on)return;
+  if(!spoke){if(++V.noSpeech>4){vStopMic();vSet("idle","");return}return vListenRec()}
+  vSet("thinking","…");
+  let text="";
+  try{text=await vTranscribe(new Blob(chunks,{type:rec.mimeType||mime||"audio/webm"}))}
+  catch{if(SR){V.noRec=true;vStopMic();return vListen()}vSet("listening","I couldn't hear that. Try again.");return vListen()}
+  if(!V.on)return;
+  if(!text||/^(thank you\.?|thanks for watching[.!]*|you\.?|bye\.?|\.+)$/i.test(text)){vSet("listening","I didn't catch that. Try again.");return vListenRec()}
+  V.noSpeech=0;vAsk(text);
+ };
+ rec.start(250);vSet("listening",V.state==="idle"?"":$("#vCap").textContent);
+}
 function vListen(){
  if(!V.on)return;
  if(V.muted){vSet("listening");return}
- if(!SR){vSet("idle","Your browser can't hear speech. Try Chrome or Edge, or type instead.");return}
+ if(!V.micBlocked&&CAN_REC()){try{V.rec?.abort()}catch{};V.rec=null;vListenRec();return}
+ if(V.micBlocked||!SR){const first=!V.blockTold;V.blockTold=true;vSet("typing",first?(V.micBlocked?"The microphone is blocked here. Open Orthosie in Chrome or Edge (or the installed app) and tap Allow when it asks for the microphone. Or just type below.":"Your browser can't hear speech. Try Chrome or Edge, or type below."):undefined);$("#vTypeIn")?.focus();return}
  try{V.rec?.abort()}catch{}
  // keeps listening through short pauses, then sends after you stop talking
  const r=new SR();V.rec=r;r.lang=(LANGS.find(l=>l[0]===userLang())||[])[2]||navigator.language||"en-US";r.interimResults=true;r.continuous=true;r.maxAlternatives=1;
@@ -1058,7 +1402,7 @@ function vListen(){
   heard=(fin+tmp).replace(/\s+/g," ").trim();vSet("hearing",heard);
   clearTimeout(V.silence);V.silence=setTimeout(finish,tmp?2000:1300);   // wait a little longer if you're mid-sentence
  };
- r.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){V.muted=true;vSet("listening","Allow the microphone to talk with Phobos.");$("#vMic").classList.add("off")}};
+ r.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"||e.error==="audio-capture")vBlocked()};
  r.onend=()=>{clearTimeout(V.silence);if(V.rec!==r)return;V.rec=null;if(!V.on)return;
   const said=heard.trim();
   if(said){V.noSpeech=0;vAsk(said)}
@@ -1068,7 +1412,7 @@ function vListen(){
 async function vAsk(text){
  vSet("thinking",text);
  V.spokenUpto=0;V.doneText=false;ttsStop();
- voiceTap=c=>{if(!V.on)return;vFeed(c,false);const s=speakable(c);if(s)$("#vCap").textContent=s.length>220?"…"+s.slice(-220):s};
+ voiceTap=c=>{if(!V.on)return;vFeed(c,false);if(!TTS.playing){const s=speakable(c);if(s)$("#vCap").textContent=s.length>220?"…"+s.slice(-220):s}};
  if(busy){vSet("idle","Phobos is still busy. Try again in a second.");voiceTap=null;return}
  await send(text,{voice:true});
  voiceTap=null;
@@ -1078,46 +1422,66 @@ async function vAsk(text){
  vFeed(last?.content||"Sorry, I didn't catch that.",true);
 }
 function openVoice(){
- if(!SR)toast("Your browser can't hear speech. Try Chrome or Edge for full voice mode.");
  ttsUnlock();
  if(!$("#voice")){
   const d=document.createElement("div");d.id="voice";d.setAttribute("role","dialog");d.setAttribute("aria-label","Voice mode");
-  d.innerHTML=`<div class="vtop"><span class="vbrand"><svg><use href="#logo"/></svg>Phobos voice</span><button class="vpick" id="vPickBtn" aria-haspopup="true"></button></div>
-   <div class="vsheet" id="vSheet" hidden><div class="vfil" id="vFil"><button data-vf="all" class="on">All</button><button data-vf="f">Female</button><button data-vf="m">Male</button><button data-vf="acc">Accents</button></div><div class="vgrid" id="vGrid"></div>
+  d.innerHTML=`<div class="vtop"><span class="vbrand"><svg><use href="#logo"/></svg>${esc(nm())} voice</span><button class="vpick" id="vPickBtn" aria-haspopup="true"></button></div>
+   <div class="vsheet" id="vSheet" hidden><div class="vsh" style="margin:0 0 6px">Language</div><div class="vlangs" id="vLangs"></div><div class="vfil" id="vFil"><button data-vf="all" class="on">All</button><button data-vf="f">Female</button><button data-vf="m">Male</button><button data-vf="acc">Accents</button></div><div class="vgrid" id="vGrid"></div>
+    <div class="vsh" style="margin:12px 0 6px">Style</div><div class="vfil" id="vStyles"></div>
     <label class="vsl">Speed <span id="vSpV"></span><input type="range" id="vSpeed" min="0.7" max="1.5" step="0.05"></label>
     <label class="vsl">Pitch <span id="vPtV"></span><input type="range" id="vPitch" min="0.8" max="1.25" step="0.05"></label>
-    <p class="vsh2">English uses realistic voices. Other languages use your device's voices.</p></div>
+    <p class="vsh2" id="vNote"></p><label class="vsl"><input type="checkbox" id="vBarge" style="flex:none"> Interrupt by talking (best with headphones)</label></div>
    <button class="vorb" id="vOrb" aria-label="Talk or interrupt"><span class="vring r1"></span><span class="vring r2"></span><span class="vcore"></span></button>
    <p class="vstatus" id="vStatus"></p><p class="vcap" id="vCap"></p>
+   <form class="vtype" id="vType"><input id="vTypeIn" type="text" placeholder="Type to talk…" autocomplete="off" aria-label="Type a message"><button type="submit" aria-label="Send"><svg><use href="#i-up"/></svg></button></form>
    <div class="vbar"><button class="vbtn" id="vMic" aria-label="Mute or unmute microphone"><svg><use href="#i-mic"/></svg></button><button class="vbtn vend" id="vEnd" aria-label="End voice mode"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>`;
   document.body.append(d);
   $("#vEnd").onclick=closeVoice;
+  $("#vType").onsubmit=e=>{e.preventDefault();const t=$("#vTypeIn").value.trim();if(!t)return;$("#vTypeIn").value="";try{V.rec?.abort()}catch{};V.rec=null;ttsStop();vAsk(t)};
   $("#vOrb").onclick=()=>{if(V.state==="speaking"||TTS.playing){ttsStop();V.doneText=true;vListen()}else if(V.state==="idle"||V.state==="listening"&&V.muted){V.muted=false;$("#vMic").classList.remove("off");V.noSpeech=0;vListen()}};
-  $("#vMic").onclick=()=>{V.muted=!V.muted;$("#vMic").classList.toggle("off",V.muted);if(V.muted){try{V.rec?.abort()}catch{};V.rec=null;vSet("listening")}else{V.noSpeech=0;vListen()}};
-  const fill=()=>{const p=vPersona();
-   $("#vPickBtn").innerHTML=`${vAvatar(p)}${p.name}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
-   const f=V.filter||"all",list=VOICES.filter(v=>f==="all"||(f==="acc"?v.acc!=="American":v.g===f));
-   $("#vGrid").innerHTML=list.map(v=>`<button class="vcard${v.id===p.id?" on":""}" data-voice="${v.id}">${vAvatar(v)}<b>${v.name}</b><small>${v.desc}</small><i>${v.g==="f"?"Female":"Male"} · ${v.acc}</i></button>`).join("");
+  $("#vMic").onclick=()=>{V.muted=!V.muted;$("#vMic").classList.toggle("off",V.muted);if(V.muted){try{V.rec?.abort()}catch{};V.rec=null;vStopMic();vSet("listening")}else{V.noSpeech=0;vListen()}};
+  const fill=()=>{const vl=S.vLang&&S.vLang!=="auto"?S.vLang:"en",server=vl==="en"||vl==="es",p=vl==="es"?esVoice():vPersona();
+   const dv=!server&&devVoice(vl);
+   $("#vPickBtn").innerHTML=server?`${vAvatar(p)}${p.name}${vl==="es"?" · ES":""}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`:`${vAvatar({c:["#9ef0ff","#7b6cff"]})}${esc(LANG_NAME[vl]||vl)}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+   $("#vLangs").innerHTML=LANGS.map(([c,n])=>`<button data-vlang="${c}" class="${(S.vLang||"auto")===c?"on":""}">${c==="auto"?"Auto":esc(n.replace(/\s*\(.*\)/,""))}</button>`).join("");
+   $("#vFil").hidden=!server;
+   const f=V.filter||"all",pool=vl==="es"?ES_VOICES:VOICES,list=pool.filter(v=>f==="all"||(f==="acc"?v.acc==="British":v.g===f));
+   if(server)$("#vGrid").innerHTML=list.map(v=>`<button class="vcard${v.id===p.id?" on":""}" data-voice="${v.id}">${vAvatar(v)}<b>${v.name}</b><small>${v.desc}</small><i>${v.g==="f"?(vl==="es"?"Mujer":"Female"):(vl==="es"?"Hombre":"Male")} · ${v.acc}</i></button>`).join("");
+   else{const vs=deviceVoices(vl);$("#vGrid").innerHTML=vs.length?vs.slice(0,12).map((v,k)=>`<button class="vcard${dv&&v.voiceURI===dv.voiceURI?" on":""}" data-devvoice="${esc(v.voiceURI)}">${vAvatar({c:[["#ffb38a","#ff6b9a"],["#9ef0ff","#3a9bff"],["#8ee6a8","#2f9e5b"],["#d0b0ff","#5a3fa0"]][k%4]})}<b>${esc(v.name.replace(/^(Microsoft|Google)\s+/,"").replace(/\s*\(.*$/,"").replace(/\s+Online.*$/,"").slice(0,18))}</b><small>${/natural|neural/i.test(v.name)?"Natural, very human":/online|google|premium|enhanced/i.test(v.name)?"Good quality":"Basic"}</small><i>${esc(v.lang)}</i></button>`).join(""):`<p class="vsh2" style="grid-column:1/-1;font-size:13px">This device has no ${esc(LANG_NAME[vl]||vl)} voice yet. For the most human voices, open Orthosie in Microsoft Edge on a computer. On a phone, add the language in your phone's Text-to-speech settings. You can still talk and read answers.</p>`}
+   $("#vNote").textContent=vl==="en"?"Realistic Deepgram Aura-2 voices. Tap a voice to hear it.":vl==="es"?"Voces realistas Deepgram Aura-2 en español. Toca una voz para escucharla.":"These are the best voices on your device. Natural voices sound the most human. Tap one to hear it.";
+   $("#vBarge").checked=S.bargeIn!==false;
+   $("#vStyles").innerHTML=Object.entries(VSTYLES).map(([k,v])=>`<button data-vstyle="${k}" class="${(S.vStyle||"friendly")===k?"on":""}">${v.name}</button>`).join("");
    $("#vSpeed").value=S.vSpeed||1;$("#vPitch").value=S.vPitch||1;$("#vSpV").textContent=(+(S.vSpeed||1)).toFixed(2)+"×";$("#vPtV").textContent=(+(S.vPitch||1)).toFixed(2)+"×"};
   fill();
+  $("#vStyles").onclick=e=>{const b=e.target.closest("[data-vstyle]");if(!b)return;S.vStyle=b.dataset.vstyle;saveS();fill();toast("Voice style: "+vStyle().name+". It talks this way from the next answer")};
   $("#vPickBtn").onclick=()=>{$("#vSheet").hidden=!$("#vSheet").hidden};
   $("#vFil").onclick=e=>{const b=e.target.closest("[data-vf]");if(!b)return;V.filter=b.dataset.vf;$("#vFil").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));fill()};
-  let slT=0;const slide=(k,el)=>{S[k]=+el.value;saveS();fill();clearTimeout(slT);slT=setTimeout(()=>{ttsStop();V.doneText=true;vSay("This is how I sound now.")},350)};
+  let slT=0;const slide=(k,el)=>{S[k]=+el.value;saveS();fill();};
   $("#vSpeed").oninput=e=>slide("vSpeed",e.target);$("#vPitch").oninput=e=>slide("vPitch",e.target);
-  $("#vGrid").onclick=e=>{const b=e.target.closest("[data-voice]");if(!b)return;S.voicePersona=b.dataset.voice;saveS();fill();
-   try{V.rec?.abort()}catch{};V.rec=null;ttsStop();V.doneText=true;vSay(vPersona().hi)};
+  $("#vSpeed").onchange=$("#vPitch").onchange=()=>{ttsStop();V.doneText=true;vSay("This is how I sound now.")};
+  const sample=lang=>{try{V.rec?.abort()}catch{};V.rec=null;ttsStop();V.doneText=true;
+   if(lang==="en"||lang==="es"){TTS.q.push({text:SAMPLES[lang],lang,url:OWN_IMG?ttsFetch(SAMPLES[lang],lang).catch(()=>null):Promise.resolve(null)});if(!TTS.playing)ttsNext(TTS.gen)}
+   else{TTS.playing=true;TTS.onStart?.();if($("#vCap"))$("#vCap").textContent=SAMPLES[lang]||"";browserSay(SAMPLES[lang]||"Hello",()=>{TTS.playing=false;TTS.onIdle?.()},lang)}};
+  $("#vGrid").onclick=e=>{const b=e.target.closest("[data-voice]"),d=e.target.closest("[data-devvoice]");const vl=S.vLang&&S.vLang!=="auto"?S.vLang:"en";
+   if(b){if(vl==="es")S.voiceEs=b.dataset.voice;else S.voicePersona=b.dataset.voice;saveS();fill();sample(vl);return}
+   if(d){S.devVoices={...(S.devVoices||{}),[vl]:d.dataset.devvoice};saveS();fill();sample(vl)}};
+  $("#vLangs").onclick=e=>{const b=e.target.closest("[data-vlang]");if(!b)return;S.vLang=b.dataset.vlang;saveS();V.filter="all";$("#vFil").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x.dataset.vf==="all"));fill();
+   const vl=S.vLang==="auto"?null:S.vLang;toast(vl?`Voice language: ${LANG_NAME[vl]}. Talk to it in ${LANG_NAME[vl]}!`:"Voice language: auto");if(vl)sample(vl)};
+  $("#vBarge").onchange=e=>{S.bargeIn=e.target.checked;saveS()};
+  if("speechSynthesis" in window)speechSynthesis.addEventListener?.("voiceschanged",()=>{if($("#voice")?.classList.contains("open"))fill()});
   d.addEventListener("keydown",e=>{if(e.key==="Escape"){if(!$("#vSheet").hidden)$("#vSheet").hidden=true;else closeVoice()}});
  }
- TTS.onStart=()=>{if(V.on)vSet("speaking")};
+ TTS.onStart=()=>{if(V.on){vSet("speaking");setTimeout(vBargeWatch,500)}};
  TTS.onIdle=()=>{if(V.on&&V.doneText)vAfterSpeech()};
  V.on=true;V.muted=false;V.noSpeech=0;$("#vMic").classList.remove("off");
+ try{navigator.permissions?.query({name:"microphone"}).then(p=>{V.micBlocked=p.state==="denied";p.onchange=()=>{V.micBlocked=p.state==="denied"}}).catch(()=>{})}catch{}
  $("#voice").classList.add("open");document.body.classList.add("voicing");
  ttsStop();V.doneText=true;
- vSet("speaking","");vSay(firstName()?`Hey ${firstName()}! What's up?`:"Hey! What's up?");
+ vSet("speaking","");vSay(firstName()?`Hey ${firstName()}!`:"Hey! What's up?");
  $("#vEnd").focus();
 }
 function closeVoice(){
- V.on=false;voiceTap=null;ttsStop();try{V.rec?.abort()}catch{};V.rec=null;TTS.onStart=TTS.onIdle=null;
+ V.on=false;voiceTap=null;ttsStop();try{V.rec?.abort()}catch{};V.rec=null;vStopMic();TTS.onStart=TTS.onIdle=null;
  $("#voice")?.classList.remove("open");document.body.classList.remove("voicing");renderChat();
 }
 $("#voiceBtn").onclick=openVoice;
@@ -1135,15 +1499,17 @@ const FOLLOWUPS=[["Explain it simpler","Can you explain that more simply, like I
 function msgHTML(m,i,last){
  if(m.role==="user"){
   const canEdit=!busy&&cur&&i===cur.messages.length-2;
-  return `<div class="msg user${canEdit?" edit":""}"><div class="ubody">${m.files?.length?fileChipsHTML(m.files):""}<div class="bub" dir="auto">${esc(m.content)}</div>${canEdit?`<div class="acts" style="justify-content:flex-end"><button data-edit>Edit</button></div>`:""}</div></div>`;
+  return `<div class="msg user${canEdit?" edit":""}"><div class="ubody">${m.files?.length?fileChipsHTML(m.files):""}<div class="bub" dir="auto">${esc(m.content)}</div>${canEdit?`<div class="acts" style="justify-content:flex-end"><button data-edit class="ib" title="Edit" aria-label="Edit"><svg><use href="#i-pen"/></svg></button></div>`:""}</div></div>`;
  }
  const live=last&&busy;
- const body=m.status?`<span class="shimmer">${esc(m.status)}</span>`:md(m.content);
+ const body=m.status?`<span class="shimmer">${esc(m.status)}</span>`:renderMsg(m.content,i);
  const okImg=m.image&&/^(data:image\/|https:\/\/)/.test(m.image);
  const img=okImg?`<figure class="gen"><img src="${esc(m.image)}" alt="${esc(m.alt||"Image made by Phobos")}"></figure>`:m.imgGone?`<p class="status">(This image was removed to save space.)</p>`:"";
- const acts=live?"":`<div class="acts"><button data-copy="${i}">Copy</button>${"speechSynthesis" in window?`<button data-speak="${i}">Read aloud</button>`:""}${okImg?`<a href="${esc(m.image)}" download="orthosie-image.jpg">Download</a>`:""}${last?`<button data-retry>${okImg?"New version":"Retry"}</button>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
+ const ib=(attr,icon,label)=>`<button ${attr} class="ib" title="${label}" aria-label="${label}"><svg><use href="#i-${icon}"/></svg></button>`;
+ const acts=live?"":`<div class="acts">${ib(`data-copy="${i}"`,"copy","Copy")}${"speechSynthesis" in window||OWN_IMG?ib(`data-speak="${i}"`,"speaker","Read aloud"):""}${m.ai&&!last?ib(`data-branch="${i}"`,"branch","Branch from here"):""}${m.ai&&!m.image?ib(`data-factcheck="${i}"`,"shield","Fact check")+ib(`data-vaultsave="${i}"`,"bookmark","Save to vault"):""}${okImg?`<a class="ib" href="${esc(m.image)}" download="orthosie-image.jpg" title="Download" aria-label="Download"><svg><use href="#i-dl"/></svg></a>`:""}${okImg?ib(`data-editimg="${i}"`,"pen","Edit this picture"):""}${last?ib("data-retry","redo",okImg?"New version":"Retry"):""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
+ const teamHTML=m.team?.length&&!m.status?`<details class="teamlog"><summary>How the team worked (${m.team.length} steps)</summary>${m.team.map(t=>`<div><b>${esc(t.who)}</b><p>${esc(t.text).slice(0,900)}</p></div>`).join("")}</details>`:"";
  const drawing=m.drawing?`<div class="drawph"><span class="shimmer">Drawing a picture for you…</span></div>`:"";
- return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}" dir="auto">${body}</div>${m.imgTop?"":img}${m.imgTop?"":drawing}${m.status?"":sourcesHTML(m.sources)}${acts}</div></div>`;
+ return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}" dir="auto">${body}</div>${m.imgTop?"":img}${m.imgTop?"":drawing}${m.status?"":sourcesHTML(m.sources)}${teamHTML}${acts}</div></div>`;
 }
 function renderChat(){
  const ms=cur?cur.messages:[];
@@ -1154,11 +1520,39 @@ function renderChat(){
  const s=$("#scroll");s.scrollTop=s.scrollHeight;
  document.title=cur?`${cur.title} – Orthosie AI`:"Orthosie AI – Free AI Assistant";
 }
+// ================= smooth typing: answers appear at a steady, readable pace =================
+const TYPE={shown:0,bot:null,raf:0,acc:0,last:"",waiters:[]};
+function typeReset(bot){cancelAnimationFrame(TYPE.raf);TYPE.raf=0;TYPE.bot=bot;TYPE.shown=0;TYPE.acc=0;TYPE.last="";const w=TYPE.waiters;TYPE.waiters=[];w.forEach(f=>f())}
+function typeTo(bot){
+ if(S.typeFx==="instant"||document.hidden){TYPE.shown=(bot.content||"").length;TYPE.last=bot.content||"";paintLast(bot);return}
+ const full=bot.content||"";
+ if(!full.startsWith(TYPE.last.slice(0,TYPE.shown))){let i=0;while(i<TYPE.shown&&full[i]===TYPE.last[i])i++;TYPE.shown=i}
+ TYPE.bot=bot;TYPE.last=full;
+ if(!TYPE.raf)TYPE.raf=requestAnimationFrame(typeStep);
+}
+function typeStep(){
+ const b=TYPE.bot;if(!b){TYPE.raf=0;return}
+ const full=b.content||"",behind=full.length-TYPE.shown;
+ if(behind<=0){TYPE.raf=0;const w=TYPE.waiters;TYPE.waiters=[];w.forEach(f=>f());return}
+ const per=S.typeFx==="slow"?0.45:0.85;            // about 27 or 50 letters a second
+ TYPE.acc+=Math.max(per,behind/(S.typeFx==="slow"?900:600)); // long answers speed up a little so you never wait too long
+ let n=Math.floor(TYPE.acc);TYPE.acc-=n;
+ if(n>0){
+  // reveal whole words: move ahead only to the last space we've reached
+  const goal=Math.min(full.length,TYPE.shown+n);let end=goal;
+  if(goal<full.length){const sp=full.lastIndexOf(" ",goal),nl=full.lastIndexOf("\n",goal);end=Math.max(sp,nl)+1;if(end<=TYPE.shown){TYPE.acc+=n;n=0}}
+  if(n>0){TYPE.shown=end;paintLast({...b,content:full.slice(0,end)})}
+ }
+ TYPE.raf=requestAnimationFrame(typeStep);
+}
+function typeSkip(){if(TYPE.bot){TYPE.shown=(TYPE.bot.content||"").length;paintLast(TYPE.bot)}cancelAnimationFrame(TYPE.raf);TYPE.raf=0;const w=TYPE.waiters;TYPE.waiters=[];w.forEach(f=>f())}
+const typeDone=()=>new Promise(r=>{if(!TYPE.raf||!TYPE.bot)r();else TYPE.waiters.push(r)});
 function paintLast(m){
  const el=$("#msgs").lastElementChild;
  if(!el||!el.classList.contains("ai")){renderChat();return}
  const b=el.querySelector(".bub");
- b.innerHTML=m.status?`<span class="shimmer">${esc(m.status)}</span>`:md(m.content);
+ b.innerHTML=m.status?`<span class="shimmer">${esc(m.status)}</span>`:renderMsg(m.content,cur.messages.length-1);
+ if(artOpen&&artOpen.i===cur.messages.length-1&&cur.id===artOpen.id)openArtifact(artOpen.i,artOpen.k);
  b.classList.add("typing");
  const s=$("#scroll");if(s.scrollHeight-s.scrollTop-s.clientHeight<220)s.scrollTop=s.scrollHeight;
 }
@@ -1192,11 +1586,11 @@ function renderImgOpts(){
 function setImgMode(on){
  imgMode=on;const t=$("#imgTool");t.classList.toggle("on",on);t.setAttribute("aria-pressed",on);
  $("#imgOpts").hidden=!on;if(on)renderImgOpts();
- $("#input").placeholder=on?"Describe the image you want":"Ask Phobos anything";renderCredits();
+ $("#input").placeholder=on?"Describe the image you want":"Ask "+nm()+" anything";renderCredits();
 }
 $("#input").addEventListener("input",grow);
 $("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&S.enter&&!e.isComposing){e.preventDefault();if(!busy)send($("#input").value)}});
-$("#form").addEventListener("submit",e=>{e.preventDefault();if(busy)stopFn?.();else send($("#input").value)});
+$("#form").addEventListener("submit",e=>{e.preventDefault();if(busy){if(stopFn)stopFn();else typeSkip()}else send($("#input").value)});
 $("#imgTool").onclick=()=>{setImgMode(!imgMode);$("#input").focus()};
 $("#styleSeg").onclick=e=>{const b=e.target.closest("[data-style]");if(!b)return;S.imgStyle=b.dataset.style;saveS();renderImgOpts()};
 $("#imgSize").onchange=e=>{S.imgSize=e.target.value;saveS()};
@@ -1217,6 +1611,8 @@ const plain=l=>l.replace(/^\S+\s/,"");
 const RATIO={square:"1/1",wide:"1344/768",tall:"768/1344"};
 let studioOn=false,stBusy=false,stCtl=null,gallery=[],lbItem=null,stPending=null;
 function showStudio(on){
+ if(on&&typeof showWs==="function"&&wsOn)showWs(false);
+ if(!on&&typeof wsOn!=="undefined"&&wsOn&&!studioOn){$("#ws").hidden=true;wsOn=false;$("#wsBtn")?.classList.remove("on")}
  studioOn=on;$("#studio").hidden=!on;$("#scroll").hidden=on;$(".composer").hidden=on;
  $("#imagesBtn").classList.toggle("on",on);
  $("#pick").parentElement.style.visibility=on?"hidden":"";
@@ -1243,18 +1639,18 @@ async function studioCreate(){
  if(stBusy){stCtl?.stop?.();return}
  const p=$("#stPrompt").value.trim();if(!p){$("#stPrompt").focus();return}
  const n=S.imgTwo?2:1;
- try{need(imgCost()*n)}catch{toast("You're out of credits for today. They refill at midnight.");return}
+ try{need(imgCost(p)*n)}catch{toast("You're out of credits for today. They refill at midnight.");return}
  stBusy=true;stCtl={};stPending={size:S.imgSize,n};$("#stErr").hidden=true;renderStudio();renderGallery();
  try{
-  const full=await smartImgPrompt(p);
+  const tier=imgTier(p),full=await smartImgPrompt(p,tier);
   // make 1 or 2 versions at the same time (each gets its own random seed)
   const ctls=Array.from({length:n},()=>({}));stCtl.stop=()=>ctls.forEach(c=>c.stop?.());
-  const res=await Promise.allSettled(ctls.map(c=>makeImage(full,c)));
+  const res=await Promise.allSettled(ctls.map(c=>makeImage(full,c,tier)));
   const ok=res.filter(r=>r.status==="fulfilled").map(r=>r.value);
   if(!ok.length)throw res[0].reason;
   const items=ok.map((src,k)=>({id:uid(),src,prompt:p,full,style:S.imgStyle,size:S.imgSize,t:Date.now()+k}));
   for(const it of items){try{await gdb.put(it)}catch{toast("Couldn't save to your gallery")}}
-  spend(imgCost()*ok.length);stPending=null;await renderGallery();
+  spend(imgCost(p)*ok.length);stPending=null;await renderGallery();
   if(items.length>1)toast("2 versions made! Tap the one you like best.");else openLightbox(items[0]);
  }catch(e){
   stPending=null;renderGallery();
@@ -1269,6 +1665,218 @@ function openLightbox(g){
  $("#lb").hidden=false;
 }
 function closeLightbox(){$("#lb").hidden=true;lbItem=null}
+// workspace
+// ================= smart tools (in the Workspace) =================
+const UNITS={Length:{m:1,km:1000,cm:.01,mm:.001,mi:1609.344,yd:.9144,ft:.3048,in:.0254},Weight:{kg:1,g:.001,mg:1e-6,lb:.45359237,oz:.028349523,"t (metric)":1000},Volume:{L:1,mL:.001,"gal (US)":3.785411784,"cup (US)":.2365882365,"fl oz (US)":.0295735296,"m³":1000},Speed:{"km/h":1,"mph":1.609344,"m/s":3.6,knots:1.852},Data:{B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776},Time:{s:1,min:60,h:3600,day:86400,week:604800,year:31557600},Temperature:{"°C":"c","°F":"f",K:"k"}};
+function convUnit(cat,v,a,b){const U=UNITS[cat];if(cat==="Temperature"){const c=a==="°C"?v:a==="°F"?(v-32)*5/9:v-273.15;return b==="°C"?c:b==="°F"?c*9/5+32:c+273.15}return v*U[a]/U[b]}
+const TZS=["America/Chicago","America/New_York","America/Denver","America/Los_Angeles","America/Mexico_City","America/Sao_Paulo","Europe/London","Europe/Paris","Europe/Berlin","Europe/Istanbul","Africa/Cairo","Asia/Riyadh","Asia/Dubai","Asia/Kolkata","Asia/Shanghai","Asia/Tokyo","Asia/Seoul","Australia/Sydney","Pacific/Auckland","UTC"];
+const CUR=["USD","EUR","GBP","JPY","CAD","AUD","CHF","CNY","INR","MXN","BRL","TRY","KRW","SEK","NOK","PLN","ZAR","SGD","HKD","NZD"];
+function toolsHTML(){
+ const cats=Object.keys(UNITS),cat=S.uCat||"Length",units=Object.keys(UNITS[cat]),here=Intl.DateTimeFormat().resolvedOptions().timeZone;
+ const opt=(arr,sel)=>arr.map(x=>`<option${x===sel?" selected":""}>${x}</option>`).join("");
+ return `<div class="wsgrid">
+ <div class="wscard"><h3>Unit converter</h3><select id="uCat">${opt(cats,cat)}</select>
+  <div class="trow"><input type="number" id="uIn" value="1" step="any"><select id="uA">${opt(units,units[0])}</select></div>
+  <div class="trow"><output id="uOut" class="tout"></output><select id="uB">${opt(units,units[1])}</select></div></div>
+ <div class="wscard"><h3>Currency converter</h3>
+  <div class="trow"><input type="number" id="cIn" value="1" step="any"><select id="cA">${opt(CUR,"USD")}</select></div>
+  <div class="trow"><output id="cOut" class="tout">…</output><select id="cB">${opt(CUR,"EUR")}</select></div><small class="sub" id="cNote">Daily rates from the European Central Bank (Frankfurter)</small></div>
+ <div class="wscard"><h3>Time zones</h3><input type="datetime-local" id="zIn" aria-label="Time">
+  <div class="trow"><span class="sub" style="flex:1">From</span><select id="zA">${opt(TZS.includes(here)?TZS:[here,...TZS],here)}</select></div>
+  <div class="trow"><span class="sub" style="flex:1">To</span><select id="zB">${opt(TZS,"Asia/Tokyo")}</select></div><output id="zOut" class="tout"></output></div>
+ <div class="wscard"><h3>Calculator</h3><input type="text" id="kIn" placeholder="e.g. (12+8)*3 or 15% of 80 or 2^10"><output id="kOut" class="tout"></output></div>
+ <div class="wscard wide2"><h3>Text formatter</h3><textarea id="fIn" rows="4" placeholder="Paste text here…"></textarea>
+  <div class="tbtns" style="justify-content:flex-start;flex-wrap:wrap">${[["up","UPPERCASE"],["low","lowercase"],["title","Title Case"],["sent","Sentence case"],["trim","Remove extra spaces"],["lines","Join lines"],["sort","Sort lines"],["dedupe","Remove duplicate lines"],["copy","Copy"]].map(([k,l])=>`<button class="btn" data-fmt="${k}">${l}</button>`).join("")}</div><small class="sub" id="fStats"></small></div>
+ <div class="wscard wide2"><h3>File converter</h3><p class="sub">CSV ⇄ JSON, pretty JSON, and pictures to PNG, JPG or WebP. Files never leave your device.</p>
+  <input type="file" id="xIn" accept=".csv,.json,.txt,image/*"><div class="tbtns" id="xBtns" style="justify-content:flex-start;flex-wrap:wrap"></div><small class="sub" id="xNote"></small></div>
+ </div>`;
+}
+let rates=null;
+async function updateTools(){
+ const n=+$("#uIn")?.value;if($("#uOut")){const r=convUnit(S.uCat||"Length",n,$("#uA").value,$("#uB").value);$("#uOut").textContent=isFinite(r)?+r.toPrecision(10)+" "+$("#uB").value:"–"}
+ if($("#cOut")){
+  const a=$("#cA").value,b=$("#cB").value,v=+$("#cIn").value;
+  try{if(!rates||rates.base!==a){rates={base:a,r:(await withTimeout(fetch(`https://api.frankfurter.app/latest?from=${a}`).then(r=>r.json()),8000)).rates};rates.r[a]=1}
+   $("#cOut").textContent=(v*rates.r[b]).toLocaleString(undefined,{maximumFractionDigits:4})+" "+b}
+  catch{$("#cOut").textContent="Couldn't load rates";}
+ }
+ if($("#zOut")){
+  const z=$("#zIn").value||new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16);
+  const [d,t]=z.split("T"),from=$("#zA").value,to=$("#zB").value;
+  const guess=new Date(d+"T"+t+":00Z"),off=tz=>{const p=new Intl.DateTimeFormat("en-US",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).formatToParts(guess).reduce((o,x)=>(o[x.type]=x.value,o),{});return (Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute)-guess.getTime())};
+  const real=new Date(guess.getTime()-off(from));
+  $("#zOut").textContent=real.toLocaleString([], {timeZone:to,weekday:"short",hour:"numeric",minute:"2-digit",month:"short",day:"numeric"})+" in "+to.split("/").pop().replace(/_/g," ");
+ }
+ if($("#kOut")){const q=$("#kIn").value.trim();const r=q?calcCheck(q.includes("=")?q:q+"+0"):[];$("#kOut").textContent=q?(r[0]?r[0].replace(/\+0 = /," = ").split(" = ").pop():"–"):""}
+ if($("#fStats")){const t=$("#fIn").value;$("#fStats").textContent=`${t.length} characters · ${(t.match(/\S+/g)||[]).length} words · ${t?t.split("\n").length:0} lines`}
+}
+document.addEventListener("input",e=>{if(e.target.closest("#ws")&&/^(uIn|cIn|zIn|kIn|fIn)$/.test(e.target.id))updateTools()});
+document.addEventListener("change",async e=>{
+ if(!e.target.closest?.("#ws"))return;
+ if(e.target.id==="uCat"){S.uCat=e.target.value;saveS();renderWs();return}
+ if(/^(uA|uB|cA|cB|zA|zB)$/.test(e.target.id)){if(e.target.id==="cA")rates=null;updateTools();return}
+ if(e.target.id==="xIn"){
+  const f=e.target.files[0];if(!f)return;const isImg=f.type.startsWith("image/");
+  $("#xBtns").innerHTML=(isImg?[["png","To PNG"],["jpg","To JPG"],["webp","To WebP"]]:/\.csv$/i.test(f.name)?[["c2j","CSV → JSON"]]:[["j2c","JSON → CSV"],["pretty","Pretty JSON"]]).map(([k,l])=>`<button class="btn pri" data-xconv="${k}">${l}</button>`).join("");
+  $("#xNote").textContent=f.name+" · "+fmtSize(f.size);
+ }
+});
+function csvParse(t){const rows=[];let r=[],c="",q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===","){r.push(c);c=""}else if(ch==="\n"||ch==="\r"){if(ch==="\r"&&t[i+1]==="\n")i++;r.push(c);rows.push(r);r=[];c=""}else c+=ch}if(c||r.length){r.push(c);rows.push(r)}return rows.filter(x=>x.length>1||x[0])}
+document.addEventListener("click",async e=>{
+ const fm=e.target.closest("[data-fmt]");
+ if(fm){const ta=$("#fIn");let t=ta.value;const k=fm.dataset.fmt;
+  if(k==="copy"){navigator.clipboard.writeText(t).then(()=>toast("Copied"));return}
+  t=k==="up"?t.toUpperCase():k==="low"?t.toLowerCase():k==="title"?t.toLowerCase().replace(/\b\p{L}/gu,c=>c.toUpperCase()):k==="sent"?t.toLowerCase().replace(/(^\s*|[.!?]\s+|\n\s*)(\p{L})/gu,(m,a,b)=>a+b.toUpperCase()):k==="trim"?t.replace(/[ \t]+/g," ").replace(/ *\n */g,"\n").trim():k==="lines"?t.replace(/\s*\n\s*/g," "):k==="sort"?t.split("\n").sort((a,b)=>a.localeCompare(b)).join("\n"):[...new Set(t.split("\n"))].join("\n");
+  ta.value=t;updateTools();return}
+ const xc=e.target.closest("[data-xconv]");
+ if(xc){const f=$("#xIn").files[0];if(!f)return;const k=xc.dataset.xconv,base=f.name.replace(/\.[^.]+$/,"");
+  try{
+   if(["png","jpg","webp"].includes(k)){const u=URL.createObjectURL(f),im=new Image();im.src=u;await im.decode();const c=document.createElement("canvas");c.width=im.naturalWidth;c.height=im.naturalHeight;const g=c.getContext("2d");if(k==="jpg"){g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height)}g.drawImage(im,0,0);URL.revokeObjectURL(u);
+    const blob=await new Promise(r=>c.toBlob(r,k==="jpg"?"image/jpeg":"image/"+k,.92));const l=document.createElement("a");l.href=URL.createObjectURL(blob);l.download=base+"."+k;l.click();return}
+   const text=await f.text();
+   if(k==="c2j"){const [h,...rows]=csvParse(text);download(base+".json",JSON.stringify(rows.map(r=>Object.fromEntries(h.map((x,i)=>[x,r[i]??""]))),null,2))}
+   if(k==="pretty")download(base+".pretty.json",JSON.stringify(JSON.parse(text),null,2));
+   if(k==="j2c"){let a=JSON.parse(text);if(!Array.isArray(a))a=[a];const keys=[...new Set(a.flatMap(o=>Object.keys(o||{})))],q=v=>{const s=typeof v==="object"&&v!==null?JSON.stringify(v):String(v??"");return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};download(base+".csv",[keys.join(","),...a.map(o=>keys.map(k=>q(o?.[k])).join(","))].join("\n"))}
+  }catch{toast("Couldn't convert that file")}}
+});
+// ================= Workspace: planner, notes, tasks, goals, habits, study timer, knowledge vault =================
+let WS=Object.assign({notes:[],tasks:[],goals:[],habits:[],study:[],vault:[]},store.get("ws",{}));
+const saveWS=()=>store.set("ws",WS);
+let wsTab="today",wsOn=false,wsNote=null,vaultQ="";
+const dayKey=(d=new Date())=>d.toISOString().slice(0,10);
+function showWs(on){
+ if(on)showStudio(false);
+ wsOn=on;
+ $("#ws").hidden=!on;$("#scroll").hidden=on||studioOn;$(".composer").hidden=on||studioOn;
+ $("#wsBtn").classList.toggle("on",on);$("#pick").parentElement.style.visibility=on||studioOn?"hidden":"";
+ if(on)renderWs();
+}
+const WS_TABS=[["today","Today","flag"],["tools","Tools","bolt"],["tasks","Tasks","check"],["notes","Notes","pen"],["goals","Goals","star"],["habits","Habits","redo"],["study","Study","cap"],["vault","Vault","bookmark"]];
+function renderWs(){
+ $("#wsTabs").innerHTML=WS_TABS.map(([id,l,ic])=>`<button type="button" data-wstab="${id}" class="${wsTab===id?"on":""}"><svg><use href="#i-${ic}"/></svg>${l}</button>`).join("");
+ const b=$("#wsBody"),today=dayKey();
+ const taskRow=t=>`<div class="wsrow${t.done?" done":""}"><label class="chk"><input type="checkbox" data-tdone="${t.id}"${t.done?" checked":""}><span>${esc(t.text)}${t.due?`<small>${new Date(t.due).toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"})}${t.remind?" · reminder on":""}</small>`:""}</span></label><button class="icon" data-tdel="${t.id}" aria-label="Delete"><svg class="i"><use href="#i-x"/></svg></button></div>`;
+ if(wsTab==="today"){
+  const due=WS.tasks.filter(t=>!t.done&&(!t.due||dayKey(new Date(t.due))<=today));
+  const mins=WS.study.filter(s=>dayKey(new Date(s.t))===today).reduce((a,s)=>a+s.min,0);
+  b.innerHTML=`<div class="wsgrid">
+   <div class="wscard"><h3>Today's tasks</h3>${due.map(taskRow).join("")||"<p class='sub'>Nothing due. Add tasks in the Tasks tab.</p>"}</div>
+   <div class="wscard"><h3>Habits</h3>${WS.habits.map(h=>`<label class="chk"><input type="checkbox" data-hday="${h.id}"${h.days?.[today]?" checked":""}><span>${esc(h.name)} <small>${streak(h)} day streak</small></span></label>`).join("")||"<p class='sub'>No habits yet.</p>"}</div>
+   <div class="wscard"><h3>Goals</h3>${WS.goals.map(goalRow).join("")||"<p class='sub'>No goals yet.</p>"}</div>
+   <div class="wscard"><h3>Study today</h3><p class="big">${mins} min</p><button class="btn" data-wstab="study">Start a study session</button></div>
+  </div>
+  <div class="wscard" style="margin-top:12px"><h3>AI day planner</h3><p class="sub">Phobos turns your tasks, habits and goals into a simple plan for today.</p><button class="btn pri" id="wsPlan">Plan my day</button><div id="wsPlanOut" class="bub" style="margin-top:10px"></div></div>`;
+ }
+ if(wsTab==="tasks"){
+  b.innerHTML=`<form class="wsadd" id="tForm"><input type="text" id="tText" placeholder="Add a task…" maxlength="200" required><input type="datetime-local" id="tDue" aria-label="Due"><label class="tiny"><input type="checkbox" id="tRem"> Remind me</label><button class="btn pri">Add</button></form>
+   ${WS.tasks.filter(t=>!t.done).map(taskRow).join("")||"<p class='sub'>No open tasks. 🎉</p>"}
+   ${WS.tasks.some(t=>t.done)?`<details style="margin-top:12px"><summary>Done (${WS.tasks.filter(t=>t.done).length})</summary>${WS.tasks.filter(t=>t.done).map(taskRow).join("")}<button class="btn" id="tClear" style="margin-top:8px">Clear done tasks</button></details>`:""}`;
+ }
+ if(wsTab==="notes"){
+  if(wsNote){const n=WS.notes.find(x=>x.id===wsNote);if(!n){wsNote=null;return renderWs()}
+   b.innerHTML=`<div class="wsnote"><div class="wsnh"><button class="btn" id="nBack">← All notes</button><span class="sub">Saved automatically</span><button class="btn danger" id="nDel">Delete</button></div>
+    <input type="text" id="nTitle" value="${esc(n.title)}" placeholder="Title" maxlength="120">
+    <textarea id="nText" placeholder="Write anything…">${esc(n.text)}</textarea>
+    <div class="nai"><span class="sub">AI:</span>${[["sum","Summarize"],["improve","Improve writing"],["list","Turn into checklist"],["expand","Continue writing"],["quiz","Make quiz questions"]].map(([k,l])=>`<button class="btn" data-nai="${k}">${l}</button>`).join("")}<button class="btn" id="nVault">Save to vault</button></div></div>`;
+  }else b.innerHTML=`<div class="wsnh"><button class="btn pri" id="nNew">New note</button></div><div class="wsnotes">${WS.notes.slice().sort((a,b)=>b.t-a.t).map(n=>`<button class="wsncard" data-nopen="${n.id}"><b>${esc(n.title||"Untitled")}</b><span>${esc(n.text.slice(0,120))}</span><small>${new Date(n.t).toLocaleDateString()}</small></button>`).join("")||"<p class='sub'>No notes yet.</p>"}</div>`;
+ }
+ if(wsTab==="goals")b.innerHTML=`<form class="wsadd" id="gForm"><input type="text" id="gText" placeholder="New goal, like: Read 10 books" maxlength="120" required><input type="number" id="gTarget" min="1" max="100000" value="10" aria-label="Target"><input type="text" id="gUnit" placeholder="unit (books)" maxlength="20"><button class="btn pri">Add</button></form>${WS.goals.map(goalRow).join("")||"<p class='sub'>No goals yet.</p>"}`;
+ if(wsTab==="habits"){
+  const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return d});
+  b.innerHTML=`<form class="wsadd" id="hForm"><input type="text" id="hName" placeholder="New habit, like: Read 20 minutes" maxlength="80" required><button class="btn pri">Add</button></form>
+   ${WS.habits.length?`<div class="hgrid"><span></span>${days.map(d=>`<span class="hd">${d.toLocaleDateString([], {weekday:"narrow"})}</span>`).join("")}<span></span>${WS.habits.map(h=>`<span class="hn">${esc(h.name)}<small>${streak(h)} day streak</small></span>${days.map(d=>`<button class="hc${h.days?.[dayKey(d)]?" on":""}" data-hset="${h.id}|${dayKey(d)}" aria-label="${dayKey(d)}"></button>`).join("")}<button class="icon" data-hdel="${h.id}" aria-label="Delete"><svg class="i"><use href="#i-x"/></svg></button>`).join("")}</div>`:"<p class='sub'>No habits yet.</p>"}`;
+ }
+ if(wsTab==="study"){
+  const tot=WS.study.reduce((a,s)=>a+s.min,0),wk=WS.study.filter(s=>Date.now()-s.t<7*864e5).reduce((a,s)=>a+s.min,0);
+  b.innerHTML=`<div class="wsgrid"><div class="wscard timer"><h3>Focus timer</h3><input type="text" id="sSubj" placeholder="What are you studying?" maxlength="60" value="${esc(studyT.subj||"")}">
+   <div class="tbig" id="tClock">${fmtClock(studyT.left)}</div><div class="tbtns">${[25,15,5].map(m=>`<button class="btn" data-tmin="${m}">${m} min</button>`).join("")}</div>
+   <div class="tbtns"><button class="btn pri" id="tGo">${studyT.run?"Pause":"Start"}</button><button class="btn" id="tReset">Reset</button></div></div>
+   <div class="wscard"><h3>Your study time</h3><p class="big">${wk} min</p><p class="sub">this week · ${tot} min total</p>${WS.study.slice(-6).reverse().map(s=>`<div class="sub">${new Date(s.t).toLocaleDateString()} · ${s.min} min · ${esc(s.subj||"Study")}</div>`).join("")}
+   <button class="btn" id="sQuiz" style="margin-top:10px">Quiz me with the Study Agent</button></div></div>`;
+ }
+ if(wsTab==="tools"){b.innerHTML=toolsHTML();updateTools();return}
+ if(wsTab==="vault"){
+  const q=vaultQ.toLowerCase(),list=WS.vault.filter(v=>!q||(v.title+" "+v.text).toLowerCase().includes(q)).sort((a,b)=>b.t-a.t);
+  b.innerHTML=`<p class="sub">Your Knowledge Vault: save answers, notes and research. Phobos uses matching items when you chat.</p>
+   <div class="wsadd"><input type="search" id="vSearch" placeholder="Search your vault…" value="${esc(vaultQ)}"><button class="btn" id="vAdd">Add item</button><button class="btn" id="vFile">Add document</button><input type="file" id="vFileIn" hidden accept=".pdf,.txt,.md,.csv,.json,.html"></div>
+   ${list.map(v=>`<details class="vitem"><summary><b>${esc(v.title)}</b><small>${esc(v.src||"note")} · ${new Date(v.t).toLocaleDateString()}</small></summary><div class="bub">${md(v.text.slice(0,6000))}</div><button class="btn" data-vask="${v.id}">Ask Phobos about this</button> <button class="btn danger" data-vdel="${v.id}">Delete</button></details>`).join("")||`<p class='sub'>${q?"Nothing matches.":"Nothing saved yet. Tap “Save to vault” under any answer."}</p>`}`;
+ }
+}
+const streak=h=>{let n=0;const d=new Date();if(!h.days?.[dayKey(d)])d.setDate(d.getDate()-1);while(h.days?.[dayKey(d)]){n++;d.setDate(d.getDate()-1)}return n};
+const goalRow=g=>`<div class="wsrow"><span style="flex:1">${esc(g.text)}<div class="gbar"><i style="width:${Math.min(100,100*g.progress/g.target)}%"></i></div><small>${g.progress} / ${g.target} ${esc(g.unit||"")}</small></span><button class="btn" data-gplus="${g.id}">+1</button><button class="icon" data-gdel="${g.id}" aria-label="Delete"><svg class="i"><use href="#i-x"/></svg></button></div>`;
+// study timer
+const studyT={left:25*60,len:25,run:false,subj:"",iv:0};
+const fmtClock=s=>`${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+function tickStudy(){
+ if(!studyT.run)return;studyT.left--;const c=$("#tClock");if(c)c.textContent=fmtClock(studyT.left);
+ if(studyT.left<=0){studyT.run=false;clearInterval(studyT.iv);WS.study.push({t:Date.now(),min:studyT.len,subj:studyT.subj});saveWS();studyT.left=studyT.len*60;notify("Study session done! 🎉",`${studyT.len} minutes of ${studyT.subj||"studying"}. Take a short break.`);if(wsOn)renderWs()}
+}
+// reminders (work while Orthosie is open)
+function notify(title,body){toast(title+" "+body);try{if("Notification" in window&&Notification.permission==="granted")new Notification(title,{body,icon:"icon-192.png"})}catch{}}
+setInterval(()=>{const now=Date.now();let ch=false;for(const t of WS.tasks)if(t.remind&&!t.done&&!t.fired&&t.due&&t.due<=now){t.fired=true;ch=true;notify("Reminder",t.text)}if(ch)saveWS()},20000);
+// the vault helps answers: find saved items that match the question
+function vaultContext(text){
+ if(!WS.vault.length)return "";
+ const words=String(text).toLowerCase().match(/[a-z0-9À-￿]{4,}/g)||[];if(!words.length)return "";
+ const scored=WS.vault.map(v=>{const h=(v.title+" "+v.text).toLowerCase();return {v,s:words.filter(w=>h.includes(w)).length}}).filter(x=>x.s>=2).sort((a,b)=>b.s-a.s).slice(0,3);
+ return scored.length?"\n\nFROM THE USER'S KNOWLEDGE VAULT (their saved notes; use them if relevant and say when you do):\n"+scored.map(x=>`<vault title="${x.v.title.replace(/"/g,"'")}">\n${x.v.text.slice(0,3000)}\n</vault>`).join("\n"):"";
+}
+function saveToVault(title,text,src){WS.vault.push({id:uid(),title:String(title).slice(0,120)||"Saved item",text:String(text).slice(0,40000),src,t:Date.now()});saveWS();toast("Saved to your Knowledge Vault")}
+document.addEventListener("click",async e=>{
+ const tb=e.target.closest("[data-wstab]");if(tb){wsTab=tb.dataset.wstab;wsNote=null;renderWs();return}
+ if(!wsOn&&!e.target.closest("[data-vaultsave]"))return;
+ const vs=e.target.closest("[data-vaultsave]");if(vs){const m=cur?.messages[+vs.dataset.vaultsave];if(m){const q=cur.messages[+vs.dataset.vaultsave-1]?.content||cur.title;saveToVault(q.slice(0,80),m.content.replace(ART_RE,(a,at,body)=>body),"chat")}return}
+ const id=k=>e.target.closest(`[data-${k}]`)?.dataset[k.replace(/-./g,x=>x[1].toUpperCase())];
+ let v;
+ if((v=id("tdel"))){WS.tasks=WS.tasks.filter(t=>t.id!==v);saveWS();renderWs();return}
+ if(e.target.id==="tClear"){WS.tasks=WS.tasks.filter(t=>!t.done);saveWS();renderWs();return}
+ if((v=id("gplus"))){const g=WS.goals.find(x=>x.id===v);g.progress=Math.min(g.target,g.progress+1);saveWS();renderWs();if(g.progress===g.target)toast("Goal complete! 🏆");return}
+ if((v=id("gdel"))){WS.goals=WS.goals.filter(x=>x.id!==v);saveWS();renderWs();return}
+ if((v=id("hset"))){const [hid,d]=v.split("|"),h=WS.habits.find(x=>x.id===hid);h.days=h.days||{};h.days[d]=!h.days[d];saveWS();renderWs();return}
+ if((v=id("hdel"))){WS.habits=WS.habits.filter(x=>x.id!==v);saveWS();renderWs();return}
+ if(e.target.id==="nNew"){const n={id:uid(),title:"",text:"",t:Date.now()};WS.notes.push(n);saveWS();wsNote=n.id;renderWs();$("#nTitle").focus();return}
+ if((v=id("nopen"))){wsNote=v;renderWs();return}
+ if(e.target.id==="nBack"){wsNote=null;renderWs();return}
+ if(e.target.id==="nDel"){WS.notes=WS.notes.filter(n=>n.id!==wsNote);wsNote=null;saveWS();renderWs();return}
+ if(e.target.id==="nVault"){const n=WS.notes.find(x=>x.id===wsNote);if(n)saveToVault(n.title||"Note",n.text,"note");return}
+ if((v=id("nai"))){
+  const n=WS.notes.find(x=>x.id===wsNote);if(!n?.text.trim()){toast("Write something first");return}
+  const ask={sum:"Summarize these notes in clear bullet points:",improve:"Rewrite these notes with better writing, keeping the meaning. Reply with only the improved text:",list:"Turn these notes into a markdown checklist (- [ ] item). Reply with only the checklist:",expand:"Continue writing these notes naturally (about 120 words). Reply with only the new text:",quiz:"Make 5 quiz questions with answers from these notes:"}[v];
+  const btn=e.target.closest("button");btn.disabled=true;btn.textContent="Thinking…";
+  const out=await quickAsk(`${ask}\n\n${n.text.slice(0,8000)}`,900);
+  btn.disabled=false;
+  if(!out){toast("Phobos couldn't answer right now");renderWs();return}
+  n.text=v==="improve"?out:n.text+(v==="expand"?" ":"\n\n---\n")+out;n.t=Date.now();saveWS();renderWs();return}
+ if(e.target.id==="wsPlan"){
+  const btn=e.target;btn.disabled=true;btn.textContent="Planning…";
+  const ctx=`Tasks: ${WS.tasks.filter(t=>!t.done).map(t=>t.text+(t.due?" (due "+new Date(t.due).toLocaleString()+")":"")).join("; ")||"none"}. Habits: ${WS.habits.map(h=>h.name).join(", ")||"none"}. Goals: ${WS.goals.map(g=>`${g.text} (${g.progress}/${g.target})`).join(", ")||"none"}. Now: ${new Date().toLocaleString()}.`;
+  const out=await quickAsk(`Make a simple, realistic, friendly plan for the rest of today with times, short breaks, and one encouraging line at the end. Use a short markdown list. ${ctx}`,700);
+  btn.disabled=false;btn.textContent="Plan my day again";$("#wsPlanOut").innerHTML=out?md(out):"Phobos couldn't plan right now. Try again.";return}
+ if((v=id("tmin"))){studyT.len=+v;studyT.left=studyT.len*60;studyT.run=false;clearInterval(studyT.iv);renderWs();return}
+ if(e.target.id==="tGo"){studyT.subj=$("#sSubj").value.trim();studyT.run=!studyT.run;clearInterval(studyT.iv);if(studyT.run){studyT.iv=setInterval(tickStudy,1000);try{if("Notification" in window&&Notification.permission==="default")Notification.requestPermission()}catch{}}renderWs();return}
+ if(e.target.id==="tReset"){studyT.run=false;clearInterval(studyT.iv);studyT.left=studyT.len*60;renderWs();return}
+ if(e.target.id==="sQuiz"){const subj=$("#sSubj").value.trim()||"what I'm studying";S.agent="study";saveS();renderPersona();showWs(false);$("#newChat").click();send(`Quiz me on ${subj}. Ask one question at a time and wait for my answer.`);return}
+ if(e.target.id==="vAdd"){const n={id:uid(),title:"New vault note",text:"",t:Date.now()};WS.notes.push(n);saveWS();wsTab="notes";wsNote=n.id;renderWs();toast("Write it here, then tap “Save to vault”");return}
+ if(e.target.id==="vFile"){$("#vFileIn").click();return}
+ if((v=id("vdel"))){WS.vault=WS.vault.filter(x=>x.id!==v);saveWS();renderWs();return}
+ if((v=id("vask"))){const it=WS.vault.find(x=>x.id===v);showWs(false);$("#newChat").click();$("#input").value=`About my saved "${it.title}": `;$("#input").focus();return}
+});
+document.addEventListener("change",async e=>{
+ if(e.target.matches("[data-tdone]")){const t=WS.tasks.find(x=>x.id===e.target.dataset.tdone);t.done=e.target.checked;saveWS();setTimeout(renderWs,250);return}
+ if(e.target.matches("[data-hday]")){const h=WS.habits.find(x=>x.id===e.target.dataset.hday);h.days=h.days||{};h.days[dayKey()]=e.target.checked;saveWS();renderWs();return}
+ if(e.target.id==="vFileIn"){const f=e.target.files[0];if(!f)return;try{const text=/\.pdf$/i.test(f.name)?(await readPdf(f)).text:await f.text();saveToVault(f.name,text,"document");renderWs()}catch{toast("Couldn't read that file")}e.target.value=""}
+});
+document.addEventListener("input",e=>{
+ if(e.target.id==="nTitle"||e.target.id==="nText"){const n=WS.notes.find(x=>x.id===wsNote);if(!n)return;n.title=$("#nTitle").value;n.text=$("#nText").value;n.t=Date.now();clearTimeout(n._s);saveWS()}
+ if(e.target.id==="vSearch"){vaultQ=e.target.value;const pos=e.target.selectionStart;renderWs();const s=$("#vSearch");s.focus();s.setSelectionRange(pos,pos)}
+});
+document.addEventListener("submit",e=>{
+ if(e.target.id==="tForm"){e.preventDefault();const due=$("#tDue").value?new Date($("#tDue").value).getTime():null,rem=$("#tRem").checked;WS.tasks.push({id:uid(),text:$("#tText").value.trim(),due,remind:rem&&!!due,done:false,t:Date.now()});saveWS();if(rem)try{Notification.requestPermission()}catch{}renderWs();$("#tText")?.focus()}
+ if(e.target.id==="gForm"){e.preventDefault();WS.goals.push({id:uid(),text:$("#gText").value.trim(),target:Math.max(1,+$("#gTarget").value||1),unit:$("#gUnit").value.trim(),progress:0});saveWS();renderWs()}
+ if(e.target.id==="hForm"){e.preventDefault();WS.habits.push({id:uid(),name:$("#hName").value.trim(),days:{}});saveWS();renderWs()}
+});
+$("#wsBtn").onclick=()=>{if(busy)stopFn?.();showWs(true);closeSide()};
+
 $("#imagesBtn").onclick=()=>{if(busy)stopFn?.();showStudio(true);closeSide();setTimeout(()=>$("#stPrompt").focus(),50)};
 $("#stForm").onsubmit=e=>{e.preventDefault();studioCreate()};
 $("#stPrompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();studioCreate()}});
@@ -1286,6 +1894,32 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#lb").hidden)cl
 
 // ================= chat organization: pins, folders, rename, export =================
 let folders=store.get("folders",[]);
+// ================= projects (folders with their own instructions, notes, files and memory) =================
+const curProject=()=>cur?.folder?folders.find(f=>f.id===cur.folder):null;
+function projectContext(){
+ const pj=curProject();if(!pj)return "";
+ let t=`\n\nPROJECT MODE: this chat belongs to the project "${pj.name}". Use everything below as shared knowledge for this project.`;
+ if(pj.instructions)t+=`\nProject instructions (follow them):\n${pj.instructions.slice(0,2000)}`;
+ if(pj.memory?.length)t+=`\nProject memory:\n${pj.memory.map(m=>"- "+m).join("\n")}`;
+ if(pj.notes)t+=`\nProject notes:\n${pj.notes.slice(0,4000)}`;
+ if(pj.files?.length)t+=`\nProject files:\n`+pj.files.map(f=>`<file name="${f.name.replace(/"/g,"'")}">\n${f.text.slice(0,Math.floor(24000/pj.files.length))}\n</file>`).join("\n");
+ const others=chats.filter(c=>c.folder===pj.id&&c!==cur&&c.messages.length).slice(0,6);
+ if(others.length)t+=`\nOther chats in this project (short recap):\n`+others.map(c=>{const u=c.messages.filter(m=>m.role==="user").slice(-2).map(m=>m.content.slice(0,140)).join(" / ");const a=[...c.messages].reverse().find(m=>m.role==="assistant"&&m.content);return `- "${c.title}": user asked: ${u}${a?` | Phobos answered: ${a.content.replace(ART_RE,"[artifact]").slice(0,220)}`:""}`}).join("\n");
+ return t;
+}
+function openProject(id){
+ const f=folders.find(x=>x.id===id);if(!f)return;projEditing=f;
+ $("#pjName").value=f.name;$("#pjInstr").value=f.instructions||"";$("#pjNotes").value=f.notes||"";
+ renderProjectBits();openModal("project");
+}
+let projEditing=null;
+function renderProjectBits(){
+ const f=projEditing;if(!f)return;
+ $("#pjFiles").innerHTML=(f.files||[]).map((x,i)=>`<div class="prov"><div><b>${esc(x.name)}</b><small>${fmtSize(x.text.length)} of text</small></div><button class="btn danger" data-pjdelfile="${i}">Remove</button></div>`).join("")||`<p class="sub">No files yet. Add code, notes or PDFs that Phobos should always know in this project.</p>`;
+ $("#pjMem").innerHTML=(f.memory||[]).map((m,i)=>`<div class="memi"><span>${esc(m)}</span><button class="icon" data-pjdelmem="${i}" aria-label="Forget"><svg class="i"><use href="#i-x"/></svg></button></div>`).join("")||`<p class="sub">Say <b>remember that…</b> in a project chat to save things here.</p>`;
+ const n=chats.filter(c=>c.folder===f.id).length;$("#pjCount").textContent=`${n} chat${n===1?"":"s"} in this project`;
+}
+
 const saveFolders=()=>store.set("folders",folders);
 let lastDeleted=null;
 function chatSnippet(c,q){
@@ -1307,7 +1941,7 @@ function renderList(){
  for(const f of folders){
   const inF=shown.filter(c=>!c.pinned&&c.folder===f.id);
   if(q&&!inF.length)continue;
-  out.push(`<div class="fold${f.open===false?" shut":""}" data-fold="${esc(f.id)}" role="button" tabindex="0" aria-expanded="${f.open!==false}"><svg class="chev"><use href="#i-down"/></svg><svg class="fi"><use href="#i-folder"/></svg><span class="tt">${esc(f.name)}</span><em>${inF.length||""}</em><button class="x" data-fmore="${esc(f.id)}" aria-label="Folder options"><svg><use href="#i-dots"/></svg></button></div>`);
+  out.push(`<div class="fold${f.open===false?" shut":""}" data-fold="${esc(f.id)}" role="button" tabindex="0" aria-expanded="${f.open!==false}"><svg class="chev"><use href="#i-down"/></svg><svg class="fi"><use href="#i-folder"/></svg><span class="tt">${esc(f.name)}</span><em>${inF.length||""}</em><button class="x" data-fmore="${esc(f.id)}" aria-label="Project options"><svg><use href="#i-dots"/></svg></button></div>`);
   if(f.open!==false||q)out.push(`<div class="fkids">${inF.map(c=>itemHTML(c,q)).join("")||`<p class="fempty">Empty folder</p>`}</div>`);
  }
  const rest=shown.filter(c=>!c.pinned&&!folders.some(f=>f.id===c.folder));
@@ -1329,8 +1963,8 @@ function chatMenu(id,anchor){
  const items=[["pin",c.pinned?"Unpin":"Pin","pin"],["rename","Rename","new"]];
  items.push("-");
  for(const f of folders)if(c.folder!==f.id)items.push(["move:"+f.id,"Move to "+f.name,"folder"]);
- if(c.folder&&folders.some(f=>f.id===c.folder))items.push(["move:","Remove from folder","folder"]);
- items.push(["newfolder","New folder with this chat","plus"],"-",["share","Share link","globe"],["export","Export as Markdown","dl"],["delete","Delete","trash",true]);
+ if(c.folder&&folders.some(f=>f.id===c.folder))items.push(["move:","Remove from project","folder"]);
+ items.push(["newfolder","New project with this chat","plus"],"-",["share","Share link","globe"],["export","Export as Markdown","dl"],["delete","Delete","trash",true]);
  openCtx(anchor,items);
  $("#ctx").onclick=e=>{
   const a=e.target.closest("[data-act]")?.dataset.act;if(!a)return;closeCtx();
@@ -1345,11 +1979,13 @@ function chatMenu(id,anchor){
 }
 function folderMenu(id,anchor){
  const f=folders.find(x=>x.id===id);if(!f)return;
- openCtx(anchor,[["rename","Rename folder","new"],["delete","Delete folder","trash",true]]);
+ openCtx(anchor,[["proj","Project settings","gear"],["projchat","New chat in this project","new"],["rename","Rename project","new"],["delete","Delete project","trash",true]]);
  $("#ctx").onclick=e=>{
   const a=e.target.closest("[data-act]")?.dataset.act;if(!a)return;closeCtx();
-  if(a==="rename")startFolderRename(f);
-  else{folders=folders.filter(x=>x!==f);for(const c of chats)if(c.folder===f.id)delete c.folder;saveFolders();saveChats();renderList();toast("Folder deleted. Its chats were kept.")}
+  if(a==="proj")openProject(f.id);
+  else if(a==="projchat"){cur={id:uid(),title:"New chat",messages:[],folder:f.id};chats.unshift(cur);saveChats();renderList();renderChat();closeSide();$("#input").focus();toast("New chat in "+f.name)}
+  else if(a==="rename")startFolderRename(f);
+  else{folders=folders.filter(x=>x!==f);for(const c of chats)if(c.folder===f.id)delete c.folder;saveFolders();saveChats();renderList();toast("Project deleted. Its chats were kept.")}
  };
 }
 function inlineEdit(el,value,done){
@@ -1430,6 +2066,28 @@ const PERSONAS=[
  ["coach","Coach","Motivating and practical","flag","Act as an encouraging coach. Be positive and practical, break goals into small steps, and end with one clear next action."]
 ];
 const persona=()=>PERSONAS.find(p=>p[0]===S.persona)||PERSONAS[0];
+// ================= AI agents (specialists) + Team mode =================
+const AGENTS=[
+ {id:"general",name:"General",icon:"spark",desc:"Everyday questions and chat",prompt:""},
+ {id:"coding",name:"Coding Agent",icon:"code",desc:"Writes, fixes and reviews code",mode:"code",prompt:"You are the CODING AGENT: a senior software engineer. Lead with complete, working, well-structured code, then a short explanation. Point out bugs, edge cases and security issues. Use modern best practices (Roblox: modern Luau with game:GetService and task.wait). For multi-file projects, give every file with its path."},
+ {id:"writing",name:"Writing Agent",icon:"pen",desc:"Essays, stories, emails and editing",prompt:"You are the WRITING AGENT: an expert writer and editor. Match the requested tone and audience, write with clear structure and vivid, natural language, avoid clichés, and when editing explain the key improvements briefly."},
+ {id:"study",name:"Study Agent",icon:"cap",desc:"Explains, quizzes and builds study plans",mode:"deep",prompt:"You are the STUDY AGENT: a patient expert tutor. Explain step by step with simple examples, check understanding with a quick question, make memory tricks and practice questions, and help the student learn instead of just giving answers to graded work."},
+ {id:"business",name:"Business Agent",icon:"bolt",desc:"Plans, marketing, money and strategy",mode:"deep",prompt:"You are the BUSINESS AGENT: a sharp startup and business advisor. Give practical, structured advice: goals, options with pros and cons, numbers and simple estimates, risks, and clear next steps. Use tables when comparing. Remind about involving a parent or guardian for anything involving money, contracts or accounts if the user seems young."},
+ {id:"research",name:"Research Agent",icon:"globe",desc:"Searches the web and cites sources",search:"on",mode:"deep",prompt:"You are the RESEARCH AGENT: a careful researcher. Use the web results provided, compare sources, prefer reliable ones, point out disagreements, separate facts from opinions, and cite sources inline like [1]. End with a short 'Bottom line'."},
+ {id:"creative",name:"Creative Agent",icon:"image",desc:"Ideas, stories, worlds and art prompts",prompt:"You are the CREATIVE AGENT: an imaginative creative partner. Brainstorm bold, original ideas, build characters and worlds, write fun stories, and suggest picture ideas. When a picture would help, draw it with the [[draw: ...]] tag."},
+ {id:"team",name:"Team",icon:"flag",desc:"Several agents work on it together",team:true,prompt:""}
+];
+let myAgents=store.get("myAgents",[]);
+const allAgents=()=>[...AGENTS.filter(a=>!a.team),...myAgents,...AGENTS.filter(a=>a.team)];
+const agent=()=>allAgents().find(a=>a.id===S.agent)||AGENTS[0];
+// Team mode: pick who should work on the task
+function pickTeam(text){
+ const t=text.toLowerCase(),team=[];
+ if(LIVE_RE.test(text)||/\b(research|sources?|facts?|compare|history of|statistics)\b/i.test(t))team.push("research");
+ team.push(CODE_Q.test(text)?"coding":/\b(business|startup|money|sell|market|price|brand|plan)\b/.test(t)?"business":/\b(learn|study|explain|test|exam|homework|quiz)\b/.test(t)?"study":/\b(story|poem|idea|world|character|creative|game idea)\b/.test(t)?"creative":"writing");
+ return team;
+}
+
 const DEFAULT_PROMPTS=[
  {id:"p1",title:"Explain like I'm new",text:"Explain this simply, like I'm completely new to it: "},
  {id:"p2",title:"Fix my code",text:"Find and fix the bug in this code, then explain what was wrong:\n\n"},
@@ -1440,22 +2098,25 @@ const DEFAULT_PROMPTS=[
 let prompts=store.get("prompts",null)||DEFAULT_PROMPTS.map(p=>({...p}));
 const savePrompts=()=>store.set("prompts",prompts);
 function renderPersona(){
- const p=persona();
- $("#personaBtn").innerHTML=`<svg><use href="#i-${p[3]}"/></svg><span>${p[0]==="default"?"Style":p[1]}</span>`;
- $("#personaBtn").classList.toggle("on",p[0]!=="default");
- $("#personaBtn").setAttribute("aria-label","Answer style: "+p[1]);
+ const p=persona(),a=agent();
+ $("#personaBtn").innerHTML=`<svg><use href="#i-${a.id!=="general"?a.icon:p[3]}"/></svg><span>${a.id!=="general"?a.name.replace(" Agent",""):p[0]==="default"?"Agent":p[1]}</span>`;
+ $("#personaBtn").classList.toggle("on",a.id!=="general"||p[0]!=="default");
+ $("#personaBtn").setAttribute("aria-label","Agent: "+a.name+", style: "+p[1]);
 }
 function openPersonaMenu(){
  const m=$("#ctx");
- m.innerHTML=`<div class="mh">Answer style</div>`+PERSONAS.map(p=>`<button type="button" data-persona="${p[0]}" class="two${S.persona===p[0]||(!S.persona&&p[0]==="default")?" sel":""}"><svg><use href="#i-${p[3]}"/></svg><span><b>${p[1]}</b><small>${p[2]}</small></span>${(S.persona||"default")===p[0]?`<svg class="ck"><use href="#i-check"/></svg>`:""}</button>`).join("");
+ m.innerHTML=`<div class="mh">Agent</div>`+allAgents().map(a=>`<button type="button" data-agent="${a.id}" class="two${agent().id===a.id?" sel":""}"><svg><use href="#i-${a.icon}"/></svg><span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></span>${a.custom?`<span class="agedit" data-agedit="${a.id}" role="button" aria-label="Edit ${esc(a.name)}"><svg><use href="#i-pen"/></svg></span>`:""}</button>`).join("")+`<button type="button" data-agnew class="two"><svg><use href="#i-plus"/></svg><span><b>Create an agent</b><small>Your own AI helper with its own instructions</small></span></button><hr><div class="mh">Tone</div>`+PERSONAS.map(p=>`<button type="button" data-persona="${p[0]}" class="two${S.persona===p[0]||(!S.persona&&p[0]==="default")?" sel":""}"><svg><use href="#i-${p[3]}"/></svg><span><b>${p[1]}</b><small>${p[2]}</small></span>${(S.persona||"default")===p[0]?`<svg class="ck"><use href="#i-check"/></svg>`:""}</button>`).join("");
  placeCtx($("#personaBtn"));
- m.onclick=e=>{const b=e.target.closest("[data-persona]");if(!b)return;S.persona=b.dataset.persona;saveS();renderPersona();closeCtx();toast("Style: "+persona()[1]);$("#input").focus()};
+ m.onclick=e=>{const ed=e.target.closest("[data-agedit]");if(ed){closeCtx();editAgent(ed.dataset.agedit);return}
+  if(e.target.closest("[data-agnew]")){closeCtx();editAgent("");return}
+  const ag=e.target.closest("[data-agent]");if(ag){S.agent=ag.dataset.agent;saveS();renderPersona();closeCtx();toast(agent().team?"Team mode: several agents will work on your task together":agent().name+" is ready");$("#input").focus();return}
+  const b=e.target.closest("[data-persona]");if(!b)return;S.persona=b.dataset.persona;saveS();renderPersona();closeCtx();toast("Style: "+persona()[1]);$("#input").focus()};
 }
 function placeCtx(anchor,focus=true){
  const m=$("#ctx");m.hidden=false;
  const r=anchor.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
  m.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left))+"px";
- m.style.top=(r.top-h-6>8?r.top-h-6:r.bottom+6)+"px";
+ m.style.top=(r.top-h-6>8?r.top-h-6:Math.max(8,Math.min(r.bottom+6,innerHeight-h-8)))+"px";
  if(focus)m.querySelector("button")?.focus({preventScroll:true});
 }
 function openPromptMenu(filter="",fromSlash=false){
@@ -1539,10 +2200,11 @@ const WEATHER_Q=/\b(weather|forecast|temperature)\b.*\b(in|for|at)\s+\w/i;
 const WEB_SKIP=/\b(code|script|function|error|bug|lua|luau|javascript|python|html|css|essay|story|poem|joke|riddle|draw|image|picture|solve|equation|calculate|translate|rewrite|fix my|my (homework|essay|code))\b|[=+*/^]\s*\d/i;
 // Smart mode: answer from Phobos's own knowledge, and only search for things that change or when asked for sources
 const LIVE_RE=/\b(latest|newest|news|headlines?|today|tonight|tomorrow|yesterday|this (week|month|year|season)|right now|currently|current|recent(ly)?|upcoming|live|score|scores|standings|schedule|price|prices|cost now|stock|weather|forecast|temperature|release date|released|update|patch notes|new codes?|codes for|event|election|who won|winner|still (alive|open|available|running)|20(2[5-9]|3\d))\b/i;
-const SOURCE_RE=/\b(sources?|cite|citations?|links?|look (it )?up|search (the web|online|for)|google it|find (me )?(articles|info))\b/i;
+const SOURCE_RE=/\b(sources?|cite|citations?|links?|look (it |this |that )?up|search( (the web|the internet|online|it|this|that|up|for))?|searching|browse|google( it)?|find (me )?(articles|info|information|out)|research|on the (web|internet)|fact.?check)\b/i;
+const DEEP_RE=/\b(research|deep dive|in.?depth|thorough(ly)?|fact.?check|compare sources|lots of sources|many sources)\b/i;
 function wantsWeb(text){
- const mode=S.webSearch||"auto";
- if(mode==="off")return false;
+ const mode=agent().search||S.webSearch||"auto";
+ if(mode==="off")return /\b(search|look (it |this |that )?up|google|browse|on the (web|internet))\b/i.test(text);
  if(mode==="on")return text.length>2&&!/^(hi|hey|hello|yo|thanks|thank you|ok|okay|lol|bye)\b[!. ]*$/i.test(text.trim());
  if(text.length<6)return false;
  return SOURCE_RE.test(text)||WEATHER_Q.test(text)||(LIVE_RE.test(text)&&!/\b(write|story|poem|essay|draw|code|script|function)\b/i.test(text));
@@ -1553,6 +2215,28 @@ function searchQuery(text){
   .replace(/[?!.]+$/,"").trim().slice(0,120);
 }
 const WEB_CACHE=new Map();
+// ================= deep research: several searches, ranked sources =================
+async function quickAsk(prompt,max=120){
+ try{
+  const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"fast",max_tokens:max,messages:[{role:"user",content:prompt}]})}),9000);
+  const t=await r.text();let o="";for(const l of t.split("\n")){const d=l.trim().replace(/^data:\s*/,"");if(!d||d==="[DONE]")continue;try{o+=JSON.parse(d).choices?.[0]?.delta?.content||""}catch{}}
+  return clean(o);
+ }catch{return ""}
+}
+const SITE_SCORE=s=>/wikipedia|\.gov|\.edu|open-meteo|britannica|nasa|who\.int|bbc|reuters|apnews|nature|science/i.test(s)?3:/stack overflow|open library|wiki|news|times|post|guardian|npr/i.test(s)?2:1;
+async function deepResearch(text,onStep){
+ onStep("Planning the research");
+ const plan=await quickAsk(`Write 3 different short web search queries (max 6 words each, one per line, no numbering, no quotes) that together would research this well: ${text}`,80);
+ const qs=[text,...plan.split("\n").map(x=>x.replace(/^[\s\-*\d.)"]+|["]+$/g,"").trim()).filter(x=>x.length>3)].slice(0,4);
+ onStep(`Researching: ${qs.length} searches`);
+ const all=(await Promise.all(qs.map(q=>webSearch(q).catch(()=>[])))).flat();
+ const seen=new Set(),uniq=[];
+ for(const r of all){const k=(r.url||"").replace(/[#?].*$/,"");if(!k||seen.has(k))continue;seen.add(k);uniq.push(r)}
+ uniq.sort((a,b)=>SITE_SCORE(b.site+" "+b.url)-SITE_SCORE(a.site+" "+a.url));
+ const top=uniq.slice(0,8);
+ onStep(`Comparing ${top.length} sources from ${new Set(top.map(r=>r.site)).size} sites`);
+ return top;
+}
 async function webSearch(text){
  const ck=text.trim().toLowerCase(),hit=WEB_CACHE.get(ck);
  if(hit&&Date.now()-hit.t<600000)return hit.r;
@@ -1620,26 +2304,28 @@ async function webSearchLive(text){
 function webContext(results){
  const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
  return `Web search results (searched just now; today is ${today}):\n\n`+results.map((r,i)=>`[${i+1}] ${r.title} (${r.site})\n${r.text}`).join("\n\n")+
-  `\n\nUse these results for facts, names, dates and numbers, and cite them inline like [1] or [2]. If they don't answer the question, say so honestly and answer from what you know, making clear which parts are not from the search. Don't invent sources.`;
+  `\n\nUse these results for facts, names, dates and numbers, and cite them inline like [1] or [2]. When sources disagree, say so and explain which is more reliable. For a research question, write a well-organized research report (use an artifact of type "report" if it's long) with a 'Sources' list at the end. If they don't answer the question, say so honestly and answer from what you know, making clear which parts are not from the search. Don't invent sources.`;
 }
 function sourcesHTML(src){
  if(!src?.length)return"";
+ const citeBtn=`<button type="button" class="src cite" data-cite>Copy citations</button>`;
  const pic=src.find(s=>s.img);
- return `${pic?`<figure class="webpic"><img src="${esc(pic.img)}" alt="${esc(pic.title)}" loading="lazy"><figcaption>${esc(pic.title)} · ${esc(pic.site)}</figcaption></figure>`:""}<div class="srcs"><span class="srcl">Sources</span>${src.map((s,i)=>`<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener"><b>${i+1}</b>${esc(s.title.slice(0,40))}<small>${esc(s.site)}</small></a>`).join("")}</div>`;
+ return `${pic?`<figure class="webpic"><img src="${esc(pic.img)}" alt="${esc(pic.title)}" loading="lazy"><figcaption>${esc(pic.title)} · ${esc(pic.site)}</figcaption></figure>`:""}<div class="srcs"><span class="srcl">Sources</span>${src.map((s,i)=>`<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener"><b>${i+1}</b>${esc(s.title.slice(0,40))}<small>${esc(s.site)}</small></a>`).join("")}${citeBtn}</div>`;
 }
 const KMODES={off:["Fast","Fast mode: answers from Phobos's own knowledge, never searches"],auto:["Smart","Smart mode: searches only for news, live info or when you ask for sources"],on:["Research","Research mode: always searches the web and shows sources"]};
 function renderWebBtn(){
- const b=$("#webBtn");if(!b)return;
  const mode=S.webSearch||"auto",[label,tip]=KMODES[mode];
+ const sel=$("#sKnow");if(sel)sel.value=mode;
+ const b=$("#webBtn");if(!b)return;
  b.classList.toggle("on",mode==="on");b.classList.toggle("off",mode==="off");
  b.title=tip;b.setAttribute("aria-label",tip);
  b.querySelector("span").textContent=label;
- const sel=$("#sKnow");if(sel)sel.value=mode;
 }
-$("#webBtn").onclick=()=>{S.webSearch={auto:"on",on:"off",off:"auto"}[S.webSearch||"auto"];saveS();renderWebBtn();toast(KMODES[S.webSearch][1])};
+$("#webBtn")&&($("#webBtn").onclick=()=>{S.webSearch={auto:"on",on:"off",off:"auto"}[S.webSearch||"auto"];saveS();renderWebBtn();toast(KMODES[S.webSearch][1])});
 renderWebBtn();
 $("#sLang").innerHTML=LANGS.map(([v,n])=>`<option value="${v}">${n}</option>`).join("");$("#sLang").value=S.lang||"auto";
 $("#sLang").onchange=e=>{S.lang=e.target.value;saveS();toast(e.target.value==="auto"?"Phobos will reply in whatever language you write":"Phobos will reply in "+LANG_NAME[e.target.value])};
+$("#sTypeFx").value=S.typeFx||"smooth";$("#sTypeFx").onchange=e=>{S.typeFx=e.target.value;saveS()};
 $("#sKnow").onchange=e=>{S.webSearch=e.target.value;saveS();renderWebBtn()};
 // ================= file and PDF attachments (read in the browser, never uploaded anywhere else) =================
 const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/6.5.438/";
@@ -1707,8 +2393,12 @@ async function addFiles(list){
   renderPending();
  }
 }
+const PHOTO_ACTS=[["Describe it","Describe this picture in detail: what's in it, colors, mood and any small details."],["Extract text","Read and copy out ALL the text in this picture exactly as written (OCR). Keep line breaks. If there's no text, say so."],["Explain screenshot","Explain what's happening in this screenshot. If there's an error or problem, tell me what it means and how to fix it."],["Review the design","Analyze this UI/app/website design: layout, colors, readability, what works, and 5 specific improvements."],["Explain diagram","Explain this diagram or chart step by step: what each part means and the main takeaway."],["Solve it","Solve the problem in this picture step by step and check the answer."]];
 function renderPending(){
  const box=$("#attach");box.hidden=!pending.length;
+ const hasPic=pending.some(f=>f.kind==="image"&&f.status==="ready");
+ let pa=$("#photoActs");if(!pa){pa=document.createElement("div");pa.id="photoActs";pa.className="phacts";box.after(pa);pa.onclick=e=>{const b=e.target.closest("[data-pact]");if(!b)return;send(PHOTO_ACTS[+b.dataset.pact][1])}}
+ pa.hidden=!hasPic;pa.innerHTML=hasPic?PHOTO_ACTS.map(([l],k)=>`<button type="button" data-pact="${k}">${l}</button>`).join(""):"";
  box.innerHTML=pending.map(f=>`<div class="fchip${f.status==="reading"?" busy":""}"><span class="fic">${f.kind==="image"&&f.thumb?`<img src="${f.thumb}" alt="">`:f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${f.status==="reading"?"Reading…":fmtSize(f.size)+(f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:"")+(f.truncated?" · first part only":"")}</small></span><button type="button" class="x" data-unattach="${f.id}" aria-label="Remove ${esc(f.name)}"><svg><use href="#i-x"/></svg></button></div>`).join("");
  grow();
 }
@@ -1739,6 +2429,8 @@ const saveMem=()=>store.set("memory",memories);
 const SENSITIVE=/password|passcode|\bpin\b|credit card|card number|social security|\bssn\b|home address|\blive at\b|phone number|\b\d{3}[-. ]?\d{3}[-. ]?\d{4}\b/i;
 function addMemory(text){
  const t=text.trim().replace(/[.!]+$/,"");
+ const pj=curProject();
+ if(pj&&t&&!SENSITIVE.test(t)){pj.memory=[...(pj.memory||[]),t.slice(0,200)].slice(-60);saveFolders();return `Saved to the **${pj.name}** project's memory ✅ Every chat in this project will know it.`}
  if(!t)return "What should I remember? Try: **remember that I like space facts**";
  if(SENSITIVE.test(t))return "I won't save that one. 🔒 Passwords, addresses and phone numbers should stay private, even from me.";
  if(memories.some(m=>m.text.toLowerCase()===t.toLowerCase()))return "I already remember that! ✅";
@@ -1789,8 +2481,19 @@ $("#list").addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.t
 $("#msgs").onclick=async e=>{
  const cc=e.target.closest("[data-codecopy]");
  if(cc){try{await navigator.clipboard.writeText(cc.closest(".code").querySelector("code").innerText);cc.textContent="Copied!";setTimeout(()=>cc.textContent="Copy",1500)}catch{toast("Couldn't copy")}return}
+ const fc=e.target.closest("[data-factcheck]");
+ if(fc){if(busy){toast("Wait for Phobos to finish");return}send("Fact-check your last answer. List each important claim and mark it ✓ supported, ✗ wrong or ? not sure, using the web results, with a source number for each. Then give corrections for anything wrong.",{forceWeb:true});return}
+ const ct=e.target.closest("[data-cite]");
+ if(ct){const i=+ct.closest(".msg")?.querySelector("[data-copy]")?.dataset.copy;const m=cur?.messages[i];const day=new Date().toLocaleDateString("en-US",{day:"numeric",month:"short",year:"numeric"});
+  const list=(m?.sources||[]).map((s,k)=>`[${k+1}] "${s.title}." ${s.site}, ${s.url}. Accessed ${day}.`).join("\n");
+  navigator.clipboard.writeText(list).then(()=>toast("Citations copied (MLA style)"));return}
+ const ca=e.target.closest("[data-codeact]");
+ if(ca){const box=ca.closest(".code"),lang=box.querySelector(".code-h span").textContent,code=box.querySelector("code").innerText,[,ask]=CODE_ACTIONS[ca.dataset.codeact];
+  if(busy){toast("Wait for Phobos to finish");return}closeArtifact?.();send(`${ask}\n\n\`\`\`${lang==="code"?"":lang}\n${code}\n\`\`\``);return}
  const cp=e.target.closest("[data-copy]");
- if(cp){try{await navigator.clipboard.writeText(cur.messages[+cp.dataset.copy].content);toast("Copied")}catch{toast("Couldn't copy")}return}
+ if(cp){try{await navigator.clipboard.writeText(cur.messages[+cp.dataset.copy].content);cp.classList.add("done");setTimeout(()=>cp.classList.remove("done"),1400);toast("Copied")}catch{toast("Couldn't copy")}return}
+ const ei=e.target.closest("[data-editimg]");if(ei){const src=cur?.messages[+ei.dataset.editimg]?.image;if(src&&!busy){pending=pending.filter(f=>f.kind!=="image");pending.push({id:uid(),name:"picture.jpg",size:0,kind:"image",status:"ready",img:src,thumb:src});renderPending();const box=$("#input");box.value="";box.placeholder="Say what to change, like \"make it nighttime\"";box.focus();setTimeout(()=>box.placeholder="Ask "+nm()+" anything",15000)}return}
+ const br=e.target.closest("[data-branch]");if(br){branchChat(+br.dataset.branch);return}
  const sp=e.target.closest("[data-speak]");
  if(sp){speak(+sp.dataset.speak,sp);return}
  if(e.target.closest("[data-retry]")){retry();return}
@@ -1868,6 +2571,18 @@ $("#provForm").onsubmit=e=>{
  providers.push(p);store.set("providers",providers);syncProviders();$("#pvKey").value="";renderPicker();renderDev("providers");toast(p.name+" added to the model picker");
 };
 fillPreset();
+$("#pjForm").onsubmit=e=>{e.preventDefault();const f=projEditing;if(!f)return;f.name=$("#pjName").value.trim().slice(0,60)||f.name;f.instructions=$("#pjInstr").value.trim();f.notes=$("#pjNotes").value.trim();saveFolders();renderList();closeModals();toast("Project saved")};
+$("#pjAddFile").onclick=()=>$("#pjFileIn").click();
+$("#pjFileIn").onchange=async e=>{const f=projEditing;if(!f)return;f.files=f.files||[];
+ for(const file of [...e.target.files]){
+  if(f.files.length>=8){toast("Up to 8 files per project");break}
+  try{const isPdf=/\.pdf$/i.test(file.name);const text=isPdf?(await readPdf(file)).text:(await file.text());if(!text.trim())throw 0;f.files.push({name:file.name.slice(0,100),text:text.slice(0,40000)})}catch{toast("Couldn't read "+file.name)}
+ }
+ e.target.value="";saveFolders();renderProjectBits();toast("Files added to the project")};
+document.addEventListener("click",e=>{
+ const df=e.target.closest("[data-pjdelfile]");if(df&&projEditing){projEditing.files.splice(+df.dataset.pjdelfile,1);saveFolders();renderProjectBits();return}
+ const dm=e.target.closest("[data-pjdelmem]");if(dm&&projEditing){projEditing.memory.splice(+dm.dataset.pjdelmem,1);saveFolders();renderProjectBits()}
+});
 function openModal(n){
  closeModals();closeSide();
  if(n==="dev")renderDev();
@@ -1887,16 +2602,17 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModals();close
 // ================= keyboard shortcuts =================
 const MAC=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent);
 const MOD=MAC?"⌘":"Ctrl";
-const SHORTCUTS=[[`${MOD} K`,"Search chats"],[`${MOD} Shift O`,"New chat"],[`${MOD} Shift I`,"Open Images"],[`${MOD} Shift S`,"Change answer style"],[`${MOD} /`,"Show shortcuts"],["/","Saved prompts (in the message box)"],["Shift Esc","Jump to the message box"],["Esc","Stop the answer, or close a window"]];
+const SHORTCUTS=[[`${MOD} K`,"Search chats"],[`${MOD} Shift O`,"New chat"],[`${MOD} Shift I`,"Open Images"],[`${MOD} Shift S`,"Change agent or style"],[`${MOD} Shift V`,"Voice mode"],[`${MOD} /`,"Show shortcuts"],["/","Saved prompts (in the message box)"],["Shift Esc","Jump to the message box"],["Esc","Stop the answer, or close a window"]];
 document.addEventListener("keydown",e=>{
  const mod=MAC?e.metaKey:e.ctrlKey,k=e.key.toLowerCase();
  if(mod&&!e.shiftKey&&k==="k"){e.preventDefault();showStudio(false);if(innerWidth<=820)$("#side").classList.add("open");$("#chatSearch").focus();$("#chatSearch").select();return}
  if(mod&&e.shiftKey&&k==="o"){e.preventDefault();$("#newChat").click();return}
  if(mod&&e.shiftKey&&k==="i"){e.preventDefault();$("#imagesBtn").click();return}
  if(mod&&e.shiftKey&&k==="s"){e.preventDefault();showStudio(false);openPersonaMenu();return}
+ if(mod&&e.shiftKey&&k==="v"){e.preventDefault();$("#voiceBtn").click();return}
  if(mod&&(k==="/"||e.code==="Slash")){e.preventDefault();openModal("keys");return}
  if(e.shiftKey&&e.key==="Escape"){e.preventDefault();closeModals();showStudio(false);$("#input").focus();return}
- if(e.key==="Escape"&&busy&&$(".modal:not([hidden])")===null&&$("#ctx").hidden&&$("#lb").hidden)stopFn?.();
+ if(e.key==="Escape"&&busy&&$(".modal:not([hidden])")===null&&$("#ctx").hidden&&$("#lb").hidden){if(stopFn)stopFn();else typeSkip()}
 });
 $("#keyList").innerHTML=SHORTCUTS.map(([k,d])=>`<div class="krow"><span>${d}</span><span class="keys">${k.split(" ").map(x=>`<kbd>${x}</kbd>`).join("")}</span></div>`).join("");
 
@@ -1911,20 +2627,40 @@ $("#planList").onclick=e=>{
  if(url&&url.startsWith("https://"))window.open(url,"_blank","noopener");else toast("Paid plans are coming soon!");
 };
 
+const ACCENTS={default:"",blue:"#3b7bff",purple:"#8b5cf6",pink:"#ec4899",red:"#ef4444",orange:"#f97316",green:"#16a34a",teal:"#0d9488"};
+const FONTS={system:"",rounded:'ui-rounded,"SF Pro Rounded","Nunito","Segoe UI",system-ui,sans-serif',serif:'Georgia,"Times New Roman",ui-serif,serif',mono:'ui-monospace,"Cascadia Code",Consolas,Menlo,monospace'};
+const PROFILE_KEYS=["theme","accent","font","size","length","lang","typeFx","aiName","custom","persona","agent","voicePersona","voiceEs","vLang","devVoices","bargeIn","vSpeed","vPitch","vStyle","webSearch","model"];
 function applySettings(){
  const r=document.documentElement;
  if(S.theme==="system")delete r.dataset.theme;else r.dataset.theme=S.theme;
  r.style.setProperty("--fs",S.size);
+ const a=ACCENTS[S.accent];if(a)r.style.setProperty("--acc",a);else r.style.removeProperty("--acc");
+ const f=FONTS[S.font];if(f)r.style.setProperty("--ff",f);else r.style.removeProperty("--ff");
+ const inp=$("#input");if(inp&&!imgMode)inp.placeholder="Ask "+nm()+" anything";
 }
+function renderCustom(){
+ $("#sAccent").innerHTML=Object.entries(ACCENTS).map(([k,c])=>`<button type="button" class="swatch${(S.accent||"default")===k?" on":""}" data-accent="${k}" title="${k[0].toUpperCase()+k.slice(1)}" aria-label="${k} color" style="--c:${c||"var(--acc0)"}"></button>`).join("");
+ $("#sFont").value=S.font||"system";$("#sAiName").value=S.aiName||"";
+ const P=store.get("profiles",{}),names=Object.keys(P);
+ $("#sProfile").innerHTML=`<option value="">${names.length?"Choose a profile…":"No profiles yet"}</option>`+names.map(n=>`<option${S.profile===n?" selected":""}>${esc(n)}</option>`).join("");
+ $("#sProfDel").hidden=!S.profile||!P[S.profile];
+}
+$("#sAccent").onclick=e=>{const b=e.target.closest("[data-accent]");if(!b)return;S.accent=b.dataset.accent;saveS();applySettings();renderCustom()};
+$("#sFont").onchange=e=>{S.font=e.target.value;saveS();applySettings()};
+$("#sAiName").oninput=e=>{S.aiName=e.target.value.replace(/[<>{}`$\\]/g,"").slice(0,24);saveS();applySettings()};
+$("#sAiName").onchange=()=>toast(`Your AI is now called ${nm()}`);
+$("#sProfile").onchange=e=>{const P=store.get("profiles",{}),p=P[e.target.value];if(!p)return;Object.assign(S,p);S.profile=e.target.value;saveS();applySettings();renderSettings();renderPersona?.();toast("Profile: "+e.target.value)};
+$("#sProfSave").onclick=()=>{const n=(prompt("Name this profile (like School, Coding or Night):",S.profile||"")||"").trim().slice(0,30);if(!n)return;const P=store.get("profiles",{});if(!P[n]&&Object.keys(P).length>=12){toast("You can have up to 12 profiles");return}P[n]=Object.fromEntries(PROFILE_KEYS.filter(k=>S[k]!==undefined).map(k=>[k,S[k]]));store.set("profiles",P);S.profile=n;saveS();renderCustom();toast("Saved profile "+n)};
+$("#sProfDel").onclick=()=>{const P=store.get("profiles",{});if(!S.profile||!P[S.profile]||!confirm(`Delete the profile "${S.profile}"?`))return;delete P[S.profile];store.set("profiles",P);toast("Deleted "+S.profile);S.profile="";saveS();renderCustom()};
 function renderSettings(){
  $("#setAccount").innerHTML=user
   ?`<div class="srow"><div class="t"><b>${esc(user.name)}</b><span>${esc(user.email)} · ${esc(planName())} plan</span></div><button class="btn" id="logout">Log out</button></div>`
   :`<div class="srow"><div class="t"><b>Not signed in</b><span>Create a free account to save your name and plan</span></div><button class="btn pri" data-auth="signup">Sign up</button></div>`;
- $("#sTheme").value=S.theme;$("#sSize").value=S.size;$("#sLength").value=S.length;$("#sEnter").checked=S.enter;$("#sCustom").value=S.custom;
+ $("#sTheme").value=S.theme;$("#sSize").value=S.size;$("#sLength").value=S.length;$("#sEnter").checked=S.enter;$("#sCustom").value=S.custom;renderCustom();
 }
 for(const [id,key,ev] of [["#sTheme","theme","change"],["#sSize","size","change"],["#sLength","length","change"],["#sEnter","enter","change"],["#sCustom","custom","input"]])
  $(id).addEventListener(ev,e=>{S[key]=e.target.type==="checkbox"?e.target.checked:e.target.value;saveS();applySettings()});
-$("#sExport").onclick=async()=>{const t=chats.map(c=>`# ${c.title}\n\n`+c.messages.map(m=>`${m.role==="user"?"You":"Phobos"}: ${m.content}`).join("\n\n")).join("\n\n---\n\n");try{await navigator.clipboard.writeText(t||"No chats yet.");toast("Chats copied")}catch{toast("Couldn't copy")}};
+$("#sExport").onclick=async()=>{const t=chats.map(c=>`# ${c.title}\n\n`+c.messages.map(m=>`${m.role==="user"?"You":nm()}: ${m.content}`).join("\n\n")).join("\n\n---\n\n");try{await navigator.clipboard.writeText(t||"No chats yet.");toast("Chats copied")}catch{toast("Couldn't copy")}};
 $("#sClear").onclick=()=>{if(busy||!confirm("Delete all chats? This can't be undone."))return;chats=[];cur=null;saveChats();renderList();renderChat();toast("All chats deleted")};
 document.addEventListener("click",e=>{if(e.target.closest("#logout")){user=null;store.del("user");admin.unlocked=false;store.set("admin",admin);closeModals();renderAll();toast("Logged out")}});
 
@@ -1985,4 +2721,98 @@ if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceW
 
 // ================= start =================
 applySettings();renderAll();setBusy(false);
+// ================= hide the loading screen once the app is ready =================
+// ================= charts: ```chart blocks become real charts =================
+const CHART_COLORS=["var(--acc)","#f59e0b","#10b981","#ef4444","#8b5cf6","#06b6d4","#ec4899","#84cc16"];
+function chartSVG(src){
+ let j;try{j=JSON.parse(src)}catch{return null}
+ const labels=(j.labels||[]).map(String).slice(0,24);
+ let series=Array.isArray(j.series)?j.series:j.data?[{name:j.name||"",data:j.data}]:[];
+ series=series.slice(0,6).map(s=>({name:String(s.name||""),data:(s.data||[]).slice(0,labels.length||24).map(Number)}));
+ if(!series.length||!series[0].data.length)return null;
+ const type=(j.type||"bar").toLowerCase(),title=esc(String(j.title||"")),W=560,H=300,L=48,R=16,T=title?34:14,B=46;
+ const leg=series.length>1||type==="pie";
+ let body="";
+ if(type==="pie"||type==="donut"){
+  const d=series[0].data.map(v=>Math.max(0,v||0)),sum=d.reduce((a,b)=>a+b,0)||1,cx=160,cy=(H+T)/2,r=Math.min(110,(H-T-16)/2);let a0=-Math.PI/2;
+  d.forEach((v,i)=>{const a1=a0+v/sum*Math.PI*2,large=a1-a0>Math.PI?1:0,x0=cx+r*Math.cos(a0),y0=cy+r*Math.sin(a0),x1=cx+r*Math.cos(a1),y1=cy+r*Math.sin(a1);
+   body+=d.length===1?`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${CHART_COLORS[0]}"/>`:`<path d="M${cx},${cy}L${x0.toFixed(1)},${y0.toFixed(1)}A${r},${r} 0 ${large} 1 ${x1.toFixed(1)},${y1.toFixed(1)}Z" fill="${CHART_COLORS[i%8]}" stroke="var(--bg)" stroke-width="2"><title>${esc(labels[i]||"")}: ${v}</title></path>`;a0=a1});
+  if(type==="donut")body+=`<circle cx="${cx}" cy="${cy}" r="${r*.55}" fill="var(--bg)"/>`;
+  body+=d.map((v,i)=>`<g transform="translate(320,${T+14+i*24})"><rect width="12" height="12" rx="3" fill="${CHART_COLORS[i%8]}"/><text x="20" y="10.5" class="cl">${esc(labels[i]||"")} · ${Math.round(v/sum*100)}%</text></g>`).slice(0,10).join("");
+ }else{
+  const all=series.flatMap(s=>s.data).filter(isFinite),mx=Math.max(0,...all),mn=Math.min(0,...all),span=(mx-mn)||1;
+  const step=Math.pow(10,Math.floor(Math.log10(span/4))),nice=[1,2,5,10].map(m=>m*step).find(s=>span/s<=5)||step*10,top=Math.ceil(mx/nice)*nice,bot=Math.floor(mn/nice)*nice;
+  const n=Math.max(...series.map(s=>s.data.length)),pw=W-L-R,ph=H-T-B,y=v=>T+ph-(v-bot)/((top-bot)||1)*ph,fmt=v=>Math.abs(v)>=1e6?(v/1e6)+"M":Math.abs(v)>=1e3?(v/1e3)+"k":+v.toFixed(2);
+  for(let v=bot;v<=top+1e-9;v+=nice)body+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" class="cg"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" class="cl">${fmt(v)}</text>`;
+  const bw=pw/n;
+  labels.slice(0,n).forEach((l,i)=>{if(n<=12||i%Math.ceil(n/12)===0)body+=`<text x="${L+bw*i+bw/2}" y="${H-B+18}" text-anchor="middle" class="cl">${esc(l.length>10?l.slice(0,9)+"…":l)}</text>`});
+  if(type==="line"||type==="area"){
+   series.forEach((s,k)=>{const pts=s.data.map((v,i)=>`${(L+bw*i+bw/2).toFixed(1)},${y(v).toFixed(1)}`);const c=CHART_COLORS[k%8];
+    if(type==="area")body+=`<path d="M${pts[0].split(",")[0]},${y(Math.max(bot,0))}L${pts.join("L")}L${pts[pts.length-1].split(",")[0]},${y(Math.max(bot,0))}Z" fill="${c}" opacity=".15"/>`;
+    body+=`<polyline points="${pts.join(" ")}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`+s.data.map((v,i)=>`<circle cx="${L+bw*i+bw/2}" cy="${y(v)}" r="3.5" fill="${c}"><title>${esc(labels[i]||"")}: ${v}</title></circle>`).join("")});
+  }else{
+   const g=series.length,gw=bw*.72/g;
+   series.forEach((s,k)=>s.data.forEach((v,i)=>{const x=L+bw*i+bw*.14+gw*k,y0=y(Math.max(v,0)),h=Math.abs(y(v)-y(0));body+=`<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(2,gw-2).toFixed(1)}" height="${Math.max(1,h).toFixed(1)}" rx="3" fill="${CHART_COLORS[k%8]}"><title>${esc(labels[i]||"")}: ${v}</title></rect>`}));
+  }
+  if(leg)body+=series.map((s,k)=>`<g transform="translate(${L+k*110},${H-12})"><rect width="10" height="10" rx="2" fill="${CHART_COLORS[k%8]}"/><text x="15" y="9.5" class="cl">${esc(s.name.slice(0,14))}</text></g>`).join("");
+ }
+ return `<figure class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title||"Chart"}">${title?`<text x="${W/2}" y="20" text-anchor="middle" class="ct">${title}</text>`:""}${body}</svg></figure>`;
+}
+// ================= mind maps (artifact type="mindmap") =================
+function mindmapSVG(text){
+ const lines=text.split("\n").filter(l=>/^\s*([-*+]|\d+\.)\s+\S/.test(l)||/^#\s+\S/.test(l));
+ let root=null;const stack=[];
+ for(const l of lines){const head=l.match(/^#\s+(.*)/);const depth=head?-1:(l.match(/^\s*/)[0].replace(/\t/g,"  ").length>>1);const name=(head?head[1]:l.replace(/^\s*([-*+]|\d+\.)\s+/,"")).replace(/\*\*/g,"").trim();
+  const node={name,kids:[]};
+  if(!root){root=head?node:{name:"Mind map",kids:[node]};if(head){stack.length=0;stack.push({d:-1,n:node})}else{stack.push({d:-1,n:root},{d:depth,n:node})}continue}
+  while(stack.length&&stack[stack.length-1].d>=depth)stack.pop();
+  (stack[stack.length-1]?.n||root).kids.push(node);stack.push({d:depth,n:node});
+ }
+ if(!root)return null;
+ let leaf=0;const ROWH=34,COLW=190,nodes=[],edges=[];
+ (function lay(n,d){n.d=d;if(!n.kids.length)n.y=leaf++*ROWH;else{n.kids.forEach(k=>lay(k,d+1));n.y=(n.kids[0].y+n.kids[n.kids.length-1].y)/2}nodes.push(n);n.kids.forEach(k=>edges.push([n,k]))})(root,0);
+ const maxD=Math.max(...nodes.map(n=>n.d)),W=(maxD+1)*COLW+40,H=Math.max(1,leaf)*ROWH+30,X=n=>20+n.d*COLW,Y=n=>n.y+22;
+ const col=n=>n.d===0?"var(--acc)":CHART_COLORS[(root.kids.indexOf(n.top||n)+1)%8];
+ (function top(n,t){n.top=t;n.kids.forEach(k=>top(k,t||k))})(root,null);
+ const box=n=>{const w=Math.min(COLW-24,Math.max(40,n.name.length*6.6+18));n.w=w;return w};nodes.forEach(box);
+ return `<svg class="mmap" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`+edges.map(([a,b])=>`<path d="M${X(a)+a.w},${Y(a)} C${X(a)+a.w+30},${Y(a)} ${X(b)-30},${Y(b)} ${X(b)},${Y(b)}" fill="none" stroke="${col(b.top||b)}" stroke-width="2" opacity=".55"/>`).join("")
+  +nodes.map(n=>`<g><rect x="${X(n)}" y="${Y(n)-13}" width="${n.w}" height="26" rx="13" fill="${n.d===0?"var(--acc)":"var(--s1)"}" stroke="${n.d===0?"none":col(n.top||n)}" stroke-width="1.5"/><text x="${X(n)+n.w/2}" y="${Y(n)+4.5}" text-anchor="middle" class="mmt${n.d===0?" root":""}">${esc(n.name.length>26?n.name.slice(0,25)+"…":n.name)}</text></g>`).join("")+`</svg>`;
+}
+// ================= branch a conversation =================
+function branchChat(i){
+ if(!cur||busy)return;
+ const c={id:uid(),title:("Branch: "+cur.title).slice(0,60),messages:JSON.parse(JSON.stringify(cur.messages.slice(0,i+1))),folder:cur.folder,branchOf:cur.id};
+ c.messages.forEach(m=>{delete m.status;delete m.next});
+ chats.unshift(c);cur=c;saveChats();renderList();renderChat();toast("New branch made. Try a different question from here.");$("#input").focus();
+}
+// ================= custom agents =================
+const AGENT_ICONS=["spark","code","pen","cap","bolt","globe","image","flag","star","shield","bookmark","dice"];
+function editAgent(id){
+ const a=myAgents.find(x=>x.id===id)||{id:"",name:"",icon:"spark",desc:"",prompt:"",mode:"",search:""};
+ const m=$("#m-agent");$("#agTitle").textContent=a.id?"Edit agent":"Create an agent";
+ $("#agName").value=a.name;$("#agDesc").value=a.desc;$("#agPrompt").value=a.prompt.replace(/^You are the [^:]*AGENT[^:]*: /,"");$("#agMode").value=a.mode||"";$("#agWeb").checked=a.search==="on";
+ $("#agIcons").innerHTML=AGENT_ICONS.map(ic=>`<button type="button" class="agic${ic===a.icon?" on":""}" data-agic="${ic}" aria-label="${ic}"><svg><use href="#i-${ic}"/></svg></button>`).join("");
+ $("#agDel").hidden=!a.id;m.dataset.id=a.id;openModal("agent");setTimeout(()=>$("#agName").focus(),50);
+}
+$("#agIcons")?.addEventListener("click",e=>{const b=e.target.closest("[data-agic]");if(!b)return;$("#agIcons").querySelectorAll(".agic").forEach(x=>x.classList.toggle("on",x===b))});
+$("#agForm")?.addEventListener("submit",e=>{e.preventDefault();
+ const name=$("#agName").value.trim().slice(0,40);const instr=$("#agPrompt").value.trim().slice(0,4000);if(!name||!instr){toast("Give it a name and instructions");return}
+ const id=$("#m-agent").dataset.id||"c_"+uid();
+ const a={id,name,icon:$("#agIcons .agic.on")?.dataset.agic||"spark",desc:$("#agDesc").value.trim().slice(0,80)||"Your own agent",prompt:`You are the custom agent "${name}" made by the user. Follow these instructions: ${instr}`,mode:$("#agMode").value||undefined,search:$("#agWeb").checked?"on":undefined,custom:true};
+ const k=myAgents.findIndex(x=>x.id===id);if(k>-1)myAgents[k]=a;else{if(myAgents.length>=20){toast("You can have up to 20 agents");return}myAgents.push(a)}
+ store.set("myAgents",myAgents);S.agent=id;saveS();renderPersona();closeModals();toast(name+" is ready");$("#input").focus();
+});
+$("#agDel")?.addEventListener("click",()=>{const id=$("#m-agent").dataset.id;const a=myAgents.find(x=>x.id===id);if(!a||!confirm(`Delete the agent "${a.name}"?`))return;myAgents=myAgents.filter(x=>x.id!==id);store.set("myAgents",myAgents);if(S.agent===id){S.agent="general";saveS()}renderPersona();closeModals();toast("Deleted "+a.name)});
+// ================= voice styles =================
+const VSTYLES={
+ friendly:{name:"Friendly",note:"",rate:1,pitch:1,vol:1},
+ pro:{name:"Professional",note:"Speak like a calm, clear professional: polite, precise and to the point.",rate:.98,pitch:1,vol:1},
+ story:{name:"Storyteller",note:"Speak like a great storyteller: vivid, expressive, with natural pauses (use commas and '...' for pauses) and a little drama.",rate:.93,pitch:1,vol:1},
+ gaming:{name:"Gaming",note:"Speak like a hyped gaming buddy: energetic, fun, uses gamer slang (GG, clutch, OP, let's go) but stays kind.",rate:1.08,pitch:1.03,vol:1},
+ deep:{name:"Deep",note:"Speak slowly and calmly with short, strong sentences.",rate:.92,pitch:.88,vol:1},
+ whisper:{name:"Whisper",note:"Speak very softly and gently, like whispering a secret: short, calm, quiet sentences.",rate:.9,pitch:1,vol:.5}
+};
+const vStyle=()=>VSTYLES[S.vStyle]||VSTYLES.friendly;
+
 })();
+(()=>{const s=document.getElementById("splash");if(!s)return;const wait=Math.max(0,900-performance.now());setTimeout(()=>{s.classList.add("gone");setTimeout(()=>s.remove(),500)},wait)})();

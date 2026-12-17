@@ -13,6 +13,8 @@ const MAX_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-dev";       // slow and su
 const BACKUP_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const CHAT_MODEL = "@cf/qwen/qwen3-30b-a3b-fp8";          // smart and cheap
 const BACKUP_CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
+// Phobos 1.4's brain: the smartest models Cloudflare hosts, tried in order
+const PRO_MODELS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", "@cf/deepseek-ai/deepseek-v4-flash-0731", "@cf/openai/gpt-oss-120b"];
 const CODE_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";        // made for programming
 const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";   // can look at pictures
 const ART_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"; // quick picture-prompt writer
@@ -32,9 +34,10 @@ function corsHeaders(req) {
   const ok = ALLOWED_ORIGINS.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   return {
     "Access-Control-Allow-Origin": ok ? origin : ALLOWED_ORIGINS[0],
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "86400",
+    "Access-Control-Expose-Headers": "X-Phobos-Brain",
     "Vary": "Origin",
   };
 }
@@ -44,8 +47,122 @@ const json = (data, status, cors) =>
 
 function friendlyError(e) {
   const msg = String(e && e.message || e);
-  if (/4006|daily free allocation|neurons/i.test(msg)) return { code: "daily_limit", status: 429, error: "Orthosie's free daily limit is used up. It resets at 6 PM Central (midnight UTC)." };
+  if (/4006|daily free allocation|neurons/i.test(msg)) return { code: "daily_limit", status: 429, error: "Orthosie's free daily limit is used up. It resets at 6 PM Central (midnight UTC).", detail: msg.slice(0, 300) };
   return { code: "server", status: 502, error: "The AI service had a problem. Please try again.", detail: msg.slice(0, 300) };
+}
+
+// ---- picture budget: keeps chat working when lots of pictures are made ----
+// Counts in memory (resets each day at midnight UTC). Pictures cost far more than chat, so they get a share of the day.
+const PIC_UNITS = { fast: 1, hd: 2, max: 5, edit: 5 };
+const PIC_DAY_TOTAL = 60;      // all users together
+const PIC_DAY_PER_USER = 20;   // one person (by network address)
+const PIC_DOWNGRADE_AT = 35;   // after this, best-quality pictures use the cheaper model
+const usage = { day: "", all: 0, users: new Map() };
+async function picGate(req, kind, env) {
+  const day = new Date().toISOString().slice(0, 10);
+  if (usage.day !== day) { usage.day = day; usage.all = 0; usage.users.clear(); }
+  const who = req.headers.get("CF-Connecting-IP") || "anon";
+  let mine = usage.users.get(who) || 0;
+  // with the database the counts survive restarts (a counter that never forgets)
+  const db = await dbReady(env);
+  if (db) try {
+    const rows = (await db.prepare("SELECT who, units FROM usage WHERE day = ? AND who IN ('*', ?)").bind(day, who).all()).results || [];
+    for (const r of rows) { if (r.who === "*") usage.all = Math.max(usage.all, r.units); else mine = Math.max(mine, r.units); }
+  } catch {}
+  let k = kind;
+  if ((k === "max" || k === "edit") && (usage.all >= PIC_DOWNGRADE_AT || mine >= PIC_DAY_PER_USER - 5)) k = k === "edit" ? "edit_hd" : "hd";
+  const cost = PIC_UNITS[k] || 2;
+  if (mine + cost > PIC_DAY_PER_USER) return { block: { code: "pic_user_limit", status: 429, error: "You've made a lot of pictures today! Picture making refills at 6 PM Central. Chat still works." } };
+  if (usage.all + cost > PIC_DAY_TOTAL) return { block: { code: "pic_paused", status: 429, error: "Pictures are resting for today so chat keeps working for everyone. They come back at 6 PM Central." } };
+  usage.all += cost; usage.users.set(who, mine + cost);
+  if (db) try {
+    await db.batch(["*", who].map(x => db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, x, cost)));
+    if (Math.random() < 0.05) await db.prepare("DELETE FROM usage WHERE day < ?").bind(day).run();
+  } catch {}
+  return { kind: k };
+}
+
+// ---- accounts and sync (Cloudflare D1 database, binding "DB") ----
+let dbOk = null;
+async function dbReady(env) {
+  if (!env || !env.DB) return null;
+  if (dbOk) return env.DB;
+  try {
+    await env.DB.batch([
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, name TEXT, salt TEXT NOT NULL, hash TEXT NOT NULL, created INTEGER)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS userdata (user_id INTEGER PRIMARY KEY, body TEXT, updated INTEGER)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, units INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, who))"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL)"),
+    ]);
+    dbOk = true; return env.DB;
+  } catch { return null; }
+}
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const randTok = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
+const sha = async s => b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+async function passHash(pass, salt) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]);
+  return b64u(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 20000 }, key, 256));
+}
+function sameStr(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+async function sessionUser(req, db) {
+  const t = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!t || t.length < 20) return null;
+  const row = await db.prepare("SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?").bind(await sha(t), Date.now()).first();
+  return row || null;
+}
+async function handleAccount(req, url, env, cors) {
+  const db = await dbReady(env);
+  if (!db) return json({ error: "Accounts aren't set up on the server yet", code: "no_db" }, 503, cors);
+  const path = url.pathname;
+  if (req.method === "POST" && (path === "/auth/signup" || path === "/auth/login")) {
+    let b; try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400, cors); }
+    const email = String(b.email || "").trim().toLowerCase().slice(0, 120), pass = String(b.password || "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "That email doesn't look right" }, 400, cors);
+    if (pass.length < 6 || pass.length > 200) return json({ error: "Passwords need at least 6 characters" }, 400, cors);
+    // slow down people guessing passwords: 8 wrong tries locks that email for 15 minutes
+    const tk = "login:" + email, now = Date.now();
+    const tr = await db.prepare("SELECT n, until FROM tries WHERE k = ?").bind(tk).first();
+    if (tr && tr.n >= 8 && tr.until > now) return json({ error: "Too many tries. Wait 15 minutes and try again." }, 429, cors);
+    if (path === "/auth/signup") {
+      const name = String(b.name || email.split("@")[0]).trim().slice(0, 40);
+      if (await db.prepare("SELECT id FROM users WHERE email = ?").bind(email).first()) return json({ error: "That email already has an account. Log in instead." }, 409, cors);
+      const salt = randTok(16), hash = await passHash(pass, salt);
+      await db.prepare("INSERT INTO users (email, name, salt, hash, created) VALUES (?, ?, ?, ?, ?)").bind(email, name, salt, hash, now).run();
+    }
+    const u = await db.prepare("SELECT id, email, name, salt, hash FROM users WHERE email = ?").bind(email).first();
+    if (!u || !sameStr(await passHash(pass, u.salt), u.hash)) {
+      await db.prepare("INSERT INTO tries (k, n, until) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = CASE WHEN until < ? THEN 1 ELSE n + 1 END, until = ?").bind(tk, now + 900000, now, now + 900000).run();
+      return json({ error: "Wrong email or password" }, 401, cors);
+    }
+    await db.prepare("DELETE FROM tries WHERE k = ?").bind(tk).run();
+    const token = randTok(32);
+    await db.prepare("INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)").bind(await sha(token), u.id, now + 90 * 864e5).run();
+    if (Math.random() < 0.05) await db.prepare("DELETE FROM sessions WHERE expires < ?").bind(now).run();
+    return json({ token, user: { email: u.email, name: u.name } }, 200, cors);
+  }
+  const me = await sessionUser(req, db);
+  if (!me) return json({ error: "Please log in again", code: "auth" }, 401, cors);
+  if (path === "/auth/logout" && req.method === "POST") { await db.prepare("DELETE FROM sessions WHERE token = ?").bind(await sha((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""))).run(); return json({ ok: true }, 200, cors); }
+  if (path === "/auth/me" && req.method === "GET") return json({ user: { email: me.email, name: me.name } }, 200, cors);
+  if (path === "/auth/delete" && req.method === "POST") {
+    await db.batch([db.prepare("DELETE FROM userdata WHERE user_id = ?").bind(me.id), db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(me.id), db.prepare("DELETE FROM users WHERE id = ?").bind(me.id)]);
+    return json({ ok: true }, 200, cors);
+  }
+  if (path === "/sync" && req.method === "GET") {
+    const row = await db.prepare("SELECT body, updated FROM userdata WHERE user_id = ?").bind(me.id).first();
+    return new Response(JSON.stringify({ updated: row?.updated || 0, data: row?.body ? JSON.parse(row.body) : null }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  }
+  if (path === "/sync" && req.method === "PUT") {
+    const text = await req.text();
+    if (text.length > 1_800_000) return json({ error: "Too much to sync" }, 413, cors);
+    try { JSON.parse(text); } catch { return json({ error: "Bad data" }, 400, cors); }
+    const now = Date.now();
+    await db.prepare("INSERT INTO userdata (user_id, body, updated) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET body = excluded.body, updated = excluded.updated").bind(me.id, text, now).run();
+    return json({ ok: true, updated: now }, 200, cors);
+  }
+  return json({ error: "Not found" }, 404, cors);
 }
 
 // Turns whatever the picture model sends back (base64 text, data URL, bytes or a stream) into image bytes
@@ -63,7 +180,7 @@ async function imageBytes(out) {
 }
 const imageType = b => b[0] === 0x89 && b[1] === 0x50 ? "image/png" : b[0] === 0x52 && b[1] === 0x49 ? "image/webp" : "image/jpeg";
 
-async function handleImage(url, env, cors) {
+async function handleImage(url, env, cors, req) {
   const prompt = (url.searchParams.get("prompt") || "").trim().slice(0, 2000);
   if (!prompt) return json({ error: "Missing prompt" }, 400, cors);
   if (BLOCKED.test(prompt)) return json({ code: "blocked", error: "That picture isn't allowed. Try something else!" }, 400, cors);
@@ -85,7 +202,8 @@ async function handleImage(url, env, cors) {
     form.append("prompt", full); form.append("width", String(width)); form.append("height", String(height)); form.append("seed", String(seed));
     const fr = new Response(form);
     // quality: fast (klein 4B), hd (klein 9B) or max (FLUX.2 dev with many steps, super realistic)
-    const q = url.searchParams.get("q") || (url.searchParams.get("hd") === "1" ? "hd" : "fast");
+    let q = url.searchParams.get("q") || (url.searchParams.get("hd") === "1" ? "hd" : "fast");
+    if (req) { const g = await picGate(req, q, env); if (g.block) return json(g.block, 429, cors); q = g.kind; }
     const steps = Math.min(50, Math.max(10, parseInt(url.searchParams.get("steps") || "30", 10) || 30));
     const chain = q === "max" ? [MAX_IMAGE_MODEL, HD_IMAGE_MODEL, IMAGE_MODEL] : q === "hd" ? [HD_IMAGE_MODEL, IMAGE_MODEL] : [IMAGE_MODEL];
     let out, lastErr;
@@ -155,7 +273,7 @@ async function handleChat(req, env, cors) {
   })) : [];
   const messages = [...all.filter(m => m.role === "system"), ...all.filter(m => m.role !== "system").slice(-40)];
   if (!messages.length) return json({ error: "No messages" }, 400, cors);
-  const mode = ["fast", "deep", "code", "vision"].includes(body.mode) ? body.mode : "fast";
+  const mode = ["fast", "deep", "code", "vision", "pro"].includes(body.mode) ? body.mode : "fast";
   const deep = mode === "deep";
   const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url"));
   // pictures: the vision model; code: the coding model; everything else: Qwen3
@@ -170,6 +288,15 @@ async function handleChat(req, env, cors) {
     }
   }
   for (const m of messages) if (Array.isArray(m.content)) m.content = m.content.map(p => p.text || "").join("\n");
+  if (mode === "pro") {
+    const want = Math.min(8192, Math.max(64, parseInt(body.max_tokens || 4000, 10)));
+    for (const model of PRO_MODELS) {
+      try {
+        const st = await env.AI.run(model, { messages, stream: true, max_tokens: want, temperature: 0.6 });
+        return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop() } });
+      } catch (e) { if (/4006|neurons/i.test(String(e && e.message))) throw e; }
+    }
+  }
   const maxTokens = Math.min(deep ? 4096 : 2048, Math.max(64, parseInt(body.max_tokens || (deep ? 3000 : 1400), 10)));
   // Qwen3 thinks before answering unless told /no_think (fast mode skips it for speed)
   const last = messages[messages.length - 1];
@@ -217,11 +344,12 @@ async function handleEdit(req, url, env, cors) {
   if (!imgs.length) return json({ error: "Add a photo to edit" }, 400, cors);
   const width = Math.min(1536, Math.max(256, parseInt(inp.get("width") || "1024", 10) || 1024)) & ~15;
   const height = Math.min(1536, Math.max(256, parseInt(inp.get("height") || "1024", 10) || 1024)) & ~15;
-  const fast = inp.get("q") === "fast";
+  const gate = await picGate(req, "edit", env); if (gate.block) return json(gate.block, 429, cors);
+  const fast = inp.get("q") === "fast", cheap = gate.kind === "edit_hd";
   const prompt = imgs.length > 1
     ? `${ask}. Use the reference images exactly as asked; keep each person's face and identity, and keep everything not mentioned the same.`
     : `Edit this image: ${ask}. Keep everything else exactly the same: the same subject, face and identity, pose, framing, background and style, unless the request changes them. Make the edit look natural and realistic.`;
-  const chain = fast ? [IMAGE_MODEL] : [MAX_IMAGE_MODEL, HD_IMAGE_MODEL, IMAGE_MODEL];
+  const chain = fast ? [IMAGE_MODEL] : cheap ? [HD_IMAGE_MODEL, IMAGE_MODEL] : [MAX_IMAGE_MODEL, HD_IMAGE_MODEL, IMAGE_MODEL];
   let out, lastErr;
   for (const model of chain) {
     const f = new FormData();
@@ -260,13 +388,90 @@ async function handleListen(req, url, env, cors) {
 async function handleNews(url, env, cors) {
   const q = (url.searchParams.get("q") || "").replace(/[^\w\s'-]/g, " ").trim().slice(0, 100);
   if (!q) return json({ articles: [] }, 200, cors);
+  try {
+    const u = new URL(url); u.searchParams.set("type", "news");
+    const r = await handleSearch(u, env, cors); const j = await r.json();
+    if (j.results && j.results.length) return new Response(JSON.stringify({ articles: j.results.slice(0, 8).map(a => ({ title: a.title, url: a.url, domain: a.site, seendate: a.date, snippet: a.snippet })) }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=600" } });
+  } catch {}
   const api = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(q + " sourcelang:english")}&mode=artlist&maxrecords=6&format=json&sort=hybridrel&timespan=14d`;
   try {
-    const r = await fetch(api, { cf: { cacheTtl: 600 } });
+    const r = await fetch(api, { cf: { cacheTtl: 600 }, signal: AbortSignal.timeout(5000) });
     const j = await r.json();
     const articles = (j.articles || []).map(a => ({ title: a.title, url: a.url, domain: a.domain, seendate: a.seendate }));
     return new Response(JSON.stringify({ articles }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=600" } });
   } catch { return json({ articles: [] }, 200, cors); }
+}
+
+// Real web search (Bing): /search?q=...&type=web|news -> {results:[{title,url,snippet,site,date}]}
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const unent = s => String(s || "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]+>/g, "").replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+function realLink(u) {
+  try {
+    const x = new URL(unent(u));
+    if (/bing\.com$/.test(x.hostname) && x.pathname.startsWith("/ck/")) { const p = x.searchParams.get("u") || ""; if (p.startsWith("a1")) return atob(p.slice(2).replace(/-/g, "+").replace(/_/g, "/")); }
+    if (/bing\.com$/.test(x.hostname) && x.searchParams.get("url")) return x.searchParams.get("url");
+    return x.toString();
+  } catch { return ""; }
+}
+function parseRss(xml) {
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map(m => {
+    const g = t => (m[1].match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)<\\/${t}>`)) || [])[1] || "";
+    const url = realLink(g("link"));
+    return { title: unent(g("title")), url, snippet: unent(g("description")).slice(0, 400), date: unent(g("pubDate")), site: unent(g("News:Source")) || (url ? new URL(url).hostname.replace(/^www\./, "") : "") };
+  }).filter(r => r.title && /^https?:/.test(r.url));
+}
+function parseBingHtml(html) {
+  return [...html.matchAll(/<li class="b_algo"[\s\S]*?<\/li>/g)].map(m => {
+    const a = m[0].match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+    const p = m[0].match(/<p[^>]*>([\s\S]*?)<\/p>/) || m[0].match(/class="b_lineclamp\d*"[^>]*>([\s\S]*?)<\/(?:p|div)>/);
+    const url = a ? realLink(a[1]) : "";
+    return { title: unent(a && a[2]), url, snippet: unent(p && p[1]).replace(/^[A-Z][a-z]{2} \d{1,2}, \d{4} · /, "").slice(0, 400), site: url ? new URL(url).hostname.replace(/^www\./, "") : "" };
+  }).filter(r => r.title && /^https?:/.test(r.url));
+}
+async function handleSearch(url, env, cors) {
+  const q = (url.searchParams.get("q") || "").trim().slice(0, 200);
+  const news = url.searchParams.get("type") === "news";
+  if (!q) return json({ results: [] }, 200, cors);
+  const get = (u, ms = 7000) => fetch(u, { headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9" }, cf: { cacheTtl: news ? 600 : 3600 }, signal: AbortSignal.timeout(ms) }).then(r => r.ok ? r.text() : "").catch(() => "");
+  let results = [];
+  if (news) {
+    results = parseRss(await get(`https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&setlang=en`));
+    if (results.length < 3) results = results.concat(parseRss(await get(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`)));
+  } else {
+    results = parseRss(await get(`https://www.bing.com/search?q=${encodeURIComponent(q)}&format=rss&setlang=en&count=10`));
+    if (results.length < 3) results = results.concat(parseBingHtml(await get(`https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=en&count=10`)));
+  }
+  const seen = new Set();
+  results = results.filter(r => { const k = r.url.replace(/[#?].*$/, ""); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
+  return new Response(JSON.stringify({ results }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": `public, max-age=${news ? 600 : 3600}` } });
+}
+
+// YouTube: /yt?v=VIDEO_ID -> {title, channel, captions, text} (the video's subtitles, or its description if it has none)
+async function handleYouTube(url, env, cors) {
+  const id = (url.searchParams.get("v") || "").match(/^[\w-]{11}$/)?.[0];
+  if (!id) return json({ error: "That isn't a YouTube video link" }, 400, cors);
+  const H = { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9", "Cookie": "CONSENT=YES+1; SOCS=CAI" };
+  let title = "", channel = "", desc = "", text = "", lang = "";
+  try {
+    const html = await fetch(`https://www.youtube.com/watch?v=${id}&hl=en`, { headers: H, signal: AbortSignal.timeout(9000) }).then(r => r.text());
+    const pr = html.match(/ytInitialPlayerResponse\s*=\s*(\{[\s\S]+?\});\s*(?:var\s|<\/script>)/);
+    const p = pr ? JSON.parse(pr[1]) : {};
+    title = p.videoDetails?.title || ""; channel = p.videoDetails?.author || ""; desc = p.videoDetails?.shortDescription || "";
+    const tracks = p.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+    const t = tracks.find(t => /^en/.test(t.languageCode) && t.kind !== "asr") || tracks.find(t => /^en/.test(t.languageCode)) || tracks[0];
+    if (t?.baseUrl) {
+      lang = t.languageCode || "";
+      const cap = await fetch(t.baseUrl + "&fmt=json3", { headers: H, signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (cap?.events) text = cap.events.map(e => (e.segs || []).map(s => s.utf8 || "").join("")).join(" ").replace(/\s+/g, " ").trim();
+      if (!text) { const xml = await fetch(t.baseUrl, { headers: H, signal: AbortSignal.timeout(8000) }).then(r => r.text()).catch(() => ""); text = unent([...xml.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)].map(m => m[1]).join(" ")); }
+    }
+  } catch {}
+  if (!title) {
+    const o = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (o) { title = o.title || ""; channel = o.author_name || ""; }
+  }
+  if (!title && !text) return json({ error: "Couldn't open that video" }, 502, cors);
+  return json({ id, url: `https://www.youtube.com/watch?v=${id}`, title, channel, captions: !!text, lang, text: (text || desc).slice(0, 40000) }, 200, cors);
 }
 
 // Reads a public web page and returns its title and main text (for "summarize this link")
@@ -294,9 +499,12 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
     try {
-      if (url.pathname === "/image" && req.method === "GET") return await handleImage(url, env, cors);
+      if (url.pathname === "/image" && req.method === "GET") return await handleImage(url, env, cors, req);
       if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors);
       if (url.pathname === "/speak" && req.method === "GET") return await handleSpeak(url, env, cors);
+      if (url.pathname.startsWith("/auth/") || url.pathname === "/sync") return await handleAccount(req, url, env, cors);
+      if (url.pathname === "/yt" && req.method === "GET") return await handleYouTube(url, env, cors);
+      if (url.pathname === "/search" && req.method === "GET") return await handleSearch(url, env, cors);
       if (url.pathname === "/edit" && req.method === "POST") return await handleEdit(req, url, env, cors);
       if (url.pathname === "/listen" && req.method === "POST") return await handleListen(req, url, env, cors);
       if (url.pathname === "/news" && req.method === "GET") return await handleNews(url, env, cors);

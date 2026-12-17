@@ -21,7 +21,8 @@ const MODELS=[
  {id:"auto",name:"Phobos Auto",desc:"Picks the best brain for each message: fast for chat, deep for hard problems, coder for code, vision for photos.",cost:2,auto:true,isNew:true},
  {id:"phobos-1.2",name:"Phobos 1.2",desc:"Fast and smart for everyday questions, homework, writing and code.",cost:2,mode:"fast"},
  {id:"phobos-1.3",name:"Phobos 1.3",desc:"Deep thinking. Plans step by step and double-checks. Best for hard problems.",cost:4,deep:true,mode:"deep"},
- {id:"phobos-code",name:"Phobos Code",desc:"A brain made for programming: Roblox Luau, JavaScript, Python and more.",cost:3,mode:"code"}
+ {id:"phobos-code",name:"Phobos Code",desc:"A brain made for programming: Roblox Luau, JavaScript, Python and more.",cost:3,mode:"code"},
+ {id:"phobos-1.4",name:"Phobos 1.4 Preview",desc:"The smartest brain yet (DeepSeek V4.1). Best for hard homework, big code and research. Uses more of the daily limit.",cost:5,mode:"pro",isNew:true}
 ]
 const LIMITS={free:100,pro:1000,ultra:Infinity};
 const IMAGE_COST=5,HD_COST=15;
@@ -30,7 +31,16 @@ const REAL_RE=/\b(realistic|real life|real-life|photo|photos|photograph|photorea
 function imgTier(p=""){
  if(S.imgHD)return "max";
  if(/\b(logo|icon|emblem|sticker|doodle|simple|quick|clipart|emoji)\b/i.test(p))return "fast";
- return "max"; // every normal picture gets the best model, more steps, and a check for mistakes
+ if(S.imgStyle==="realistic"||REAL_RE.test(p)||p.trim().split(/\s+/).length>=14)return "max"; // realistic or detailed asks get the best model
+ return "hd"; // everything else uses the sharp, fast model (saves the free daily limit)
+}
+const PIC_UNITS={fast:1,hd:2,max:5,edit:5},PIC_PER_DAY=20;
+function picBudget(kind){
+ if(admin?.unlocked)return kind;
+ const d=new Date().toISOString().slice(0,10),u=store.get("picday",{});if(u.d!==d){u.d=d;u.n=0}
+ let k=kind;if((k==="max"||k==="edit")&&u.n>=PIC_PER_DAY-5)k=k==="max"?"hd":"edit";
+ if(u.n+(PIC_UNITS[k]||2)>PIC_PER_DAY)throw Object.assign(new Error("You've made a lot of pictures today! Picture making refills at 6 PM Central. Chat still works."),{kind:"edit"});
+ u.n+=PIC_UNITS[k]||2;store.set("picday",u);return k;
 }
 const imgCost=p=>(p===undefined?(S.imgHD?"max":"hd"):imgTier(p))==="max"?HD_COST:IMAGE_COST;
 const PLANS=[
@@ -116,7 +126,8 @@ const isOwner=()=>!!admin.unlocked&&!!user;
 const firstName=()=>user?.name?String(user.name).split(" ")[0]:"";
 
 // Saves chats. Pictures are big, so if storage is full, older pictures are removed first.
-function saveChats(){
+function saveChats(){saveChatsLocal();syncSoon()}
+function saveChatsLocal(){
  if(store.set("chats",chats))return;
  let n=0;for(const c of chats)for(const m of [...c.messages].reverse())if(m.image&&++n>2){m.image=null;m.imgGone=true}
  if(store.set("chats",chats))return;
@@ -198,12 +209,24 @@ How to answer:
 [[artifact type="doc" title="Short clear title"]]
 (the full content in markdown; for several code files, one code block per file with the file name after the language, like \`\`\`lua ServerScriptService/Coins.server.lua)
 [[/artifact]]
-Types: doc, report, plan, table, checklist (use "- [ ] item" lines), code, mindmap (a "# Main topic" line, then a nested "- " list with 2-space indents; use it when the user asks for a mind map, brainstorm map or topic overview). Write one or two sentences before it and a short summary after it. Never use artifacts for short answers, chat or quick code snippets.
+Types: doc, report, plan, table, checklist (use "- [ ] item" lines), code, slides (a presentation: slides separated by a line with only ---; each slide starts with "# Slide title", then 3 to 5 short "- " bullet points, and can end with "Notes: what to say"; make 5 to 10 slides, first slide = title slide; use it whenever the user asks for slides, a presentation or a PowerPoint), mindmap (a "# Main topic" line, then a nested "- " list with 2-space indents; use it when the user asks for a mind map, brainstorm map or topic overview). Write one or two sentences before it and a short summary after it. Never use artifacts for short answers, chat or quick code snippets.
 - CHARTS: when numbers are easier to understand as a picture (or the user asks for a chart or graph), add a chart block. It must be valid JSON:
 \`\`\`chart
 {"type":"bar","title":"Short title","labels":["A","B","C"],"series":[{"name":"Sales","data":[12,19,7]}]}
 \`\`\`
 type can be bar, line, area, pie or donut. Only use real numbers you know or were given; never invent data.
+- PICTURE MAKING: Orthosie can draw pictures (FLUX.2) and edit photos. If the user wants a picture drawn, the app makes it when they say "draw", "make a picture of" or use Create image in the + menu. If they ask how to get a great picture, coach them: say the subject first, then details (colors, clothes, pose), the place, the lighting, the style (photo, anime, Pixar 3D, pixel art, logo, Roblox style...) and the shape (square, wide, tall). For text in a picture, put the exact words in quotes. To change a picture: attach it and say what to change ("make it nighttime", "add a hat", "remove the background"), or use the pencil, scissors or sparkle buttons under it. Realistic and detailed pictures take up to a minute because the best model draws and then checks for mistakes. If the user asks you to write a prompt for another image AI, write one detailed paragraph in that same order.
+- PHOTOS: when a real photo would help (a recipe's finished dish, an animal, a place, a landmark, a famous person, a plant, a car), put [[photo: short search words]] on its own line, for example [[photo: chocolate chip cookies]]. At most 2 per answer. Don't use it for made-up things or when the user asked you to draw or create a picture.
+- MATH: write math with LaTeX: \\( ... \\) inside a sentence and $$ ... $$ on its own line (for example $$x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$). Never use single $ signs for math.
+- DIAGRAMS: for a flowchart, process, timeline or how things connect, add a mermaid block, for example:
+\`\`\`mermaid
+flowchart TD
+  A[Start] --> B{Is it raining?}
+  B -->|Yes| C[Take an umbrella]
+  B -->|No| D[Go outside]
+\`\`\`
+Keep labels short and simple. Don't use quotes or parentheses inside labels.
+- RESEARCH CONFIDENCE: when you answer from web results or research, end with one line "Confidence: High / Medium / Low" and a few words why (for example "Medium: only one source mentions it").
 - FOLLOW-UP IDEAS: at the very end of every real answer (not greetings, not voice mode), add one last line exactly like this: [[next: first question | second question | third question]] with 3 short follow-up questions (max 8 words each) the USER would most likely want to ask you next about this topic, written in the user's voice (for example "How do I make it faster?"). The app turns them into buttons and hides the tag.
 - SOUND NATURAL: talk like a smart, friendly person, not a robot. Vary how you start replies; don't open with "Great question", "Certainly", "Sure!" or "Absolutely" every time, and don't end every reply with the same offer. Skip filler and don't repeat what you already said earlier in the chat unless asked. Get to the point, then add helpful detail.
 - MEMORY OF THIS CHAT: always read the whole conversation before answering. Short follow-ups like "make it longer", "do it again", "what about the second one", "explain that" refer to what you just talked about, so continue that topic. If the user set a style or rule earlier (like "talk like a pirate", "use simple words", "only answer in Spanish", "be funny"), KEEP following it in every reply until they say to stop. Remember names, facts and choices they told you earlier in the chat and use them.
@@ -563,9 +586,38 @@ function highlight(code,lang){
  }
  return out+esc(code.slice(last));
 }
+const MATH_RE=/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g;
+const PHOTO_RE=/\[\[\s*photo\s*:\s*([^\]]{2,90}?)\s*\]\]/gi;
+function mdMath(p){
+ const shots=[];p=p.replace(PHOTO_RE,(m,q)=>{shots.push(q);return `\u0002${shots.length-1}\u0002`});
+ return mdPhotos(mdMath2(p),shots);
+}
+function mdMath2(p){
+ const keep=[];
+ const html=mdBlock(p.replace(MATH_RE,(m,a,b,c)=>{keep.push({tex:a||b||c,d:!c});return `\u0001${keep.length-1}\u0001`}));
+ return keep.length?html.replace(/\u0001(\d+)\u0001/g,(m,n)=>{const k=keep[+n];return `<span class="mth${k.d?" d":""}" data-tex="${esc(k.tex.trim())}">${esc(k.tex.trim())}</span>`}):html;
+}
+function mdPhotos(html,shots){
+ return shots.length?html.replace(/(<p>)?\u0002(\d+)\u0002(<\/p>)?/g,(m,a,n,b)=>{const q=shots[+n];const hit=PHOTO_CACHE.get(q.toLowerCase());
+  return `<figure class="aph${hit?" ok":""}" data-q="${esc(q)}">${hit?photoInner(hit,q):`<div class="aph-wait"><span class="shimmer">Finding a photo of ${esc(q)}…</span></div>`}</figure>`}):html;
+}
+// real photos for answers (Wikipedia / Wikimedia Commons, free to show)
+const PHOTO_CACHE=new Map();
+const photoInner=(h,q)=>h.none?`<div class="aph-none">No photo found for ${esc(q)}</div>`:`<img src="${esc(h.src)}" alt="${esc(q)}" loading="lazy"><figcaption>${esc(h.title||q)} · <a href="${esc(h.page)}" target="_blank" rel="noopener">Wikipedia</a></figcaption>`;
+async function findPhoto(q){
+ const k=q.toLowerCase();if(PHOTO_CACHE.has(k))return PHOTO_CACHE.get(k);
+ let hit={none:true};
+ try{
+  const j=await withTimeout(fetch(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=5&prop=pageimages|info&piprop=thumbnail&pithumbsize=900&inprop=url&format=json&origin=*`).then(r=>r.json()),7000);
+  const pages=Object.values(j.query?.pages||{}).sort((a,b)=>a.index-b.index).filter(p=>p.thumbnail&&!/\.svg/i.test(p.thumbnail.source));
+  if(pages[0])hit={src:pages[0].thumbnail.source,title:pages[0].title,page:pages[0].fullurl||`https://en.wikipedia.org/wiki/${encodeURIComponent(pages[0].title)}`};
+ }catch{}
+ PHOTO_CACHE.set(k,hit);return hit;
+}
 const md=t=>String(t).split("```").map((p,i)=>{
- if(!(i%2))return mdBlock(p);
+ if(!(i%2))return mdMath(p);
  const nl=p.indexOf("\n"),lang=nl>-1?p.slice(0,nl).trim():"",code=nl>-1?p.slice(nl+1):p;
+ if(lang.toLowerCase()==="mermaid")return `<div class="mmd" data-src="${esc(code.trim())}"><pre>${esc(code.trim())}</pre></div>`;
  if(lang.toLowerCase()==="chart"){const c=chartSVG(code);if(c)return c;if(!/\}\s*$/.test(code.trim()))return `<div class="chart wait"><span class="shimmer">Drawing a chart…</span></div>`}
  const tools=code.split("\n").length>3?`<span class="ctools">${Object.entries(CODE_ACTIONS).map(([k,[l]])=>`<button type="button" data-codeact="${k}">${l}</button>`).join("")}</span>`:"";
  return `<div class="code"><div class="code-h"><span>${esc(lang||"code")}</span>${tools}<button type="button" data-codecopy>Copy</button></div><pre><code>${highlight(code.replace(/\n$/,""),lang)}</code></pre></div>`;
@@ -574,7 +626,7 @@ const md=t=>String(t).split("```").map((p,i)=>{
 const ART_RE=/\[\[\s*artifact([^\]]*)\]\]([\s\S]*?)(\[\[\s*\/\s*artifact\s*\]\]|$)/gi;
 const artAttr=(a,k)=>(a.match(new RegExp(k+'\\s*=\\s*"([^"]*)"'))||[])[1]||"";
 function artifactsOf(content){const out=[];for(const m of String(content||"").matchAll(ART_RE))out.push({type:(artAttr(m[1],"type")||"doc").toLowerCase(),title:artAttr(m[1],"title")||"Untitled",body:m[2].replace(/^\n+|\s+$/g,""),done:!!m[3]});return out}
-const ART_ICON={mindmap:"spark",code:"code",table:"dots",checklist:"check",plan:"flag",report:"globe",doc:"pen"};
+const ART_ICON={slides:"image",mindmap:"spark",code:"code",table:"dots",checklist:"check",plan:"flag",report:"globe",doc:"pen"};
 function renderMsg(content,i){
  let k=0;
  const parts=String(content||"").split(ART_RE);
@@ -605,10 +657,66 @@ function openArtifact(i,k){
   let n=0;html=mdBlock(a.body.replace(/^\s*[-*]\s*\[( |x|X)\]\s*(.*)$/gm,(_,x,t)=>{const id=n++;const on=checks[id]??(x.toLowerCase()==="x");return `@@CHK${id}|${on?1:0}|${t}@@`}))
    .replace(/@@CHK(\d+)\|(\d)\|([\s\S]*?)@@/g,(_,id,on,t)=>`<label class="chk"><input type="checkbox" data-chk="${id}"${on==="1"?" checked":""}><span>${t}</span></label>`);
  }else if(a.type==="mindmap"){const sv=mindmapSVG(a.body);html=sv?`<div class="mmwrap">${sv}</div>`:md(a.body)}
+ else if(a.type==="slides"){const sl=slidesOf(a.body);html=`<div class="sltools"><button class="btn pri" data-slplay>Present</button><button class="btn" data-slppt>Download PowerPoint</button><span class="sub">${sl.length} slides</span></div>`+sl.map((x,n)=>`<div class="slide" data-sl="${n}"><span class="sln">${n+1}</span>${slideHTML(x)}</div>`).join("")}
  else html=md(a.body);
- $("#artBody").innerHTML=html;$("#artBody").dataset.key=key;
+ $("#artBody").innerHTML=html;enhanceSoon();$("#artBody").dataset.key=key;
  $("#artEdit").hidden=true;$("#artBody").hidden=false;$("#artEditBtn").textContent="Edit";
 }
+// ================= slides: a deck you can present or download as PowerPoint =================
+function slidesOf(body){
+ return body.split(/\n\s*---+\s*\n/).map(t=>t.trim()).filter(Boolean).map(t=>{
+  const lines=t.split("\n");const ti=lines.findIndex(l=>/^#{1,3}\s+/.test(l));
+  const title=ti>-1?lines[ti].replace(/^#+\s+/,"").trim():"";
+  const rest=lines.filter((l,i)=>i!==ti);
+  const notesI=rest.findIndex(l=>/^\s*(notes?|speaker notes?)\s*:/i.test(l));
+  const notes=notesI>-1?rest.slice(notesI).join("\n").replace(/^\s*(notes?|speaker notes?)\s*:\s*/i,"").trim():"";
+  const content=(notesI>-1?rest.slice(0,notesI):rest).join("\n").trim();
+  return {title,content,notes,bullets:content.split("\n").filter(l=>/^\s*([-*•]|\d+\.)\s+/.test(l)).map(l=>({t:l.replace(/^\s*([-*•]|\d+\.)\s+/,"").replace(/\*\*|__|`/g,""),sub:/^\s{2,}/.test(l)})),text:content.split("\n").filter(l=>l.trim()&&!/^\s*([-*•]|\d+\.)\s+/.test(l)&&!/^\[\[photo/i.test(l)).map(l=>l.replace(/\*\*|__|`/g,"")).join("\n")};
+ });
+}
+const slideHTML=x=>`<div class="slin">${x.title?`<h2>${esc(x.title)}</h2>`:""}<div class="slbody">${md(x.content)}</div></div>`;
+let slShow=null;
+function presentSlides(sl,start=0){
+ slShow?.remove();let n=start;
+ const d=document.createElement("div");d.className="slshow";d.tabIndex=-1;d.setAttribute("role","dialog");d.setAttribute("aria-label","Presentation");
+ const draw=()=>{d.innerHTML=`<div class="slide big${n===0?" first":""}">${slideHTML(sl[n])}</div><div class="slbar"><button data-slgo="-1" aria-label="Previous slide">‹</button><span>${n+1} / ${sl.length}</span><button data-slgo="1" aria-label="Next slide">›</button><button data-slx aria-label="Stop presenting">✕</button></div>${sl[n].notes?`<p class="slnotes">${esc(sl[n].notes)}</p>`:""}`;enhanceSoon()};
+ const go=k=>{n=Math.max(0,Math.min(sl.length-1,n+k));draw()};
+ d.onclick=e=>{if(e.target.closest("[data-slx]")){close();return}const g=e.target.closest("[data-slgo]");if(g)go(+g.dataset.slgo);else if(!e.target.closest(".slbar,a,button"))go(1)};
+ const key=e=>{if(e.key==="ArrowRight"||e.key===" "||e.key==="PageDown"){e.preventDefault();go(1)}else if(e.key==="ArrowLeft"||e.key==="PageUp")go(-1);else if(e.key==="Escape"){e.stopPropagation();e.preventDefault();close()}};
+ const close=()=>{removeEventListener("keydown",key,true);d.remove();slShow=null;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
+ addEventListener("keydown",key,true);document.body.append(d);slShow=d;draw();d.focus();d.requestFullscreen?.().catch(()=>{});
+}
+let pptxP=null;
+async function downloadPptx(title,sl){
+ toast("Making your PowerPoint…");
+ if(!pptxP)pptxP=new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)});
+ try{await pptxP}catch{pptxP=null;toast("Couldn't load the PowerPoint maker. Check your internet.");return}
+ const probe=document.createElement("i");probe.style.color="var(--acc)";document.body.append(probe);const rgb=(getComputedStyle(probe).color.match(/\d+/g)||[59,123,255]).slice(0,3).map(Number);probe.remove();
+ const acc=rgb.map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase();
+ const P=new window.PptxGenJS();P.layout="LAYOUT_WIDE";P.title=title;P.company="Made with Orthosie AI";
+ sl.forEach((x,i)=>{
+  const s=P.addSlide();const first=i===0;
+  s.background={color:first?"14162B":"FFFFFF"};
+  s.addShape(P.ShapeType.rect,{x:0,y:first?6.9:0,w:13.33,h:first?0.6:0.12,fill:{color:acc}});
+  if(first){s.addText(x.title||title,{x:0.8,y:2.2,w:11.7,h:1.6,fontSize:44,bold:true,color:"FFFFFF",fontFace:"Segoe UI"});
+   const sub=x.text||x.bullets.map(b=>b.t).join(" · ");if(sub)s.addText(sub,{x:0.8,y:3.9,w:11.7,h:1.2,fontSize:20,color:"C9CCF2",fontFace:"Segoe UI"})}
+  else{
+   if(x.title)s.addText(x.title,{x:0.7,y:0.45,w:11.9,h:1,fontSize:32,bold:true,color:"14162B",fontFace:"Segoe UI"});
+   const items=[];if(x.text)items.push({text:x.text,options:{fontSize:20,color:"333333",breakLine:true,paraSpaceAfter:8}});
+   x.bullets.forEach(b=>items.push({text:b.t,options:{bullet:true,indentLevel:b.sub?1:0,fontSize:b.sub?18:22,color:"222222",breakLine:true,paraSpaceAfter:6}}));
+   if(items.length)s.addText(items,{x:0.8,y:1.6,w:11.7,h:5.3,valign:"top",fontFace:"Segoe UI"});
+  }
+  s.addText(`${i+1}`,{x:12.4,y:6.95,w:0.6,h:0.4,fontSize:11,color:first?"FFFFFF":"999999",align:"right"});
+  if(x.notes)s.addNotes(x.notes);
+ });
+ await P.writeFile({fileName:(title.replace(/[^\w\- ]+/g,"").trim()||"slides")+".pptx"});
+}
+document.addEventListener("click",e=>{
+ const a=curArt();if(!a||a.type!=="slides")return;
+ if(e.target.closest("[data-slplay]"))presentSlides(slidesOf(a.body));
+ else if(e.target.closest("[data-slppt]"))downloadPptx(a.title,slidesOf(a.body));
+ else{const c=e.target.closest("#artBody .slide[data-sl]");if(c)presentSlides(slidesOf(a.body),+c.dataset.sl)}
+});
 function closeArtifact(){artOpen=null;$("#artPanel").hidden=true;document.body.classList.remove("artopen")}
 function curArt(){if(!artOpen||cur?.id!==artOpen.id)return null;return artifactsOf(cur.messages[artOpen.i]?.content)[artOpen.k]}
 const EXT={lua:"lua",luau:"lua",javascript:"js",js:"js",typescript:"ts",ts:"ts",python:"py",py:"py",html:"html",css:"css",json:"json",java:"java",c:"c",cpp:"cpp","c++":"cpp",csharp:"cs",cs:"cs",go:"go",rust:"rs",sql:"sql",bash:"sh",sh:"sh",markdown:"md",md:"md"};
@@ -755,7 +863,7 @@ function pause(sec,ctl){
 let lastImageAt=0;
 // Without a key, the free picture maker allows 1 picture every 45 seconds, so wait instead of failing.
 async function makeImage(prompt,ctl,tier){
- tier=tier||(S.imgHD?"max":"hd");
+ tier=picBudget(tier||(S.imgHD?"max":"hd"));
  const IMG_GAP=OWN_IMG||KEY?0:46000,gap=IMG_GAP-(Date.now()-lastImageAt);
  if(gap>1000)await pause(gap/1000,ctl);
  let cooldowns=0,safeRetry=false;
@@ -766,10 +874,13 @@ async function makeImage(prompt,ctl,tier){
   const job=(async()=>{
    const [w,h]=SIZES[S.imgSize]||SIZES.square;
    const pr=a>0&&safeRetry?prompt+", wholesome, family-friendly, cheerful":prompt;
-   const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(pr.slice(0,1400))}&width=${w}&height=${h}&seed=${Math.floor(Math.random()*1e9)}&raw=1&q=${tier}&steps=${tier==="max"?40:20}`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
+   const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(pr.slice(0,1400))}&width=${w}&height=${h}&seed=${Math.floor(Math.random()*1e9)}&raw=1&q=${tier}&steps=${tier==="max"?28:20}`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
    const r=await fetch(url,{signal:ctrl.signal});
    if(r.status===429||r.status===402){
-    const msg=await r.text().catch(()=>"");const m=msg.match(/retry after (\d+)\s*s/i)||msg.match(/wait (\d+) seconds/i);
+    const msg=await r.text().catch(()=>"");let j={};try{j=JSON.parse(msg)}catch{}
+    if(j.code==="daily_limit")throw Object.assign(new Error("daily"),{kind:"daily"});
+    if(/^pic_/.test(j.code||""))throw Object.assign(new Error(j.error),{kind:"edit"});
+    const m=msg.match(/retry after (\d+)\s*s/i)||msg.match(/wait (\d+) seconds/i);
     throw Object.assign(new Error("busy"),{kind:m?"cooldown":"busy",wait:m?+m[1]:0});
    }
    if(!r.ok){
@@ -786,7 +897,7 @@ async function makeImage(prompt,ctl,tier){
   job.catch(()=>{});
   try{return await shrinkImage(await Promise.race([job,guard]))}
   catch(e){
-   if(e.kind==="stopped"||e.kind==="daily"||e.kind==="blocked")throw e;
+   if(e.kind==="stopped"||e.kind==="daily"||e.kind==="blocked"||e.kind==="edit")throw e;
    clearTimeout(timer);
    if(e.kind==="cooldown"&&cooldowns<2&&e.wait<=120){cooldowns++;a--;await pause(e.wait+1,ctl);continue}
    if(a===3)throw e.kind?e:Object.assign(e,{kind:"offline"});
@@ -849,7 +960,28 @@ HOW TO WRITE IT:
 
 REALISM (when it should look real, like a photo): describe it as a real photograph. Name a real camera and lens (for example "shot on a Sony A7 IV, 85mm f/1.8"), real natural light (window light, overcast daylight, golden hour sun), true-to-life colors, and real textures with small imperfections (skin pores, fabric weave, dust, scratches, wet reflections). Avoid words like "masterpiece", "8k", "hyperrealistic" or "render": they make it look fake. For detailed requests, write up to 130 words.
 
-RULES: Keep EVERY detail the user asked for (colors, counts, characters, style, setting). Never change the subject or add new main characters. No text, letters, words, logos or watermarks in the picture. If no style was given, pick the style that makes it look most amazing. Family-friendly only. No real famous people. Reply with ONLY the description, no quotes, no title, no intro.
+STYLE PLAYBOOK (use the one that fits):
+- Photo / realistic: see REALISM above. People: natural skin, relaxed real expressions, hands with five fingers resting naturally, eyes looking the same way.
+- Anime: clean cel shading, crisp line art, big expressive eyes, vibrant colors, anime key visual or anime screenshot look.
+- Cartoon / kids: bold shapes, thick outlines, bright flat colors, friendly round faces.
+- Pixar / 3D: soft global illumination, subsurface skin, rounded stylized shapes, cute proportions, Pixar-style 3D render.
+- Pixel art: "pixel art, 32x32 sprite style" or "16-bit pixel art", limited palette, crisp pixels, no blur, no anti-aliasing.
+- Logo: simple flat vector logo, one bold symbol, 2 or 3 colors, centered on a plain white background, clean edges, no tiny details. If a name is given, include it as clean bold text.
+- Icon / app icon / 3D icon: one object, centered, rounded-square or plain background, soft studio light, glossy 3D or flat style.
+- Game asset / item / sprite: ONE object, isolated and centered on a plain solid background, full object visible, clean readable silhouette, game-ready style.
+- Character sheet: the same character shown three times side by side (front view, side view, back view), full body, same outfit and colors, plain light background.
+- Thumbnail (YouTube): huge expressive face or subject close to the camera, bold saturated colors, strong contrast, simple background, big readable title text only if asked.
+- Poster / flyer / book cover: strong central image, clear space for the title, the title text in quotes if given, dramatic lighting.
+- Roblox: blocky Roblox avatar style with a cylinder-ish head, simple smooth plastic look, bright Roblox colors, Roblox game screenshot look. "Bacon hair" means the default Roblox avatar with brown hair shaped like a bacon strip, black shirt, blue pants.
+- Minecraft: blocky voxel world, cube trees and terrain, Minecraft game look.
+- Cinematic: anamorphic wide shot, film color grading, atmospheric haze, dramatic light.
+- Fantasy / sci-fi / concept art: epic scale, detailed environment, atmospheric perspective, painterly concept art.
+- Architecture / interiors: straight vertical lines, realistic materials, natural window light, wide-angle lens, interior design photo.
+- Product mockup: the product on a clean studio surface with soft shadows and reflections, catalog photo.
+- Food: appetizing, steam or drips, close-up 45-degree angle, warm light, shallow depth of field.
+QUALITY HABITS: describe things in a positive way (say "clear blue sky", not "no clouds"). Give the main subject the most words. Name exact numbers ("three puppies"). Keep each person's face, hair and clothes described clearly so they stay consistent. For crowds, keep it to a few people.
+
+RULES: Keep EVERY detail the user asked for (colors, counts, characters, style, setting). Never change the subject or add new main characters. Only put words or letters in the picture if the user asked for text; then write the exact words in double quotes and say where they go and what the lettering looks like (for example: the words "GAME OVER" in big glowing red pixel letters at the top). Never add watermarks. If no style was given, pick the style that makes it look most amazing. Family-friendly only. No real famous people. Reply with ONLY the description, no quotes, no title, no intro.
 
 EXAMPLES
 Idea: a cat astronaut
@@ -877,7 +1009,7 @@ async function artDirect(idea,ms=7000,max=200){
 }
 async function smartImgPrompt(p,tier=imgTier(p)){
  const simple=buildImgPrompt(p);
- if(/\b(logo|icon|emblem)\b/i.test(p))return simple; // logos stay clean and simple
+ // logos and icons get the playbook too, but short and clean
  const idea=explainSlang(p);
  const max=tier==="max";
  const rich=await artDirect(max?idea+(S.imgStyle==="realistic"||/realistic|real life|photo|lifelike/i.test(p)?" (make it look like a real photograph)":" (very detailed)"):idea,max?14000:7000,max?320:200);
@@ -892,15 +1024,28 @@ async function toEditBlob(src){
  const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,w,h);g.drawImage(im,0,0,w,h);
  return {blob:await new Promise(r=>c.toBlob(r,"image/jpeg",.92)),ratio:im.naturalWidth/im.naturalHeight};
 }
-async function editImage(srcs,instruction){
+// turns the white background around the subject into see-through (flood fill from the edges, so white inside the subject stays)
+async function whiteToClear(src){
+ const im=new Image();im.src=src;await im.decode();
+ const w=im.naturalWidth,h=im.naturalHeight,c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.drawImage(im,0,0);
+ const d=g.getImageData(0,0,w,h),p=d.data,seen=new Uint8Array(w*h),st=[];
+ const white=i=>{const o=i*4;return p[o]>226&&p[o+1]>226&&p[o+2]>226&&Math.max(p[o],p[o+1],p[o+2])-Math.min(p[o],p[o+1],p[o+2])<22};
+ for(let x=0;x<w;x++){st.push(x,(h-1)*w+x)}for(let y=0;y<h;y++){st.push(y*w,y*w+w-1)}
+ while(st.length){const i=st.pop();if(seen[i]||!white(i))continue;seen[i]=1;p[i*4+3]=0;const x=i%w;if(x>0)st.push(i-1);if(x<w-1)st.push(i+1);if(i>=w)st.push(i-w);if(i<w*(h-1))st.push(i+w)}
+ // soften the edge pixels next to the cut-out
+ for(let i=0;i<w*h;i++)if(!seen[i]){const x=i%w;const n=(x>0&&seen[i-1])+(x<w-1&&seen[i+1])+(i>=w&&seen[i-w])+(i<w*(h-1)&&seen[i+w]);if(n){const o=i*4,lum=(p[o]+p[o+1]+p[o+2])/3;if(lum>200)p[o+3]=Math.round(255*(1-n/5))}}
+ g.putImageData(d,0,0);return c.toDataURL("image/png");
+}
+async function editImage(srcs,instruction,long=1024){
+ picBudget("edit");
  const f=new FormData();f.append("prompt",instruction);let ratio=1;
  for(let i=0;i<srcs.length;i++){const {blob,ratio:r}=await toEditBlob(srcs[i]);if(i===0)ratio=r;f.append("image"+i,blob,"photo"+i+".jpg")}
- const long=1024,W=ratio>=1?long:Math.round(long*ratio/16)*16,H=ratio>=1?Math.round(long/ratio/16)*16:long;
+ const W=ratio>=1?long:Math.round(long*ratio/16)*16,H=ratio>=1?Math.round(long/ratio/16)*16:long;
  f.append("width",String(W));f.append("height",String(H));
  const ctrl=new AbortController();stopFn=()=>ctrl.abort();
  let r;try{r=await withTimeout(fetch(`${OWN_IMG}/edit`,{method:"POST",body:f,signal:ctrl.signal}),150000)}
  catch(e){throw Object.assign(new Error("edit"),{kind:ctrl.signal.aborted?"stopped":"timeout"})}
- if(r.status===429)throw Object.assign(new Error("daily"),{kind:"daily"});
+ if(r.status===429){let j={};try{j=await r.json()}catch{}throw j.code&&j.code!=="daily_limit"?Object.assign(new Error(j.error||"Picture making is resting right now."),{kind:"edit"}):Object.assign(new Error("daily"),{kind:"daily"})}
  if(!r.ok){let m="";try{m=(await r.json()).error}catch{}throw Object.assign(new Error(m||"I couldn't edit that picture. Try again."),{kind:"edit"})}
  const b=await r.blob();
  return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(b)});
@@ -983,14 +1128,20 @@ async function send(text,opt={}){
    try{
     say("Looking at your picture");
     let ask=text;
+    const bgJob=/\b(remove|delete|erase|cut out|get rid of)\b.*\bbackground\b|\btransparent\b|\bcut ?out\b/i.test(text);
+    const sharpJob=!bgJob&&/\b(sharper|sharpen|upscale|enhance|higher quality|better quality|hd|4k|less blurry|unblur|clearer)\b/i.test(text);
+    if(bgJob)ask="Remove the background completely and replace it with a pure, flat, solid white background (#FFFFFF) with no shadows. Keep the subject exactly the same, fully visible, with clean sharp edges.";
+    else if(sharpJob)ask="Make this exact image sharper and higher quality: crisp details, clean edges, no blur, no noise, natural textures. Do not change the content, colors, faces or composition at all.";
+    else
     // turn short or slangy asks into a clear edit instruction
     if(ask.split(/\s+/).length<4||/\b(it|this|that)\b/i.test(ask))try{const better=await quickAsk(`Rewrite this picture-editing request as one clear instruction for an image editing AI (max 40 words). Keep exactly what the user wants, don't add new ideas. Request: "${ask}". Reply with only the instruction.`,80);if(better&&better.length>5&&better.length<400)ask=better.replace(/^["']|["']$/g,"")}catch{}
-    say("Editing your picture (this can take up to a minute)");
-    bot.image=await editImage(editSrc,ask);
+    say(bgJob?"Removing the background":sharpJob?"Making it sharper (this can take up to a minute)":"Editing your picture (this can take up to a minute)");
+    bot.image=await editImage(editSrc,ask,sharpJob?1536:1024);
+    if(bgJob){say("Cutting it out");bot.image=await whiteToClear(bot.image)}
    }finally{clearInterval(tick)}
    bot.alt=text;bot.edited=true;bot.status="";
    gdb.put({id:uid(),src:bot.image,prompt:"Edit: "+text,style:"edit",size:"",t:Date.now()}).catch(()=>{});
-   bot.content="Here's your edited picture! Want to change anything else? 🎨";
+   bot.content=/remove the background/i.test(text)?"Here it is with the background removed! It's a see-through PNG, so you can put it on anything. ✂️":/sharper|quality/i.test(text)?"Here's the sharper version! ✨":"Here's your edited picture! Want to change anything else? 🎨";
    spend(HD_COST);setImgMode(false);
   }
   else if(tool==="image"){
@@ -1004,7 +1155,7 @@ async function send(text,opt={}){
     let img=await makeImage(fp,null,tier);
     if(tier==="max"){
      say("Checking the picture for mistakes");const rv=await reviewImage(img,p);
-     if(rv&&rv.score<7&&rv.prompt.length>40){
+     if(rv&&rv.score<6&&rv.prompt.length>40){
       say(rv.problems?`Found a mistake (${rv.problems.split(/[,;.]/)[0].trim().toLowerCase().slice(0,50)}), drawing it again`:"Fixing a few details, drawing it again");
       try{img=await makeImage(rv.prompt.slice(0,1400),null,"max")}catch(e){if(e.kind==="stopped"||e.kind==="daily")throw e}
      }
@@ -1034,7 +1185,19 @@ async function send(text,opt={}){
    if(web)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n---\n"+web};
    // a link in the message: read the page so Phobos can summarize it or answer about it
    const link=(text.match(/https?:\/\/[^\s<>"')]+/i)||[])[0];
-   if(link&&OWN_IMG&&!/github\.io\/orthosie-ai/.test(link)){
+   const ytId=link&&(link.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/)||[])[1];
+   if(ytId&&OWN_IMG){
+    bot.status="Watching the video";paintLast(bot);
+    try{
+     const v=await withTimeout(fetch(`${OWN_IMG}/yt?v=${ytId}`).then(r=>r.json()),20000);
+     if(v.title||v.text){
+      history[history.length-1]={role:"user",content:history[history.length-1].content+`\n\n<youtube title="${String(v.title||"").replace(/"/g,"'")}" channel="${String(v.channel||"").replace(/"/g,"'")}">\n${v.captions?"What is said in the video (subtitles):":"The video has no subtitles; here is its description only:"}\n${String(v.text||"").slice(0,24000)}\n</youtube>\n(Use this to answer. If asked to summarize, give a short overview, then the key points as a list${v.captions?"":". Say that you could only read the description, not watch the video"}.)`};
+      bot.sources=[...(bot.sources||[]),{title:v.title||"YouTube video",url:v.url,site:"YouTube"+(v.channel?" · "+v.channel:""),text:""}];
+     }
+    }catch{}
+    bot.status=m.deep?"Thinking it through":"Replying";paintLast(bot);
+   }
+   else if(link&&OWN_IMG&&!/github\.io\/orthosie-ai/.test(link)){
     bot.status="Reading the page";paintLast(bot);
     try{
      const pg=await withTimeout(fetch(`${OWN_IMG}/read?url=${encodeURIComponent(link)}`).then(r=>r.json()),12000);
@@ -1049,7 +1212,7 @@ async function send(text,opt={}){
    if(calc.length)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n(Exact calculator results you can trust: "+calc.join("; ")+". Use these numbers; show the steps but make sure your final answer matches.)"};
    // the latest photos go along as real images for the vision model
    if(hasImg){const pics=IMG_CACHE.get(cur.messages[cur.messages.length-2].imgKey);const L=history.length-1;history[L]={role:"user",content:[{type:"text",text:history[L].content},...pics.map(u=>({type:"image_url",image_url:{url:u}}))]}}
-   const sys=systemPrompt(m)+(opt.voice?VOICE_NOTE+(vStyle().note?"\nVOICE STYLE: "+vStyle().note:""):"")+chatRules(cur)+vaultContext(text)+(history.length<=3?EXAMPLE_NOTE:"");
+   const sys=systemPrompt(m)+(opt.voice?VOICE_NOTE+(vStyle().note?"\nVOICE STYLE: "+vStyle().note:"")+(EMO[S.vEmo]?"\nEMOTION: "+EMO[S.vEmo]:""):"")+chatRules(cur)+vaultContext(text)+(history.length<=3?EXAMPLE_NOTE:"");
    typeReset(bot);
    const show=raw=>{bot.status="";rawOut=raw;bot.content=clean(hideDraw(raw));typeTo(bot);voiceTap?.(bot.content)};
    if(agent().team&&!opt.voice){
@@ -1174,7 +1337,7 @@ else if(SR){$("#mic").hidden=false;$("#mic").onclick=toggleMic}
 const VOICE_NOTE=`\n\nVOICE MODE: The user is TALKING to you out loud and your answer will be read aloud by a voice. Reply like a friendly person talking: usually 1 to 4 short sentences, natural and warm. No markdown, no bullet lists, no headings, no tables, no emojis, no links. Don't read out code; if they need code, say you'll put it in the chat and give a one-sentence summary. Spell numbers the way you'd say them when that sounds better. Do NOT add a [[next: ...]] line in voice mode.`;
 let voiceTap=null;
 function speakable(t){
- return String(t||"").replace(ART_RE," I put it in the side panel. ").replace(/```[\s\S]*?```/g," I put the code in the chat. ").replace(/`([^`]+)`/g,"$1")
+ return String(t||"").replace(/\[\[photo:[^\]]*\]\]/gi,"").replace(ART_RE," I put it in the side panel. ").replace(/```[\s\S]*?```/g," I put the code in the chat. ").replace(/`([^`]+)`/g,"$1")
   .replace(/!\[[^\]]*\]\([^)]+\)/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/\[\d+\]/g,"")
   .replace(/^#+\s*/gm,"").replace(/^\s*[-*•]\s+/gm,"").replace(/^\s*\d+\.\s+/gm,"").replace(/[*_~>|#]/g,"")
   .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu,"").replace(/\s+/g," ").trim();
@@ -1289,11 +1452,13 @@ async function ttsNext(g){
  if(!it){TTS.playing=false;TTS.onIdle?.();return}
  if(!TTS.playing){TTS.playing=true;TTS.onStart?.()}
  const url=await it.url;if(g!==TTS.gen)return;
+ TTS.curText=it.text;
  if(V.on&&$("#vCap")){$("#vCap").textContent=it.text;$("#vCap").dir="auto"}
+ if(V.on&&V.tEnd){vLat(Math.round(performance.now()-V.tEnd));V.tEnd=0}
  const next=()=>{if(url)URL.revokeObjectURL(url);ttsNext(g)};
  if(url){
   let fell=false;const fallback=()=>{if(fell||g!==TTS.gen)return;fell=true;if(url)URL.revokeObjectURL(url);browserSay(it.text,()=>ttsNext(g),it.lang)};
-  const a=TTS.audio||(TTS.audio=new Audio());const vs=vStyle(),sp=(S.vSpeed||1)*vs.rate,pt=(S.vPitch||1)*vs.pitch;a.volume=vs.vol;a.preservesPitch=pt===1;a.playbackRate=Math.max(.5,Math.min(2,sp*pt));a.onended=()=>{if(!fell){fell=true;next()}};a.onerror=fallback;a.src=url;
+  const a=TTS.audio||(TTS.audio=new Audio());if(S.vSpkId&&a.setSinkId&&a.sinkId!==S.vSpkId)a.setSinkId(S.vSpkId).catch(()=>{});const vs=vStyle(),sp=(S.vSpeed||1)*vs.rate,pt=(S.vPitch||1)*vs.pitch;a.volume=vs.vol;a.preservesPitch=pt===1;a.playbackRate=Math.max(.5,Math.min(2,sp*pt));a.onended=()=>{if(!fell){fell=true;next()}};a.onerror=fallback;a.src=url;
   try{await a.play()}catch{fallback()}
  }else browserSay(it.text,next,it.lang);
 }
@@ -1334,7 +1499,7 @@ function vBargeWatch(){
   if(!V.on||!TTS.playing){clearInterval(V.barge);try{src.disconnect()}catch{};return}
   an.getFloatTimeDomainData(buf);let sum=0;for(const v of buf)sum+=v*v;const rms=Math.sqrt(sum/buf.length);
   loud=rms>Math.max(0.045,(V.noise||0.01)*4)?loud+50:Math.max(0,loud-25);
-  if(loud>=350){clearInterval(V.barge);try{src.disconnect()}catch{};ttsStop();V.doneText=true;try{V.rec?.abort()}catch{};V.rec=null;vSet("hearing","");vListenRec({already:true})}
+  if(loud>=350){clearInterval(V.barge);try{src.disconnect()}catch{};V.resume=[TTS.curText,...TTS.q.map(x=>x.text)].filter(Boolean).join(" ");ttsStop();V.doneText=true;try{V.rec?.abort()}catch{};V.rec=null;vSet("hearing","");vListenRec({already:true})}
  },50);
 }
 function vStopMic(){clearInterval(V.barge);try{V.stream?.getTracks().forEach(t=>t.stop())}catch{};V.stream=null}
@@ -1347,7 +1512,7 @@ async function vTranscribe(blob,lang=userLang()){
 }
 async function vListenRec(opt={}){
  if(!V.stream||!V.stream.active){
-  try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
+  try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,...(S.vMicId?{deviceId:{ideal:S.vMicId}}:{})}})}
   catch(e){if(/NotAllowed|Security|NotFound|NotReadable|Abort/i.test(e.name||""))return vBlocked();V.noRec=true;return vListen()}
  }
  if(!V.on||V.muted){vStopMic();return}
@@ -1367,7 +1532,9 @@ async function vListenRec(opt={}){
   V.noise=noise;
   const thr=Math.max(0.012,noise*2.2);
   if(rms>thr){loudMs+=50;last=now;if(!spoke&&loudMs>=150){spoke=true;vSet("hearing","")}}
-  if(spoke&&now-last>1300)h.stop();                           // you stopped talking
+  if(V.pttHeld){}                                              // push to talk: keep recording until you let go
+  else if(spoke&&now-last>(opt.hold?2200:now-t0>4000?1500:1200))h.stop(); // you stopped talking (waits longer after long sentences)
+  else if(opt.hold&&!spoke&&now-t0>6000)h.stop();
   else if(!spoke&&now-t0>15000)h.stop();                      // nobody talked
   else if(now-t0>60000)h.stop();
  },50);
@@ -1375,19 +1542,29 @@ async function vListenRec(opt={}){
   clearInterval(timer);try{src.disconnect()}catch{};$("#voice")?.style.setProperty("--lvl","0");
   if(V.rec!==h)return;V.rec=null;
   if(quit||!V.on)return;
-  if(!spoke){if(++V.noSpeech>4){vStopMic();vSet("idle","");return}return vListenRec()}
+  if(V.ptt&&!spoke){vSet("idle","Hold the circle or Space to talk");return}
+  if(!spoke){if(opt.hold&&V.hold){const t=V.hold;V.hold="";V.noSpeech=0;vLog("you",t);vAsk(t);return}if(++V.noSpeech>4){vStopMic();vSet("idle","");return}return vListenRec()}
+  V.tEnd=performance.now();
   vSet("thinking","…");
   let text="";
   try{text=await vTranscribe(new Blob(chunks,{type:rec.mimeType||mime||"audio/webm"}))}
   catch{if(SR){V.noRec=true;vStopMic();return vListen()}vSet("listening","I couldn't hear that. Try again.");return vListen()}
   if(!V.on)return;
-  if(!text||/^(thank you\.?|thanks for watching[.!]*|you\.?|bye\.?|\.+)$/i.test(text)){vSet("listening","I didn't catch that. Try again.");return vListenRec()}
-  V.noSpeech=0;vAsk(text);
+  const junk=!text||/^(thank you\.?|thanks for watching[.!]*|you\.?|bye\.?|\.+)$/i.test(text);
+  // an accidental interruption (a cough, "uh", "hmm"): go back to what it was saying
+  if(V.resume&&(junk||/^(uh+|um+|hmm+|mm+|ah+|oh|huh)[\s.,!?]*$/i.test(text))){const r=V.resume;V.resume="";V.doneText=true;vSay(r);return}
+  V.resume="";
+  if(junk){if(V.ptt){vSet("idle","I didn't catch that. Hold the circle and try again.");return}vSet("listening","I didn't catch that. Try again.");return vListenRec()}
+  // still thinking? ("so...", "and um", "because") keep listening and join the two parts
+  const full=(V.hold?V.hold+" ":"")+text;
+  if(!V.ptt&&/(\b(and|so|but|because|or|um+|uh+|like|then|the|a|an|to|of|with|if|about|for|my|your|that|is|was)|\.\.\.|…|,)\s*$/i.test(text)&&full.length<600){V.hold=full;vSet("listening","Take your time…");return vListenRec({hold:true})}
+  V.hold="";V.noSpeech=0;vLog("you",full);vAsk(full);
  };
  rec.start(250);vSet("listening",V.state==="idle"?"":$("#vCap").textContent);
 }
 function vListen(){
  if(!V.on)return;
+ if(V.ptt&&!V.pttHeld){vSet("idle","Hold the circle or Space to talk");return}
  if(V.muted){vSet("listening");return}
  if(!V.micBlocked&&CAN_REC()){try{V.rec?.abort()}catch{};V.rec=null;vListenRec();return}
  if(V.micBlocked||!SR){const first=!V.blockTold;V.blockTold=true;vSet("typing",first?(V.micBlocked?"The microphone is blocked here. Open Orthosie in Chrome or Edge (or the installed app) and tap Allow when it asks for the microphone. Or just type below.":"Your browser can't hear speech. Try Chrome or Edge, or type below."):undefined);$("#vTypeIn")?.focus();return}
@@ -1409,6 +1586,10 @@ function vListen(){
   else if(!V.muted&&V.state!=="thinking"&&V.state!=="speaking"){if(++V.noSpeech>8){vSet("idle","");return}setTimeout(vListen,150)}};
  try{r.start();vSet("listening",V.state==="idle"?"":$("#vCap").textContent)}catch{setTimeout(vListen,400)}
 }
+function vLog(who,text){const el=$("#vLog");if(!el||!text)return;const d=document.createElement("div");d.className="vl "+who;d.dir="auto";d.innerHTML=`<b>${who==="you"?"You":esc(nm())}</b> ${esc(text.slice(0,600))}`;el.append(d);while(el.children.length>30)el.firstChild.remove();el.scrollTop=el.scrollHeight}
+function vLat(ms){const p=$("#vNet");if(!p)return;p.dataset.ms=ms;vNet()}
+function vNet(){const p=$("#vNet");if(!p)return;const on=navigator.onLine,ms=+p.dataset.ms||0;p.className="vnet "+(on?(ms&&ms>3500?"slow":"ok"):"off");p.textContent=on?(ms?`Connected · ${(ms/1000).toFixed(1)}s reply`:"Connected"):"Offline: check your internet"}
+addEventListener("online",vNet);addEventListener("offline",vNet);
 async function vAsk(text){
  vSet("thinking",text);
  V.spokenUpto=0;V.doneText=false;ttsStop();
@@ -1422,23 +1603,41 @@ async function vAsk(text){
  vFeed(last?.content||"Sorry, I didn't catch that.",true);
 }
 function openVoice(){
- ttsUnlock();
+ ttsUnlock();V.ptt=!!S.vPTT;V.hold="";V.resume="";
  if(!$("#voice")){
   const d=document.createElement("div");d.id="voice";d.setAttribute("role","dialog");d.setAttribute("aria-label","Voice mode");
-  d.innerHTML=`<div class="vtop"><span class="vbrand"><svg><use href="#logo"/></svg>${esc(nm())} voice</span><button class="vpick" id="vPickBtn" aria-haspopup="true"></button></div>
-   <div class="vsheet" id="vSheet" hidden><div class="vsh" style="margin:0 0 6px">Language</div><div class="vlangs" id="vLangs"></div><div class="vfil" id="vFil"><button data-vf="all" class="on">All</button><button data-vf="f">Female</button><button data-vf="m">Male</button><button data-vf="acc">Accents</button></div><div class="vgrid" id="vGrid"></div>
+  d.innerHTML=`<div class="vtop"><span class="vbrand"><svg><use href="#logo"/></svg>${esc(nm())} voice</span><span class="vnet ok" id="vNet">Connected</span><button class="vpick" id="vPickBtn" aria-haspopup="true"></button></div>
+   <div class="vsheet" id="vSheet" hidden><div class="vsh" style="margin:0 0 6px">Presets</div><div class="vpres" id="vPres"></div><div class="vsh" style="margin:12px 0 6px">Language</div><div class="vlangs" id="vLangs"></div><div class="vfil" id="vFil"><button data-vf="all" class="on">All</button><button data-vf="f">Female</button><button data-vf="m">Male</button><button data-vf="acc">Accents</button></div><div class="vgrid" id="vGrid"></div>
     <div class="vsh" style="margin:12px 0 6px">Style</div><div class="vfil" id="vStyles"></div>
     <label class="vsl">Speed <span id="vSpV"></span><input type="range" id="vSpeed" min="0.7" max="1.5" step="0.05"></label>
     <label class="vsl">Pitch <span id="vPtV"></span><input type="range" id="vPitch" min="0.8" max="1.25" step="0.05"></label>
-    <p class="vsh2" id="vNote"></p><label class="vsl"><input type="checkbox" id="vBarge" style="flex:none"> Interrupt by talking (best with headphones)</label></div>
-   <button class="vorb" id="vOrb" aria-label="Talk or interrupt"><span class="vring r1"></span><span class="vring r2"></span><span class="vcore"></span></button>
+    <p class="vsh2" id="vNote"></p>
+    <div class="vsh" style="margin:14px 0 6px">Settings</div>
+    <label class="vsl">Emotion<select id="vEmo"><option value="low">Subtle</option><option value="normal">Normal</option><option value="high">Very expressive</option></select></label>
+    <label class="vsl">Talking<select id="vMode"><option value="free">Hands-free (just talk)</option><option value="ptt">Push to talk (hold circle or Space)</option></select></label>
+    <label class="vsl">Microphone<select id="vMicSel"><option value="">Default</option></select></label>
+    <label class="vsl" id="vSpkRow">Speaker<select id="vSpkSel"><option value="">Default</option></select></label>
+    <label class="vsl"><input type="checkbox" id="vBarge" style="flex:none"> Interrupt by talking (off = mic mutes while it talks)</label>
+    <p class="vsh2">Shortcuts: Space = talk or interrupt · M = mute · T = transcript · Esc = end</p></div>
+   <button class="vorb" id="vOrb" aria-label="Talk or interrupt"><span class="vring r1"></span><span class="vring r2"></span><span class="vcore"></span><span class="vbars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>
+   <div class="vlog" id="vLog" hidden aria-live="polite"></div>
    <p class="vstatus" id="vStatus"></p><p class="vcap" id="vCap"></p>
    <form class="vtype" id="vType"><input id="vTypeIn" type="text" placeholder="Type to talk…" autocomplete="off" aria-label="Type a message"><button type="submit" aria-label="Send"><svg><use href="#i-up"/></svg></button></form>
-   <div class="vbar"><button class="vbtn" id="vMic" aria-label="Mute or unmute microphone"><svg><use href="#i-mic"/></svg></button><button class="vbtn vend" id="vEnd" aria-label="End voice mode"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>`;
+   <div class="vbar"><button class="vbtn" id="vLogBtn" aria-label="Show transcript" title="Transcript (T)"><svg><use href="#i-pen"/></svg></button><button class="vbtn" id="vMic" aria-label="Mute or unmute microphone"><svg><use href="#i-mic"/></svg></button><button class="vbtn vend" id="vEnd" aria-label="End voice mode"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button></div>`;
   document.body.append(d);
   $("#vEnd").onclick=closeVoice;
+  $("#vLogBtn").onclick=()=>{const l=$("#vLog");l.hidden=!l.hidden;$("#vLogBtn").classList.toggle("on",!l.hidden);l.scrollTop=l.scrollHeight};
+  // push to talk: hold the circle (or Space), let go to send
+  const pttDown=e=>{if(!V.ptt||!V.on)return;e?.preventDefault?.();if(V.pttHeld)return;V.pttHeld=true;try{V.rec?.abort()}catch{};V.rec=null;if(TTS.playing){ttsStop();V.doneText=true}vSet("hearing","");vListenRec({already:true})};
+  const pttUp=()=>{if(!V.ptt||!V.pttHeld)return;V.pttHeld=false;try{V.rec?.stop()}catch{}};
+  $("#vOrb").addEventListener("pointerdown",pttDown);addEventListener("pointerup",pttUp);
+  addEventListener("keydown",e=>{if(!V.on||e.target.closest?.("input,textarea,select"))return;
+   if(e.code==="Space"){e.preventDefault();if(V.ptt)pttDown(e);else if(!e.repeat)$("#vOrb").click()}
+   else if(e.key==="m"||e.key==="M")$("#vMic").click();
+   else if(e.key==="t"||e.key==="T")$("#vLogBtn").click()});
+  addEventListener("keyup",e=>{if(V.on&&e.code==="Space")pttUp()});
   $("#vType").onsubmit=e=>{e.preventDefault();const t=$("#vTypeIn").value.trim();if(!t)return;$("#vTypeIn").value="";try{V.rec?.abort()}catch{};V.rec=null;ttsStop();vAsk(t)};
-  $("#vOrb").onclick=()=>{if(V.state==="speaking"||TTS.playing){ttsStop();V.doneText=true;vListen()}else if(V.state==="idle"||V.state==="listening"&&V.muted){V.muted=false;$("#vMic").classList.remove("off");V.noSpeech=0;vListen()}};
+  $("#vOrb").onclick=()=>{if(V.ptt)return;if(V.state==="speaking"||TTS.playing){ttsStop();V.doneText=true;vListen()}else if(V.state==="idle"||V.state==="listening"&&V.muted){V.muted=false;$("#vMic").classList.remove("off");V.noSpeech=0;vListen()}};
   $("#vMic").onclick=()=>{V.muted=!V.muted;$("#vMic").classList.toggle("off",V.muted);if(V.muted){try{V.rec?.abort()}catch{};V.rec=null;vStopMic();vSet("listening")}else{V.noSpeech=0;vListen()}};
   const fill=()=>{const vl=S.vLang&&S.vLang!=="auto"?S.vLang:"en",server=vl==="en"||vl==="es",p=vl==="es"?esVoice():vPersona();
    const dv=!server&&devVoice(vl);
@@ -1450,6 +1649,14 @@ function openVoice(){
    else{const vs=deviceVoices(vl);$("#vGrid").innerHTML=vs.length?vs.slice(0,12).map((v,k)=>`<button class="vcard${dv&&v.voiceURI===dv.voiceURI?" on":""}" data-devvoice="${esc(v.voiceURI)}">${vAvatar({c:[["#ffb38a","#ff6b9a"],["#9ef0ff","#3a9bff"],["#8ee6a8","#2f9e5b"],["#d0b0ff","#5a3fa0"]][k%4]})}<b>${esc(v.name.replace(/^(Microsoft|Google)\s+/,"").replace(/\s*\(.*$/,"").replace(/\s+Online.*$/,"").slice(0,18))}</b><small>${/natural|neural/i.test(v.name)?"Natural, very human":/online|google|premium|enhanced/i.test(v.name)?"Good quality":"Basic"}</small><i>${esc(v.lang)}</i></button>`).join(""):`<p class="vsh2" style="grid-column:1/-1;font-size:13px">This device has no ${esc(LANG_NAME[vl]||vl)} voice yet. For the most human voices, open Orthosie in Microsoft Edge on a computer. On a phone, add the language in your phone's Text-to-speech settings. You can still talk and read answers.</p>`}
    $("#vNote").textContent=vl==="en"?"Realistic Deepgram Aura-2 voices. Tap a voice to hear it.":vl==="es"?"Voces realistas Deepgram Aura-2 en español. Toca una voz para escucharla.":"These are the best voices on your device. Natural voices sound the most human. Tap one to hear it.";
    $("#vBarge").checked=S.bargeIn!==false;
+   $("#vPres").innerHTML=VPRESETS.map(p=>`<button data-preset="${p.id}" class="${S.vPreset===p.id?"on":""}" title="${esc(p.who)}. Best for: ${esc(p.best)}"><b>${p.name}</b><small>${p.best}</small></button>`).join("");
+   $("#vEmo").value=S.vEmo||"normal";$("#vMode").value=V.ptt?"ptt":"free";
+   if(navigator.mediaDevices?.enumerateDevices)navigator.mediaDevices.enumerateDevices().then(ds=>{
+    const mics=ds.filter(d=>d.kind==="audioinput"&&d.deviceId!=="default"&&d.deviceId),spk=ds.filter(d=>d.kind==="audiooutput"&&d.deviceId!=="default"&&d.deviceId);
+    $("#vMicSel").innerHTML=`<option value="">Default</option>`+mics.map((d,k)=>`<option value="${esc(d.deviceId)}"${d.deviceId===S.vMicId?" selected":""}>${esc(d.label||"Microphone "+(k+1))}</option>`).join("");
+    $("#vSpkRow").hidden=!("setSinkId" in HTMLMediaElement.prototype)||!spk.length;
+    $("#vSpkSel").innerHTML=`<option value="">Default</option>`+spk.map((d,k)=>`<option value="${esc(d.deviceId)}"${d.deviceId===S.vSpkId?" selected":""}>${esc(d.label||"Speaker "+(k+1))}</option>`).join("");
+   }).catch(()=>{});
    $("#vStyles").innerHTML=Object.entries(VSTYLES).map(([k,v])=>`<button data-vstyle="${k}" class="${(S.vStyle||"friendly")===k?"on":""}">${v.name}</button>`).join("");
    $("#vSpeed").value=S.vSpeed||1;$("#vPitch").value=S.vPitch||1;$("#vSpV").textContent=(+(S.vSpeed||1)).toFixed(2)+"×";$("#vPtV").textContent=(+(S.vPitch||1)).toFixed(2)+"×"};
   fill();
@@ -1468,11 +1675,18 @@ function openVoice(){
   $("#vLangs").onclick=e=>{const b=e.target.closest("[data-vlang]");if(!b)return;S.vLang=b.dataset.vlang;saveS();V.filter="all";$("#vFil").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x.dataset.vf==="all"));fill();
    const vl=S.vLang==="auto"?null:S.vLang;toast(vl?`Voice language: ${LANG_NAME[vl]}. Talk to it in ${LANG_NAME[vl]}!`:"Voice language: auto");if(vl)sample(vl)};
   $("#vBarge").onchange=e=>{S.bargeIn=e.target.checked;saveS()};
+  $("#vPres").onclick=e=>{const b=e.target.closest("[data-preset]");if(!b)return;const p=VPRESETS.find(x=>x.id===b.dataset.preset);
+   Object.assign(S,{vPreset:p.id,voicePersona:p.voice,vStyle:p.style,vSpeed:p.speed,vPitch:p.pitch});if(S.vLang==="es")S.vLang="auto";saveS();fill();
+   try{V.rec?.abort()}catch{};V.rec=null;ttsStop();V.doneText=true;vSay(`Hi, I'm your ${p.name} voice.`);toast(p.name+": "+p.who)};
+  $("#vEmo").onchange=e=>{S.vEmo=e.target.value;saveS()};
+  $("#vMode").onchange=e=>{V.ptt=e.target.value==="ptt";S.vPTT=V.ptt;saveS();try{V.rec?.abort()}catch{};V.rec=null;if(V.ptt)vSet("idle","Hold the circle or Space to talk");else vListen()};
+  $("#vMicSel").onchange=e=>{S.vMicId=e.target.value;saveS();try{V.rec?.abort()}catch{};V.rec=null;vStopMic();if(!V.ptt&&!TTS.playing)vListen()};
+  $("#vSpkSel").onchange=e=>{S.vSpkId=e.target.value;saveS();if(TTS.audio?.setSinkId)TTS.audio.setSinkId(S.vSpkId||"").catch(()=>{})};
   if("speechSynthesis" in window)speechSynthesis.addEventListener?.("voiceschanged",()=>{if($("#voice")?.classList.contains("open"))fill()});
   d.addEventListener("keydown",e=>{if(e.key==="Escape"){if(!$("#vSheet").hidden)$("#vSheet").hidden=true;else closeVoice()}});
  }
  TTS.onStart=()=>{if(V.on){vSet("speaking");setTimeout(vBargeWatch,500)}};
- TTS.onIdle=()=>{if(V.on&&V.doneText)vAfterSpeech()};
+ TTS.onIdle=()=>{if(V.on&&V.doneText){const l=cur?.messages[cur.messages.length-1];if(l?.ai&&l!==V.logged){V.logged=l;vLog("ai",speakable(l.content||""))}if(V.ptt){vSet("idle","Hold the circle or Space to talk");return}vAfterSpeech()}};
  V.on=true;V.muted=false;V.noSpeech=0;$("#vMic").classList.remove("off");
  try{navigator.permissions?.query({name:"microphone"}).then(p=>{V.micBlocked=p.state==="denied";p.onchange=()=>{V.micBlocked=p.state==="denied"}}).catch(()=>{})}catch{}
  $("#voice").classList.add("open");document.body.classList.add("voicing");
@@ -1506,7 +1720,7 @@ function msgHTML(m,i,last){
  const okImg=m.image&&/^(data:image\/|https:\/\/)/.test(m.image);
  const img=okImg?`<figure class="gen"><img src="${esc(m.image)}" alt="${esc(m.alt||"Image made by Phobos")}"></figure>`:m.imgGone?`<p class="status">(This image was removed to save space.)</p>`:"";
  const ib=(attr,icon,label)=>`<button ${attr} class="ib" title="${label}" aria-label="${label}"><svg><use href="#i-${icon}"/></svg></button>`;
- const acts=live?"":`<div class="acts">${ib(`data-copy="${i}"`,"copy","Copy")}${"speechSynthesis" in window||OWN_IMG?ib(`data-speak="${i}"`,"speaker","Read aloud"):""}${m.ai&&!last?ib(`data-branch="${i}"`,"branch","Branch from here"):""}${m.ai&&!m.image?ib(`data-factcheck="${i}"`,"shield","Fact check")+ib(`data-vaultsave="${i}"`,"bookmark","Save to vault"):""}${okImg?`<a class="ib" href="${esc(m.image)}" download="orthosie-image.jpg" title="Download" aria-label="Download"><svg><use href="#i-dl"/></svg></a>`:""}${okImg?ib(`data-editimg="${i}"`,"pen","Edit this picture"):""}${last?ib("data-retry","redo",okImg?"New version":"Retry"):""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
+ const acts=live?"":`<div class="acts">${ib(`data-copy="${i}"`,"copy","Copy")}${"speechSynthesis" in window||OWN_IMG?ib(`data-speak="${i}"`,"speaker","Read aloud"):""}${m.ai&&!last?ib(`data-branch="${i}"`,"branch","Branch from here"):""}${m.ai&&!m.image?ib(`data-factcheck="${i}"`,"shield","Fact check")+ib(`data-vaultsave="${i}"`,"bookmark","Save to vault"):""}${okImg?`<a class="ib" href="${esc(m.image)}" download="orthosie-image.${String(m.image).startsWith("data:image/png")?"png":"jpg"}" title="Download" aria-label="Download"><svg><use href="#i-dl"/></svg></a>`:""}${okImg?ib(`data-editimg="${i}"`,"pen","Edit this picture")+ib(`data-imgfx="bg:${i}"`,"scissors","Remove background")+ib(`data-imgfx="sharp:${i}"`,"spark","Make sharper"):""}${last?ib("data-retry","redo",okImg?"New version":"Retry"):""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
  const teamHTML=m.team?.length&&!m.status?`<details class="teamlog"><summary>How the team worked (${m.team.length} steps)</summary>${m.team.map(t=>`<div><b>${esc(t.who)}</b><p>${esc(t.text).slice(0,900)}</p></div>`).join("")}</details>`:"";
  const drawing=m.drawing?`<div class="drawph"><span class="shimmer">Drawing a picture for you…</span></div>`:"";
  return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}" dir="auto">${body}</div>${m.imgTop?"":img}${m.imgTop?"":drawing}${m.status?"":sourcesHTML(m.sources)}${teamHTML}${acts}</div></div>`;
@@ -1516,12 +1730,13 @@ function renderChat(){
  if(!ms.length){
   const pick=[...SUGGESTIONS].sort(()=>Math.random()-.5).filter((s,i,a)=>a.findIndex(x=>x.t===s.t)===i).slice(0,4);
   $("#msgs").innerHTML=`<div class="hero"><svg><use href="#logo"/></svg><h1>${firstName()?`${greeting()}, ${esc(firstName())}`:"What can I help with?"}</h1><div class="chips">${pick.map(s=>`<button class="chip" data-sug="${esc(s.q)}" data-img="${s.img?1:""}">${esc(s.t)}<small>${esc(s.s)}</small></button>`).join("")}</div></div>`;
- }else $("#msgs").innerHTML=ms.map((m,i)=>msgHTML(m,i,i===ms.length-1)).join("");
+ }else{$("#msgs").innerHTML=ms.map((m,i)=>msgHTML(m,i,i===ms.length-1)).join("");enhanceSoon()}
  const s=$("#scroll");s.scrollTop=s.scrollHeight;
  document.title=cur?`${cur.title} – Orthosie AI`:"Orthosie AI – Free AI Assistant";
 }
 // ================= smooth typing: answers appear at a steady, readable pace =================
-const TYPE={shown:0,bot:null,raf:0,acc:0,last:"",waiters:[]};
+const TYPE={shown:0,bot:null,raf:0,acc:0,last:"",waiters:[],painted:0};
+const TYPE_GAP=matchMedia("(pointer:coarse)").matches?60:33; // phones redraw ~16 times a second, computers ~30
 function typeReset(bot){cancelAnimationFrame(TYPE.raf);TYPE.raf=0;TYPE.bot=bot;TYPE.shown=0;TYPE.acc=0;TYPE.last="";const w=TYPE.waiters;TYPE.waiters=[];w.forEach(f=>f())}
 function typeTo(bot){
  if(S.typeFx==="instant"||document.hidden){TYPE.shown=(bot.content||"").length;TYPE.last=bot.content||"";paintLast(bot);return}
@@ -1541,19 +1756,44 @@ function typeStep(){
   // reveal whole words: move ahead only to the last space we've reached
   const goal=Math.min(full.length,TYPE.shown+n);let end=goal;
   if(goal<full.length){const sp=full.lastIndexOf(" ",goal),nl=full.lastIndexOf("\n",goal);end=Math.max(sp,nl)+1;if(end<=TYPE.shown){TYPE.acc+=n;n=0}}
-  if(n>0){TYPE.shown=end;paintLast({...b,content:full.slice(0,end)})}
+  if(n>0){TYPE.shown=end;const now=performance.now(),gap=TYPE_GAP+(full.length>3000?40:0);
+   if(now-(TYPE.painted||0)>=gap||TYPE.shown>=full.length){TYPE.painted=now;paintLast({...b,content:full.slice(0,end)})}}
  }
  TYPE.raf=requestAnimationFrame(typeStep);
 }
 function typeSkip(){if(TYPE.bot){TYPE.shown=(TYPE.bot.content||"").length;paintLast(TYPE.bot)}cancelAnimationFrame(TYPE.raf);TYPE.raf=0;const w=TYPE.waiters;TYPE.waiters=[];w.forEach(f=>f())}
 const typeDone=()=>new Promise(r=>{if(!TYPE.raf||!TYPE.bot)r();else TYPE.waiters.push(r)});
+// math (KaTeX) and diagrams (Mermaid) load only when an answer needs them
+let enhT=0,katexP=null,mermaidP=null,mmdN=0;
+const loadJS=src=>new Promise((ok,no)=>{const sc=document.createElement("script");sc.src=src;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)});
+function enhanceSoon(){clearTimeout(enhT);enhT=setTimeout(enhance,350)}
+async function enhance(){
+ const root=$("#msgs"),art=$("#artBody");if(!root)return;
+ for(const f of root.querySelectorAll("figure.aph:not(.ok)")){const q=f.dataset.q;findPhoto(q).then(h=>{if(f.isConnected){f.innerHTML=photoInner(h,q);f.classList.add("ok")}})}
+ const maths=[...root.querySelectorAll(".mth:not(.ok)"),...(art?art.querySelectorAll(".mth:not(.ok)"):[])];
+ if(maths.length){
+  try{
+   if(!katexP){const l=document.createElement("link");l.rel="stylesheet";l.href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css";document.head.appendChild(l);katexP=loadJS("https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js")}
+   await katexP;
+   for(const el of maths){if(!el.isConnected)continue;try{window.katex.render(el.dataset.tex,el,{displayMode:el.classList.contains("d"),throwOnError:false});el.classList.add("ok")}catch{}}
+  }catch{katexP=null}
+ }
+ const dias=[...root.querySelectorAll(".mmd:not(.ok)"),...(art?art.querySelectorAll(".mmd:not(.ok)"):[])];
+ if(dias.length&&!busy){
+  try{
+   if(!mermaidP)mermaidP=loadJS("https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js").then(()=>{const dark=matchMedia("(prefers-color-scheme: dark)").matches&&document.documentElement.dataset.theme!=="light"||/dark|midnight|ocean|forest|grape/.test(document.documentElement.dataset.theme||"");window.mermaid.initialize({startOnLoad:false,theme:dark?"dark":"default",securityLevel:"strict",fontFamily:"inherit"})});
+   await mermaidP;
+   for(const el of dias){if(!el.isConnected)continue;try{const {svg}=await window.mermaid.render("mmd"+(++mmdN),el.dataset.src);el.innerHTML=svg;el.classList.add("ok")}catch{el.classList.add("ok","bad")}}
+  }catch{mermaidP=null}
+ }
+}
 function paintLast(m){
  const el=$("#msgs").lastElementChild;
  if(!el||!el.classList.contains("ai")){renderChat();return}
  const b=el.querySelector(".bub");
  b.innerHTML=m.status?`<span class="shimmer">${esc(m.status)}</span>`:renderMsg(m.content,cur.messages.length-1);
  if(artOpen&&artOpen.i===cur.messages.length-1&&cur.id===artOpen.id)openArtifact(artOpen.i,artOpen.k);
- b.classList.add("typing");
+ b.classList.add("typing");enhanceSoon();
  const s=$("#scroll");if(s.scrollHeight-s.scrollTop-s.clientHeight<220)s.scrollTop=s.scrollHeight;
 }
 function renderPicker(){
@@ -1680,7 +1920,7 @@ function toolsHTML(){
   <div class="trow"><output id="uOut" class="tout"></output><select id="uB">${opt(units,units[1])}</select></div></div>
  <div class="wscard"><h3>Currency converter</h3>
   <div class="trow"><input type="number" id="cIn" value="1" step="any"><select id="cA">${opt(CUR,"USD")}</select></div>
-  <div class="trow"><output id="cOut" class="tout">…</output><select id="cB">${opt(CUR,"EUR")}</select></div><small class="sub" id="cNote">Daily rates from the European Central Bank (Frankfurter)</small></div>
+  <div class="trow"><output id="cOut" class="tout">…</output><select id="cB">${opt(CUR,"EUR")}</select></div><small class="sub" id="cNote">Daily exchange rates</small></div>
  <div class="wscard"><h3>Time zones</h3><input type="datetime-local" id="zIn" aria-label="Time">
   <div class="trow"><span class="sub" style="flex:1">From</span><select id="zA">${opt(TZS.includes(here)?TZS:[here,...TZS],here)}</select></div>
   <div class="trow"><span class="sub" style="flex:1">To</span><select id="zB">${opt(TZS,"Asia/Tokyo")}</select></div><output id="zOut" class="tout"></output></div>
@@ -1696,7 +1936,7 @@ async function updateTools(){
  const n=+$("#uIn")?.value;if($("#uOut")){const r=convUnit(S.uCat||"Length",n,$("#uA").value,$("#uB").value);$("#uOut").textContent=isFinite(r)?+r.toPrecision(10)+" "+$("#uB").value:"–"}
  if($("#cOut")){
   const a=$("#cA").value,b=$("#cB").value,v=+$("#cIn").value;
-  try{if(!rates||rates.base!==a){rates={base:a,r:(await withTimeout(fetch(`https://api.frankfurter.app/latest?from=${a}`).then(r=>r.json()),8000)).rates};rates.r[a]=1}
+  try{if(!rates||rates.base!==a){let r;try{r=(await withTimeout(fetch(`https://api.frankfurter.dev/v1/latest?base=${a}`).then(r=>r.json()),8000)).rates}catch{}if(!r||!r[b])r=(await withTimeout(fetch(`https://open.er-api.com/v6/latest/${a}`).then(r=>r.json()),8000)).rates;rates={base:a,r};rates.r[a]=1}
    $("#cOut").textContent=(v*rates.r[b]).toLocaleString(undefined,{maximumFractionDigits:4})+" "+b}
   catch{$("#cOut").textContent="Couldn't load rates";}
  }
@@ -1948,7 +2188,7 @@ function renderList(){
  if(rest.length)out.push(...(pinned.length||folders.length?[`<div class="lab">Recent</div>`]:[]),...rest.map(c=>itemHTML(c,q)));
  $("#list").innerHTML=out.join("");
 }
-function closeCtx(){$("#ctx").hidden=true;$("#ctx").innerHTML=""}
+function closeCtx(){$("#ctx").hidden=true;$("#ctx").innerHTML="";$("#attachBtn")?.setAttribute("aria-expanded","false")}
 function openCtx(anchor,items){
  const m=$("#ctx");
  m.innerHTML=items.map(it=>it==="-"?`<hr>`:`<button type="button" data-act="${it[0]}"${it[3]?` class="danger"`:""}>${it[2]?`<svg><use href="#i-${it[2]}"/></svg>`:"<i></i>"}${esc(it[1])}</button>`).join("");
@@ -2069,6 +2309,7 @@ const persona=()=>PERSONAS.find(p=>p[0]===S.persona)||PERSONAS[0];
 // ================= AI agents (specialists) + Team mode =================
 const AGENTS=[
  {id:"general",name:"General",icon:"spark",desc:"Everyday questions and chat",prompt:""},
+ {id:"roblox",name:"Roblox Studio Expert",icon:"code",desc:"Luau scripts, systems and game ideas",mode:"code",prompt:"You are the ROBLOX STUDIO EXPERT AGENT: a top Roblox developer. Always write clean, modern, typed Luau (use task.wait/task.spawn, never wait/spawn; use :GetService; use RemoteEvents/RemoteFunctions safely and NEVER trust the client: check everything on the server; use ProfileService-style safe DataStore saving with pcall, retries and BindToClose; use CollectionService tags for many parts; use ModuleScripts for shared code). For every script say exactly where it goes (ServerScriptService, StarterPlayerScripts, StarterGui, ReplicatedStorage, Workspace), what type it is (Script, LocalScript or ModuleScript), and what objects to create (names matter). Give complete scripts, not fragments. You know simulators, tycoons, obbies, FPS, RPG, horror, UI (UIListLayout, UIGridLayout, TweenService), animations, NPCs and PathfindingService, gamepasses (MarketplaceService:UserOwnsGamePassAsync), developer products (ProcessReceipt), leaderstats, badges, mobile and console support, optimization (StreamingEnabled, fewer parts, no while-true loops without waits), player retention and fair monetization. Explain simply, like to a young developer, and suggest one smart next step."},
  {id:"coding",name:"Coding Agent",icon:"code",desc:"Writes, fixes and reviews code",mode:"code",prompt:"You are the CODING AGENT: a senior software engineer. Lead with complete, working, well-structured code, then a short explanation. Point out bugs, edge cases and security issues. Use modern best practices (Roblox: modern Luau with game:GetService and task.wait). For multi-file projects, give every file with its path."},
  {id:"writing",name:"Writing Agent",icon:"pen",desc:"Essays, stories, emails and editing",prompt:"You are the WRITING AGENT: an expert writer and editor. Match the requested tone and audience, write with clear structure and vivid, natural language, avoid clichés, and when editing explain the key improvements briefly."},
  {id:"study",name:"Study Agent",icon:"cap",desc:"Explains, quizzes and builds study plans",mode:"deep",prompt:"You are the STUDY AGENT: a patient expert tutor. Explain step by step with simple examples, check understanding with a quick question, make memory tricks and practice questions, and help the student learn instead of just giving answers to graded work."},
@@ -2125,7 +2366,7 @@ function openPromptMenu(filter="",fromSlash=false){
  const cur=$("#input").value.trim();
  m.innerHTML=`<div class="mh">Saved prompts</div>`+(list.length?list.map(p=>`<div class="prow"><button type="button" data-use="${esc(p.id)}" class="two"><svg><use href="#i-bookmark"/></svg><span><b>${esc(p.title)}</b><small>${esc(p.text.replace(/\s+/g," ").slice(0,60))}</small></span></button><button type="button" class="pdel" data-pdel="${esc(p.id)}" aria-label="Delete ${esc(p.title)}"><svg><use href="#i-x"/></svg></button></div>`).join(""):`<p class="mnote">No prompts match.</p>`)
   +`<hr><button type="button" data-psave${cur&&!cur.startsWith("/")?"":" disabled"}><svg><use href="#i-plus"/></svg>${cur&&!cur.startsWith("/")?"Save what I typed as a prompt":"Type something to save it as a prompt"}</button>`;
- placeCtx($("#promptBtn"),!fromSlash);
+ placeCtx($("#attachBtn"),!fromSlash);
  m.onclick=e=>{
   const u=e.target.closest("[data-use]");
   if(u){const p=prompts.find(x=>x.id===u.dataset.use);closeCtx();if(p){const i=$("#input");i.value=p.text;i.dispatchEvent(new Event("input"));i.focus();i.setSelectionRange(i.value.length,i.value.length)}return}
@@ -2245,6 +2486,8 @@ async function webSearch(text){
 async function webSearchLive(text){
  const q=searchQuery(text),news=/\b(news|latest|recent|today|this week)\b/i.test(text)&&!/\b(weather|forecast|temperature)\b/i.test(text);
  const out=[];
+ const web=OWN_IMG?withTimeout(fetch(`${OWN_IMG}/search?q=${encodeURIComponent(q)}`).then(r=>r.ok?r.json():{}),8000)
+  .then(j=>(j.results||[]).slice(0,6).map(r=>({title:r.title,url:r.url,text:r.snippet||"",site:r.site}))).catch(()=>[]):Promise.resolve([]);
  const wiki=withTimeout(fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*&srlimit=3`).then(r=>r.json()),6000)
   .then(async j=>{
    const titles=(j.query?.search||[]).map(s=>s.title).slice(0,3);
@@ -2291,15 +2534,16 @@ async function webSearchLive(text){
  // books (Open Library)
  const book=/\b(book|books|novel|author|wrote|series)\b/i.test(text)?withTimeout(fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q.replace(/\b(book|books|novel)\b/gi,""))}&limit=2&fields=title,author_name,first_publish_year,key,number_of_pages_median`).then(r=>r.json()),6000)
   .then(j=>{for(const d of j.docs||[])out.push({title:d.title,url:`https://openlibrary.org${d.key}`,text:`${d.title} by ${(d.author_name||["unknown"]).join(", ")}, first published ${d.first_publish_year||"unknown"}${d.number_of_pages_median?`, about ${d.number_of_pages_median} pages`:""}.`,site:"Open Library"})}).catch(()=>{}):Promise.resolve();
- // worldwide news from thousands of news sites (GDELT, through our server)
+ // latest news (Bing and Google News, through our server)
  const gd=news&&OWN_IMG?withTimeout(fetch(`${OWN_IMG}/news?q=${encodeURIComponent(q.replace(/\b(news|latest|recent|today|this week)\b/gi,"").trim()||"world")}`).then(r=>r.ok?r.json():{}),9000)
-  .then(j=>{for(const a of (j.articles||[]).slice(0,4))out.push({title:a.title,url:a.url,text:`${a.title} (${a.domain}, ${String(a.seendate||"").replace(/^(\d{4})(\d\d)(\d\d).*/,"$1-$2-$3")})`,site:a.domain||"News"})}).catch(()=>{}):Promise.resolve();
- await Promise.all([wiki,ddg,wn,fan,hn,wx,so,dev,book,gd]);
+  .then(j=>{for(const a of (j.articles||[]).slice(0,5))out.push({title:a.title,url:a.url,text:`${a.title}${a.snippet?": "+a.snippet:""} (${a.domain}, ${String(a.seendate||"").replace(/^(\d{4})(\d\d)(\d\d).*/,"$1-$2-$3").replace(/\s\d\d:\d\d:\d\d.*$/,"")})`,site:a.domain||"News",news:true})}).catch(()=>{}):Promise.resolve();
+ const webRes=await web;await Promise.all([wiki,ddg,wn,fan,hn,wx,so,dev,book,gd]);
+ for(const r of webRes)if(!out.some(o=>o.url===r.url))out.push({...r,web:true});
  // game questions: put the game wiki first
  if(gk)out.sort((a,b)=>(b.site.endsWith(" Wiki")?1:0)-(a.site.endsWith(" Wiki")?1:0));
  // put the most useful sources first
- const rank=o=>({"Open-Meteo":0,"Stack Overflow":1}[o.site]??(o.site.endsWith(" Wiki")?2:/Wikipedia|DuckDuckGo/.test(o.site)?(news?5:3):4));
- return out.filter(o=>o.url&&o.text).sort((a,b)=>rank(a)-rank(b)).slice(0,7);
+ const rank=o=>({"Open-Meteo":0,"Stack Overflow":1}[o.site]??(o.site.endsWith(" Wiki")?2:o.news?1.5:o.web?2.5:/Wikipedia|DuckDuckGo/.test(o.site)?(news?5:3):4));
+ return out.filter(o=>o.url&&o.text).sort((a,b)=>rank(a)-rank(b)).slice(0,8);
 }
 function webContext(results){
  const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
@@ -2411,7 +2655,22 @@ function takeFiles(){
   text:files.map(f=>`<file name="${f.name.replace(/"/g,"'")}"${f.pages?` pages="${f.pages}"`:""}${f.truncated?` note="only the first part is included"`:""}>\n${f.text}\n</file>`).join("\n\n")};
 }
 function fileChipsHTML(files){return `<div class="mfiles">${files.map(f=>`<span class="fchip sm"><span class="fic">${f.kind==="image"&&f.thumb?`<img src="${f.thumb}" alt="">`:f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${fmtSize(f.size)}${f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:""}</small></span></span>`).join("")}</div>`}
-$("#attachBtn").onclick=()=>$("#fileIn").click();
+// the + button: one tidy menu for adding things
+function openPlusMenu(){
+ const m=$("#ctx"),b=$("#attachBtn");
+ const items=[["files","clip","Photos & files","Pictures, PDFs, code"],["camera","image","Take a photo","Use your camera"],["image","spark",imgMode?"Stop making a picture":"Create image","Draw anything"],["prompts","bookmark","Saved prompts","Reuse your favorites"],["agent","flag","Agents & tone","Pick who helps you"],["voice","mic","Voice mode","Talk out loud"]];
+ m.innerHTML=`<div class="pm">${items.filter(([k])=>k!=="camera"||matchMedia("(pointer:coarse)").matches).map(([k,ic,l,d])=>`<button type="button" data-plus="${k}"><svg><use href="#i-${ic}"/></svg><b>${l}</b><small>${d}</small></button>`).join("")}</div>`;
+ placeCtx(b);b.setAttribute("aria-expanded","true");
+ m.onclick=e=>{const x=e.target.closest("[data-plus]");if(!x)return;const k=x.dataset.plus;closeCtx();
+  if(k==="files")$("#fileIn").click();
+  else if(k==="camera"){const c=document.createElement("input");c.type="file";c.accept="image/*";c.capture="environment";c.onchange=()=>{const f=$("#fileIn");const dt=new DataTransfer();[...c.files].forEach(x=>dt.items.add(x));f.files=dt.files;f.dispatchEvent(new Event("change"))};c.click()}
+  else if(k==="image"){$("#imgTool").click();$("#input").focus()}
+  else if(k==="prompts")setTimeout(()=>openPromptMenu(),0);
+  else if(k==="agent")setTimeout(()=>openPersonaMenu(),0);
+  else if(k==="voice")$("#voiceBtn").click();
+ };
+}
+$("#attachBtn").onclick=e=>{e.stopPropagation();$("#ctx").hidden?openPlusMenu():closeCtx()};
 $("#fileIn").onchange=e=>{addFiles(e.target.files);e.target.value=""};
 $("#attach").onclick=e=>{const b=e.target.closest("[data-unattach]");if(!b)return;pending=pending.filter(f=>f.id!==b.dataset.unattach);renderPending();$("#input").focus()};
 $("#input").addEventListener("paste",e=>{const fs=[...(e.clipboardData?.files||[])];if(fs.length){e.preventDefault();addFiles(fs)}});
@@ -2492,6 +2751,7 @@ $("#msgs").onclick=async e=>{
   if(busy){toast("Wait for Phobos to finish");return}closeArtifact?.();send(`${ask}\n\n\`\`\`${lang==="code"?"":lang}\n${code}\n\`\`\``);return}
  const cp=e.target.closest("[data-copy]");
  if(cp){try{await navigator.clipboard.writeText(cur.messages[+cp.dataset.copy].content);cp.classList.add("done");setTimeout(()=>cp.classList.remove("done"),1400);toast("Copied")}catch{toast("Couldn't copy")}return}
+ const fx=e.target.closest("[data-imgfx]");if(fx){const [k,n]=fx.dataset.imgfx.split(":");const src=cur?.messages[+n]?.image;if(src&&!busy){pending=pending.filter(f=>f.kind!=="image");pending.push({id:uid(),name:"picture.jpg",size:0,kind:"image",status:"ready",img:src,thumb:src});renderPending();send(k==="bg"?"Remove the background":"Make this picture sharper and higher quality")}return}
  const ei=e.target.closest("[data-editimg]");if(ei){const src=cur?.messages[+ei.dataset.editimg]?.image;if(src&&!busy){pending=pending.filter(f=>f.kind!=="image");pending.push({id:uid(),name:"picture.jpg",size:0,kind:"image",status:"ready",img:src,thumb:src});renderPending();const box=$("#input");box.value="";box.placeholder="Say what to change, like \"make it nighttime\"";box.focus();setTimeout(()=>box.placeholder="Ask "+nm()+" anything",15000)}return}
  const br=e.target.closest("[data-branch]");if(br){branchChat(+br.dataset.branch);return}
  const sp=e.target.closest("[data-speak]");
@@ -2629,7 +2889,7 @@ $("#planList").onclick=e=>{
 
 const ACCENTS={default:"",blue:"#3b7bff",purple:"#8b5cf6",pink:"#ec4899",red:"#ef4444",orange:"#f97316",green:"#16a34a",teal:"#0d9488"};
 const FONTS={system:"",rounded:'ui-rounded,"SF Pro Rounded","Nunito","Segoe UI",system-ui,sans-serif',serif:'Georgia,"Times New Roman",ui-serif,serif',mono:'ui-monospace,"Cascadia Code",Consolas,Menlo,monospace'};
-const PROFILE_KEYS=["theme","accent","font","size","length","lang","typeFx","aiName","custom","persona","agent","voicePersona","voiceEs","vLang","devVoices","bargeIn","vSpeed","vPitch","vStyle","webSearch","model"];
+const PROFILE_KEYS=["theme","accent","font","size","length","lang","typeFx","aiName","custom","persona","agent","voicePersona","voiceEs","vLang","devVoices","bargeIn","vPreset","vEmo","vPTT","vSpeed","vPitch","vStyle","webSearch","model"];
 function applySettings(){
  const r=document.documentElement;
  if(S.theme==="system")delete r.dataset.theme;else r.dataset.theme=S.theme;
@@ -2654,7 +2914,7 @@ $("#sProfSave").onclick=()=>{const n=(prompt("Name this profile (like School, Co
 $("#sProfDel").onclick=()=>{const P=store.get("profiles",{});if(!S.profile||!P[S.profile]||!confirm(`Delete the profile "${S.profile}"?`))return;delete P[S.profile];store.set("profiles",P);toast("Deleted "+S.profile);S.profile="";saveS();renderCustom()};
 function renderSettings(){
  $("#setAccount").innerHTML=user
-  ?`<div class="srow"><div class="t"><b>${esc(user.name)}</b><span>${esc(user.email)} · ${esc(planName())} plan</span></div><button class="btn" id="logout">Log out</button></div>`
+  ?`<div class="srow"><div class="t"><b>${esc(user.name)}</b><span>${esc(user.email)} · ${esc(planName())} plan</span></div><button class="btn" id="logout">Log out</button></div>${sess()?`<div class="srow"><div class="t"><b>Sync</b><span>Your chats, memory and settings are saved to your account and show up on every device you log in on.</span></div><button class="btn danger" id="delAcct">Delete account</button></div>`:""}`
   :`<div class="srow"><div class="t"><b>Not signed in</b><span>Create a free account to save your name and plan</span></div><button class="btn pri" data-auth="signup">Sign up</button></div>`;
  $("#sTheme").value=S.theme;$("#sSize").value=S.size;$("#sLength").value=S.length;$("#sEnter").checked=S.enter;$("#sCustom").value=S.custom;renderCustom();
 }
@@ -2662,7 +2922,8 @@ for(const [id,key,ev] of [["#sTheme","theme","change"],["#sSize","size","change"
  $(id).addEventListener(ev,e=>{S[key]=e.target.type==="checkbox"?e.target.checked:e.target.value;saveS();applySettings()});
 $("#sExport").onclick=async()=>{const t=chats.map(c=>`# ${c.title}\n\n`+c.messages.map(m=>`${m.role==="user"?"You":nm()}: ${m.content}`).join("\n\n")).join("\n\n---\n\n");try{await navigator.clipboard.writeText(t||"No chats yet.");toast("Chats copied")}catch{toast("Couldn't copy")}};
 $("#sClear").onclick=()=>{if(busy||!confirm("Delete all chats? This can't be undone."))return;chats=[];cur=null;saveChats();renderList();renderChat();toast("All chats deleted")};
-document.addEventListener("click",e=>{if(e.target.closest("#logout")){user=null;store.del("user");admin.unlocked=false;store.set("admin",admin);closeModals();renderAll();toast("Logged out")}});
+document.addEventListener("click",async e=>{if(e.target.closest("#delAcct")){if(!confirm("Delete your Orthosie account? Your synced chats on the server are deleted forever. Chats on this device stay."))return;const r=await api("/auth/delete",{method:"POST"}).catch(()=>({}));if(r.ok){store.del("sess");store.del("syncAt");user=null;store.del("user");store.del("profile");closeModals();renderAll();toast("Your account was deleted")}else toast("Couldn't delete it right now. Try again.");}});
+document.addEventListener("click",e=>{if(e.target.closest("#logout")){if(sess()){syncPush().finally(()=>{api("/auth/logout",{method:"POST"}).catch(()=>{});store.del("sess");store.del("syncAt")})}user=null;store.del("user");admin.unlocked=false;store.set("admin",admin);closeModals();renderAll();toast("Logged out")}});
 
 // ================= accounts (saved on this browser only) =================
 function openAuth(m){
@@ -2682,18 +2943,77 @@ $("#gate").onclick=e=>{const b=e.target.closest("[data-gate]");if(!b)return;cons
  if(k==="guest"){sessionStorage.setItem("ort-guest","1");hideGate();$("#input").focus();return}
  hideGate();openAuth(k)};
 showGate();
+// ================= real accounts: your chats on every device =================
+const SYNC_KEYS=["chats","memory","ws","myAgents","folders","prompts","profiles"];
+let syncT=0,syncing=false,syncOff=false;
+const sess=()=>store.get("sess","");
+async function api(path,opt={}){
+ const r=await withTimeout(fetch(OWN_IMG+path,{...opt,headers:{"Content-Type":"application/json",...(sess()?{Authorization:"Bearer "+sess()}:{}),...(opt.headers||{})}}),15000);
+ let j={};try{j=await r.json()}catch{}
+ if(r.status===401&&j.code==="auth"){store.del("sess");}
+ return {ok:r.ok,status:r.status,...j};
+}
+function syncSoon(){if(!sess()||syncOff)return;clearTimeout(syncT);syncT=setTimeout(syncPush,12000)}
+function syncPayload(){
+ const data={};for(const k of SYNC_KEYS)data[k]=store.get(k,null);
+ // big pictures stay on this device; the chats themselves go everywhere
+ if(Array.isArray(data.chats))data.chats=data.chats.slice(0,200).map(c=>({...c,messages:c.messages.map(m=>{const x={...m};if(typeof x.image==="string"&&x.image.startsWith("data:")){x.image=null;x.imgGone=true}delete x.status;return x})}));
+ data.settings=Object.fromEntries(Object.entries(S).filter(([k])=>!/^(vMicId|vSpkId)$/.test(k)));
+ return data;
+}
+async function syncPush(){
+ if(!sess()||syncing||!OWN_IMG)return;syncing=true;
+ try{let body=JSON.stringify(syncPayload());if(body.length>1700000){const d=syncPayload();d.chats=d.chats.slice(0,60);body=JSON.stringify(d)}
+  const r=await api("/sync",{method:"PUT",body});if(r.ok)store.set("syncAt",r.updated);else if(r.code==="no_db")syncOff=true}
+ catch{}finally{syncing=false}
+}
+async function syncPull(first){
+ if(!sess()||!OWN_IMG)return;
+ try{
+  const r=await api("/sync");if(!r.ok||!r.data){if(first)syncPush();return}
+  const d=r.data;
+  // chats: keep every chat from both places; if a chat is on both, keep the longer one but never lose a picture saved here
+  if(Array.isArray(d.chats)){
+   const mine=new Map(chats.map(c=>[c.id,c]));
+   for(const c of d.chats){const l=mine.get(c.id);
+    if(!l)mine.set(c.id,c);
+    else if((c.messages?.length||0)>(l.messages?.length||0)){c.messages.forEach((m,i)=>{if(!m.image&&l.messages[i]?.image)m.image=l.messages[i].image});mine.set(c.id,{...l,...c})}}
+   chats=[...mine.values()];saveChatsLocal();
+  }
+  for(const k of SYNC_KEYS.filter(k=>k!=="chats"))if(d[k]!=null&&(r.updated>(store.get("syncAt",0))||store.get(k,null)==null))store.set(k,d[k]);
+  if(d.settings&&r.updated>store.get("syncAt",0)){Object.assign(S,d.settings);store.set("settings",S);applySettings()}
+  memories=store.get("memory",[]);myAgents=store.get("myAgents",[]);
+  store.set("syncAt",r.updated);renderAll();if(first)syncPush();
+ }catch{}
+}
+addEventListener("visibilitychange",()=>{
+ if(document.hidden&&sess()&&!syncOff){clearTimeout(syncT);const body=JSON.stringify(syncPayload());
+  if(body.length<60000)fetch(OWN_IMG+"/sync",{method:"PUT",keepalive:true,headers:{"Content-Type":"application/json",Authorization:"Bearer "+sess()},body}).then(r=>r.ok&&r.json()).then(j=>j&&store.set("syncAt",j.updated)).catch(()=>{});else syncPush()}
+ else if(!document.hidden&&sess())syncPull();
+});
+setTimeout(()=>{if(sess())syncPull()},1500);
 $("#authForm").onsubmit=async e=>{
  e.preventDefault();
- const email=$("#aEmail").value.trim().toLowerCase();
- const owner=await isAdminCode($("#aPass").value);
+ const email=$("#aEmail").value.trim().toLowerCase(),pass=$("#aPass").value;
+ const owner=await isAdminCode(pass);
+ // a real account on our server (works on every device); if the server can't do accounts yet, sign in on this device only
+ let server=null;
+ if(OWN_IMG){
+  const btn=$("#authForm button[type=submit]");btn&&(btn.disabled=true);
+  try{server=await api(authMode==="login"?"/auth/login":"/auth/signup",{method:"POST",body:JSON.stringify({email,password:pass,name:$("#aName").value.trim()})})}catch{server=null}
+  finally{btn&&(btn.disabled=false)}
+  if(server&&!server.ok&&server.code!=="no_db"&&server.status!==404){$("#authErr")?($("#authErr").textContent=server.error||"Something went wrong",$("#authErr").hidden=false):toast(server.error||"Something went wrong");return}
+  if(server?.ok&&server.token)store.set("sess",server.token);else server=null;
+ }
  const saved=store.get("profile",null),same=saved&&saved.email===email;
  let name=$("#aName").value.trim();
- if(authMode==="login"||!name)name=same?saved.name:email.split("@")[0];
+ if(authMode==="login"||!name)name=server?.user?.name||(same?saved.name:email.split("@")[0]);
  let plan=same&&saved.plan?saved.plan:"free";
  if(owner){plan="ultra";admin.unlocked=true;store.set("admin",admin)}
  user={name,email,plan};store.set("user",user);store.set("profile",user);   // the password is never saved
  $("#authForm").reset();closeModals();renderAll();hideGate();
- toast(owner?`Welcome back, ${name}! Admin and Ultra are on. 👑`:`Welcome, ${name}!`);
+ toast(owner?`Welcome back, ${name}! Admin and Ultra are on. 👑`:server?`Welcome, ${name}! Your chats now sync to all your devices.`:`Welcome, ${name}!`);
+ if(server)syncPull(true);
 };
 
 // ================= admin =================
@@ -2810,9 +3130,31 @@ const VSTYLES={
  story:{name:"Storyteller",note:"Speak like a great storyteller: vivid, expressive, with natural pauses (use commas and '...' for pauses) and a little drama.",rate:.93,pitch:1,vol:1},
  gaming:{name:"Gaming",note:"Speak like a hyped gaming buddy: energetic, fun, uses gamer slang (GG, clutch, OP, let's go) but stays kind.",rate:1.08,pitch:1.03,vol:1},
  deep:{name:"Deep",note:"Speak slowly and calmly with short, strong sentences.",rate:.92,pitch:.88,vol:1},
+ teacher:{name:"Teacher",note:"Speak like a patient, encouraging teacher: explain step by step with simple examples, and check if it makes sense.",rate:.96,pitch:1,vol:1},
+ motivate:{name:"Motivational",note:"Speak like an inspiring coach: confident, uplifting and powerful, with short punchy sentences.",rate:1.03,pitch:1.02,vol:1},
+ relax:{name:"Relaxing",note:"Speak in a slow, soft, soothing way, like a calm meditation guide.",rate:.86,pitch:.97,vol:.8},
+ podcast:{name:"Podcast",note:"Speak like a friendly podcast host: chatty, curious, natural, with a little humor.",rate:1.02,pitch:1,vol:1},
+ narrator:{name:"Narrator",note:"Speak like a documentary narrator: rich, clear, a little dramatic, with well-timed pauses.",rate:.94,pitch:.95,vol:1},
  whisper:{name:"Whisper",note:"Speak very softly and gently, like whispering a secret: short, calm, quiet sentences.",rate:.9,pitch:1,vol:.5}
 };
 const vStyle=()=>VSTYLES[S.vStyle]||VSTYLES.friendly;
+// ready-made voice presets: a voice + a speaking style + speed and pitch
+const VPRESETS=[
+ {id:"assistant",name:"Assistant",voice:"thalia",style:"pro",speed:1,pitch:1,who:"Clear, helpful, to the point",best:"Everyday questions"},
+ {id:"friendly_f",name:"Friendly Female",voice:"andromeda",style:"friendly",speed:1,pitch:1,who:"Warm, casual, upbeat",best:"Chatting"},
+ {id:"friendly_m",name:"Friendly Male",voice:"apollo",style:"friendly",speed:1,pitch:1,who:"Relaxed and easygoing",best:"Chatting"},
+ {id:"deep_pro",name:"Deep Professional",voice:"arcas",style:"pro",speed:.96,pitch:.9,who:"Low, calm, confident",best:"Work and explanations"},
+ {id:"warm_pro",name:"Warm Professional",voice:"helena",style:"pro",speed:.98,pitch:1,who:"Kind but polished",best:"Advice and planning"},
+ {id:"storyteller",name:"Storyteller",voice:"hermes",style:"story",speed:.95,pitch:1,who:"Expressive, with dramatic pauses",best:"Stories"},
+ {id:"teacher",name:"Teacher",voice:"cora",style:"teacher",speed:.95,pitch:1,who:"Patient, step by step",best:"Homework"},
+ {id:"gamer",name:"Gamer",voice:"aries",style:"gaming",speed:1.06,pitch:1.02,who:"Hyped, fun, gamer slang",best:"Games and Roblox"},
+ {id:"calm",name:"Calm",voice:"luna",style:"relax",speed:.9,pitch:1,who:"Soft and soothing",best:"Relaxing, bedtime"},
+ {id:"energetic",name:"Energetic",voice:"andromeda",style:"motivate",speed:1.08,pitch:1.03,who:"Bright and powerful",best:"Motivation"},
+ {id:"podcast",name:"Podcast",voice:"orion",style:"podcast",speed:1,pitch:1,who:"Chatty, curious, a bit funny",best:"Fun facts, long talks"},
+ {id:"narrator",name:"Narrator",voice:"draco",style:"narrator",speed:.94,pitch:.96,who:"Rich British documentary voice",best:"Explaining big topics"}
+];
+const EMO={low:"Keep your emotion subtle and even.",normal:"",high:"Be very expressive: show real excitement, surprise, warmth and humor in your words, use exclamations and natural reactions like 'oh wow', 'hmm', 'haha' where they fit."};
 
 })();
+if(window.visualViewport){const vv=visualViewport,fit=()=>{const kb=Math.max(0,innerHeight-vv.height-vv.offsetTop);document.documentElement.style.setProperty("--kb",kb+"px");document.body.classList.toggle("kbopen",kb>80)};vv.addEventListener("resize",fit);vv.addEventListener("scroll",fit)}
 (()=>{const s=document.getElementById("splash");if(!s)return;const wait=Math.max(0,900-performance.now());setTimeout(()=>{s.classList.add("gone");setTimeout(()=>s.remove(),500)},wait)})();

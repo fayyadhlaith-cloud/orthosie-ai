@@ -1,10 +1,13 @@
-# Settings for the Orthosie AI server on Cloudflare.
-# Cloudflare reads this when it updates the server from GitHub.
 name = "orthosie-ai"
 main = "worker.js"
 compatibility_date = "2025-11-01"
 workers_dev = true
 
-# Lets the server use Cloudflare's AI models (chat, pictures, voices)
 [ai]
 binding = "AI"
+
+# Free Cloudflare database for accounts, sync and the daily picture counter.
+# No id on purpose: Cloudflare creates it automatically on the first deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "orthosie-db"

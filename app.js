@@ -5,6 +5,8 @@
 
 // ================= CONFIG: things you can change =================
 const CONFIG={
+ // Google sign-in: paste the "Client ID" from Google Cloud (it ends in .apps.googleusercontent.com). "" = Google button hidden.
+ googleClientId:"647909144320-suvfabt13e61it6a9rg9r0a13hrbofs2.apps.googleusercontent.com",
  // The admin code is stored as a SHA-256 fingerprint, so people reading this file can't see it.
  adminHash:"d71667130ef394e6baddecf9430580ef10410bdf5d694aead925fecd373e3b54",
  announcement:"",                 // a message shown at the top for everyone ("" = none)
@@ -18,11 +20,12 @@ const CONFIG={
  imageServer:"https://orthosie-ai.fayyadhlaith.workers.dev"  // your own Cloudflare server (FLUX pictures)
 };
 const MODELS=[
- {id:"auto",name:"Phobos Auto",desc:"Picks the best brain for each message: fast for chat, deep for hard problems, coder for code, vision for photos.",cost:2,auto:true,isNew:true},
- {id:"phobos-1.2",name:"Phobos 1.2",desc:"Fast and smart for everyday questions, homework, writing and code.",cost:2,mode:"fast"},
- {id:"phobos-1.3",name:"Phobos 1.3",desc:"Deep thinking. Plans step by step and double-checks. Best for hard problems.",cost:4,deep:true,mode:"deep"},
+ {id:"auto",name:"Phobos Auto",desc:"Picks the best brain for each message: Phobos 1.3 for quick chat, Phobos 1.4 for hard problems and big code, vision for photos.",cost:2,auto:true},
+ {id:"phobos-1.4",name:"Phobos 1.4",desc:"Our smartest brain. Thinks before it answers. Best for hard homework, big code and research. Understands audio and video files too.",cost:4,deep:true,mode:"pro",isNew:true},
+ {id:"phobos-1.3",name:"Phobos 1.3",desc:"Fast and smart. Great for everyday chat, homework help and quick code.",cost:2,mode:"fast"},
  {id:"phobos-code",name:"Phobos Code",desc:"A brain made for programming: Roblox Luau, JavaScript, Python and more.",cost:3,mode:"code"},
- {id:"phobos-1.4",name:"Phobos 1.4 Preview",desc:"The smartest brain yet (DeepSeek V4.1). Best for hard homework, big code and research. Uses more of the daily limit.",cost:5,mode:"pro",isNew:true}
+ {id:"phobos-1.2",name:"Phobos 1.2",desc:"Older model. Simple and quick.",cost:1,mode:"lite",old:true},
+ {id:"phobos-1.1",name:"Phobos 1.1",desc:"The original Phobos. Short, simple answers.",cost:1,mode:"lite",old:true,short:true},
 ]
 const LIMITS={free:100,pro:1000,ultra:Infinity};
 const IMAGE_COST=5,HD_COST=15;
@@ -100,6 +103,7 @@ try{if(!store.get("v2",false)){Object.keys(localStorage).filter(k=>k.startsWith(
 const DEFAULTS={webSearch:"auto",theme:"system",size:"16px",length:"normal",enter:true,custom:"",model:"auto",imgStyle:"auto",imgSize:"square",persona:"default"};
 let S={...DEFAULTS,...store.get("settings",{})};
 const nm=()=>(S.aiName||"").trim()||"Phobos";
+if(!S.m14){if(S.model==="phobos-1.3")S.model="phobos-1.4";S.m14=1;try{store.set("settings",S)}catch{}} // Phobos 1.4 replaces 1.3 for people who picked 1.3
 if(!S.kmReset){S.webSearch="auto";S.kmReset=1;try{store.set("settings",S)}catch{}} // the Search button is gone: search happens when you ask in words
 if(!MODELS.some(m=>m.id===S.model))S.model=DEFAULTS.model;
 let chats=store.get("chats",[]),user=store.get("user",null),admin=store.get("admin",{unlocked:false,banner:""});
@@ -116,11 +120,13 @@ function routeModel(text,hasImg){
  if(hasImg)return {...MODELS[0],mode:"vision",cost:3,via:"Vision"};
  if(!m.auto)return m;   // a model the user picked (including their own providers)
  const ag=agent();
- if(ag.mode==="code")return {...MODELS[3],via:"Code"};
- if(ag.mode==="deep")return {...MODELS[2],via:"Deep"};
- if(CODE_Q.test(text))return {...MODELS[3],via:"Code"};
- if(HARD_Q.test(text)||text.length>700)return {...MODELS[2],via:"Deep"};
- return {...MODELS[1],via:"Fast"};
+ if(ag.mode==="code")return {...byId("phobos-code"),via:"Code"};
+ const byId=id=>MODELS.find(x=>x.id===id);const P14={...byId("phobos-1.4"),via:"1.4"};
+ if(ag.mode==="deep")return P14;
+ // big code (a whole system, game or app) goes to 1.4; small code questions use the coder
+ if(CODE_Q.test(text))return /\b(whole|full|complete|entire|system|game|app|website|framework|engine|refactor|architecture)\b/i.test(text)||text.length>400?P14:{...byId("phobos-code"),via:"Code"};
+ if(HARD_Q.test(text)||text.length>700)return P14;
+ return {...byId("phobos-1.3"),via:"1.3"};
 }
 const isOwner=()=>!!admin.unlocked&&!!user;
 const firstName=()=>user?.name?String(user.name).split(" ")[0]:"";
@@ -216,6 +222,8 @@ Types: doc, report, plan, table, checklist (use "- [ ] item" lines), code, slide
 \`\`\`
 type can be bar, line, area, pie or donut. Only use real numbers you know or were given; never invent data.
 - PICTURE MAKING: Orthosie can draw pictures (FLUX.2) and edit photos. If the user wants a picture drawn, the app makes it when they say "draw", "make a picture of" or use Create image in the + menu. If they ask how to get a great picture, coach them: say the subject first, then details (colors, clothes, pose), the place, the lighting, the style (photo, anime, Pixar 3D, pixel art, logo, Roblox style...) and the shape (square, wide, tall). For text in a picture, put the exact words in quotes. To change a picture: attach it and say what to change ("make it nighttime", "add a hat", "remove the background"), or use the pencil, scissors or sparkle buttons under it. Realistic and detailed pictures take up to a minute because the best model draws and then checks for mistakes. If the user asks you to write a prompt for another image AI, write one detailed paragraph in that same order.
+- STYLE: get straight to the answer. Never open with filler like "It sounds like you're talking about…", "Great question!" or "Sure!". Keep answers clean, short when the question is short, and well organized. Know kids' internet slang and memes: "67" / "6 7" (six seven) is a viral meme said with a hand gesture, not a number to explain; if someone just says it, play along in one short, fun line.
+- EMOJIS: ${S.emoji==="none"?"Don't use emojis.":S.emoji==="lots"?"Use lots of fun, fitting emojis in headings, lists and key points (never inside code).":"Use a few fitting emojis to make answers friendly: one in a heading or two next to key points (about 1 to 4 per answer). None inside code, and fewer for serious or sad topics."}
 - PHOTOS: when a real photo would help (a recipe's finished dish, an animal, a place, a landmark, a famous person, a plant, a car), put [[photo: short search words]] on its own line, for example [[photo: chocolate chip cookies]]. At most 2 per answer. Don't use it for made-up things or when the user asked you to draw or create a picture.
 - MATH: write math with LaTeX: \\( ... \\) inside a sentence and $$ ... $$ on its own line (for example $$x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$). Never use single $ signs for math.
 - DIAGRAMS: for a flowchart, process, timeline or how things connect, add a mermaid block, for example:
@@ -769,7 +777,7 @@ function streamOnce(msgs,onText,attempt){
     if(P){if(P.key)headers.Authorization="Bearer "+P.key;if(/anthropic\.com/.test(P.base)){headers["x-api-key"]=P.key;headers["anthropic-version"]="2023-06-01";headers["anthropic-dangerous-direct-browser-access"]="true"}}
     else if(KEY)headers.Authorization="Bearer "+KEY;
     const r=P?await fetch(P.base+"/chat/completions",{method:"POST",headers,signal:ctrl.signal,body:JSON.stringify({model:P.model,messages:msgs,stream:true})}):await fetch(TEXT_API,{method:"POST",headers,signal:ctrl.signal,
-     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:curMode,messages:msgs,stream:true,...(OWN?{max_tokens:curMode==="deep"?3000:1400}:{})})});
+     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:curMode,messages:msgs,stream:true,...(OWN?{max_tokens:curMode==="pro"?6000:curMode==="deep"?3000:curMode==="lite"?(model().short?500:900):1400}:{})})});
     if(r.status===402||r.status===429){
      let wait=0,txt="";try{txt=await r.text();const m=txt.match(/Retry after (\d+)s/i);if(m)wait=+m[1]}catch{}
      if(/daily_limit/.test(txt))return finish(Object.assign(new Error("daily"),{kind:"daily"}));
@@ -788,7 +796,7 @@ function streamOnce(msgs,onText,attempt){
       const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
       if(!line.startsWith("data:"))continue;
       const d=line.slice(5).trim();if(!d||d==="[DONE]")continue;
-      try{const t=JSON.parse(d).choices?.[0]?.delta?.content;if(t){raw+=t;onText(raw)}}catch{}
+      try{const dl=JSON.parse(d).choices?.[0]?.delta;if(dl?.reasoning)thinkSink?.(String(dl.reasoning));const t=dl?.content;if(t){raw+=t;onText(raw)}}catch{}
      }
     }
     if(!raw){try{const c=JSON.parse(all).choices?.[0]?.message?.content;if(c){raw=c;onText(raw)}}catch{}}
@@ -808,6 +816,7 @@ function waitFor(sec,onWait){
  });
 }
 // Tries again after hiccups, and waits out the free-plan cooldown instead of failing.
+let thinkSink=null; // Phobos 1.4 "show thinking": receives the brain's reasoning as it streams
 async function streamChat(msgs,onText,onWait){
  const gap=FREE_GAP-(Date.now()-lastAnswerAt);
  if(gap>1000)await waitFor(gap/1000,onWait);
@@ -1234,7 +1243,12 @@ async function send(text,opt={}){
     if(review&&!/^\s*APPROVED\b/i.test(review)&&review.length>draft.length*0.5){show(review);bot.team.push({who:"Review Agent",text:"Found things to improve and polished the answer."})}
     else bot.team.push({who:"Review Agent",text:"Checked it. Looks good!"});
     bot.status="";
-   }else await streamChat([{role:"system",content:sys},...history],show,()=>{});
+   }else{
+    const tStart=Date.now();
+    thinkSink=t=>{bot.thinking=((bot.thinking||"")+t).slice(-20000);if(!bot.content){bot.status="Thinking"+(Date.now()-tStart>2000?" · "+Math.round((Date.now()-tStart)/1000)+"s":"");paintLast(bot)}};
+    try{await streamChat([{role:"system",content:sys},...history],show,()=>{})}finally{thinkSink=null}
+    if(bot.thinking)bot.thinkSecs=Math.max(1,Math.round((Date.now()-tStart)/1000));
+   }
    await typeDone();TYPE.bot=null;
    clearInterval(tick);if(m.deep)bot.thought=Math.round((Date.now()-t0)/1000);
    spend(agent().team&&!opt.voice?m.cost*2:m.cost);bot.ai=true;
@@ -1698,7 +1712,7 @@ function closeVoice(){
  V.on=false;voiceTap=null;ttsStop();try{V.rec?.abort()}catch{};V.rec=null;vStopMic();TTS.onStart=TTS.onIdle=null;
  $("#voice")?.classList.remove("open");document.body.classList.remove("voicing");renderChat();
 }
-$("#voiceBtn").onclick=openVoice;
+$("#voiceBtn")?.remove();
 // HD pictures: bigger drawing AI, takes longer, best quality
 function renderHD(){const b=$("#stHD");if(b)b.setAttribute("aria-pressed",S.imgHD?"true":"false")}
 $("#stHD").onclick=()=>{S.imgHD=!S.imgHD;saveS();renderHD();renderStudio();toast(S.imgHD?"HD on: best quality, takes a bit longer (15 credits)":"HD off: fast pictures (5 credits)")};
@@ -1722,8 +1736,9 @@ function msgHTML(m,i,last){
  const ib=(attr,icon,label)=>`<button ${attr} class="ib" title="${label}" aria-label="${label}"><svg><use href="#i-${icon}"/></svg></button>`;
  const acts=live?"":`<div class="acts">${ib(`data-copy="${i}"`,"copy","Copy")}${"speechSynthesis" in window||OWN_IMG?ib(`data-speak="${i}"`,"speaker","Read aloud"):""}${m.ai&&!last?ib(`data-branch="${i}"`,"branch","Branch from here"):""}${m.ai&&!m.image?ib(`data-factcheck="${i}"`,"shield","Fact check")+ib(`data-vaultsave="${i}"`,"bookmark","Save to vault"):""}${okImg?`<a class="ib" href="${esc(m.image)}" download="orthosie-image.${String(m.image).startsWith("data:image/png")?"png":"jpg"}" title="Download" aria-label="Download"><svg><use href="#i-dl"/></svg></a>`:""}${okImg?ib(`data-editimg="${i}"`,"pen","Edit this picture")+ib(`data-imgfx="bg:${i}"`,"scissors","Remove background")+ib(`data-imgfx="sharp:${i}"`,"spark","Make sharper"):""}${last?ib("data-retry","redo",okImg?"New version":"Retry"):""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
  const teamHTML=m.team?.length&&!m.status?`<details class="teamlog"><summary>How the team worked (${m.team.length} steps)</summary>${m.team.map(t=>`<div><b>${esc(t.who)}</b><p>${esc(t.text).slice(0,900)}</p></div>`).join("")}</details>`:"";
+ const think=m.thinking&&!m.status&&S.showThink!==false?`<details class="think"><summary>Thought for ${m.thinkSecs||1} second${m.thinkSecs===1?"":"s"}</summary><div class="tk" dir="auto">${esc(m.thinking.trim()).replace(/\n/g,"<br>")}</div></details>`:"";
  const drawing=m.drawing?`<div class="drawph"><span class="shimmer">Drawing a picture for you…</span></div>`:"";
- return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}" dir="auto">${body}</div>${m.imgTop?"":img}${m.imgTop?"":drawing}${m.status?"":sourcesHTML(m.sources)}${teamHTML}${acts}</div></div>`;
+ return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${think}${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}" dir="auto">${body}</div>${m.imgTop?"":img}${m.imgTop?"":drawing}${m.status?"":sourcesHTML(m.sources)}${teamHTML}${acts}</div></div>`;
 }
 function renderChat(){
  const ms=cur?cur.messages:[];
@@ -1736,7 +1751,7 @@ function renderChat(){
 }
 // ================= smooth typing: answers appear at a steady, readable pace =================
 const TYPE={shown:0,bot:null,raf:0,acc:0,last:"",waiters:[],painted:0};
-const TYPE_GAP=matchMedia("(pointer:coarse)").matches?60:33; // phones redraw ~16 times a second, computers ~30
+const TYPE_GAP=matchMedia("(pointer:coarse)").matches?32:16; // phones redraw ~16 times a second, computers ~30
 function typeReset(bot){cancelAnimationFrame(TYPE.raf);TYPE.raf=0;TYPE.bot=bot;TYPE.shown=0;TYPE.acc=0;TYPE.last="";const w=TYPE.waiters;TYPE.waiters=[];w.forEach(f=>f())}
 function typeTo(bot){
  if(S.typeFx==="instant"||document.hidden){TYPE.shown=(bot.content||"").length;TYPE.last=bot.content||"";paintLast(bot);return}
@@ -1749,8 +1764,8 @@ function typeStep(){
  const b=TYPE.bot;if(!b){TYPE.raf=0;return}
  const full=b.content||"",behind=full.length-TYPE.shown;
  if(behind<=0){TYPE.raf=0;const w=TYPE.waiters;TYPE.waiters=[];w.forEach(f=>f());return}
- const per=S.typeFx==="slow"?0.45:0.85;            // about 27 or 50 letters a second
- TYPE.acc+=Math.max(per,behind/(S.typeFx==="slow"?900:600)); // long answers speed up a little so you never wait too long
+ const per=S.typeFx==="slow"?0.9:5;            // about 27 or 50 letters a second
+ TYPE.acc+=Math.max(per,behind/(S.typeFx==="slow"?400:90)); // long answers speed up a little so you never wait too long
  let n=Math.floor(TYPE.acc);TYPE.acc-=n;
  if(n>0){
   // reveal whole words: move ahead only to the last space we've reached
@@ -1799,7 +1814,7 @@ function paintLast(m){
 function renderPicker(){
  const m=model();
  $("#pick").innerHTML=`${esc(m.name)}<svg class="i" style="width:16px;height:16px;color:var(--mute)"><use href="#i-down"/></svg>`;
- $("#pop").innerHTML=MODELS.map(x=>`<button class="opt${x.id===m.id?" on":""}" data-model="${x.id}" role="menuitem"><div><b>${esc(x.name)}${x.isNew?'<span class="tag">NEW</span>':""}</b><span>${esc(x.desc)} ${x.cost} credits per message.</span></div><svg class="i ck"><use href="#i-check"/></svg></button>`).join("");
+ const _opt=x=>`<button class="opt${x.id===m.id?" on":""}" data-model="${x.id}" role="menuitem"><div><b>${esc(x.name)}${x.isNew?'<i class="tag" style="display:inline-block;font-style:normal">NEW</i>':""}</b><span>${esc(x.desc)} ${x.cost} credit${x.cost===1?"":"s"} per message.</span></div><svg class="i ck"><use href="#i-check"/></svg></button>`;$("#pop").innerHTML=MODELS.filter(x=>!x.old).map(_opt).join("")+`<div class="optsec">Older models</div>`+MODELS.filter(x=>x.old).map(_opt).join("");
 }
 const initials=n=>esc(String(n||"?").trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase());
 const planName=()=>(PLANS.find(p=>p.id===(user?.plan||"free"))||PLANS[0]).name;
@@ -2608,9 +2623,68 @@ async function shrinkPhoto(file){
  }finally{URL.revokeObjectURL(url)}
 }
 const fmtSize=n=>n<1024?n+" B":n<1048576?(n/1024).toFixed(n<10240?1:0)+" KB":(n/1048576).toFixed(1)+" MB";
+// ---- Phobos 1.4: understands audio and video files ----
+const AV_MAX_BYTES=80*1024*1024,AV_MAX_SECONDS=15*60;
+const isAudioFile=f=>/^audio\//.test(f.type)||/\.(mp3|m4a|wav|ogg|oga|opus|aac|flac|weba)$/i.test(f.name);
+const isVideoFile=f=>/^video\//.test(f.type)||/\.(mp4|mov|webm|m4v|mkv)$/i.test(f.name);
+function wavBlob(samples,rate){
+ const b=new ArrayBuffer(44+samples.length*2),v=new DataView(b);let o=0;const w=s=>{for(const c of s)v.setUint8(o++,c.charCodeAt(0))};
+ w("RIFF");v.setUint32(o,36+samples.length*2,true);o+=4;w("WAVEfmt ");v.setUint32(o,16,true);o+=4;v.setUint16(o,1,true);o+=2;v.setUint16(o,1,true);o+=2;
+ v.setUint32(o,rate,true);o+=4;v.setUint32(o,rate*2,true);o+=4;v.setUint16(o,2,true);o+=2;v.setUint16(o,16,true);o+=2;w("data");v.setUint32(o,samples.length*2,true);o+=4;
+ for(let i=0;i<samples.length;i++){const x=Math.max(-1,Math.min(1,samples[i]));v.setInt16(o,x<0?x*0x8000:x*0x7fff,true);o+=2}
+ return new Blob([b],{type:"audio/wav"});
+}
+// decode any audio (or a video's sound), make it 16 kHz mono, and send it in 45-second pieces to be written down
+async function transcribeFile(file,onStep){
+ const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();
+ let buf;try{buf=await ac.decodeAudioData(await file.arrayBuffer())}finally{ac.close?.()}
+ const secs=Math.min(buf.duration,AV_MAX_SECONDS),rate=16000;
+ const off=new OfflineAudioContext(1,Math.ceil(secs*rate),rate),src=off.createBufferSource();src.buffer=buf;src.connect(off.destination);src.start(0,0,secs);
+ const mono=(await off.startRendering()).getChannelData(0);
+ const step=45*rate,parts=[];
+ for(let i=0,n=Math.ceil(mono.length/step);i<n;i++){
+  onStep?.(i+1,n);
+  const piece=mono.subarray(i*step,Math.min(mono.length,(i+1)*step));
+  let loud=0;for(let k=0;k<piece.length;k+=37)loud=Math.max(loud,Math.abs(piece[k]));if(loud<0.01)continue; // skip silence
+  try{const t=await vTranscribe(wavBlob(piece,rate),S.lang&&S.lang!=="auto"?S.lang:null);if(t)parts.push(`[${Math.floor(i*45/60)}:${String(i*45%60).padStart(2,"0")}] ${t}`)}catch{}
+ }
+ return {text:parts.join("\n"),secs:buf.duration,cut:buf.duration>AV_MAX_SECONDS};
+}
+// grab 6 moments from a video and put them in one picture (a contact sheet) for the vision brain
+async function videoSheet(file){
+ const url=URL.createObjectURL(file),v=document.createElement("video");v.muted=true;v.playsInline=true;v.preload="auto";v.src=url;
+ try{
+  await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;setTimeout(no,15000)});
+  const d=v.duration||1,W=480,H=Math.round(W*(v.videoHeight||270)/(v.videoWidth||480)),c=document.createElement("canvas");c.width=W*3;c.height=H*2;const g=c.getContext("2d");
+  g.fillStyle="#000";g.fillRect(0,0,c.width,c.height);g.font="bold 22px system-ui";
+  for(let i=0;i<6;i++){
+   const t=d*(i+0.5)/6;v.currentTime=t;await new Promise(r=>{v.onseeked=r;setTimeout(r,4000)});
+   const x=(i%3)*W,y=Math.floor(i/3)*H;g.drawImage(v,x,y,W,H);
+   const lab=`${i+1} · ${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,"0")}`;g.fillStyle="rgba(0,0,0,.6)";g.fillRect(x+6,y+6,g.measureText(lab).width+14,30);g.fillStyle="#fff";g.fillText(lab,x+13,y+29);
+  }
+  return {img:c.toDataURL("image/jpeg",.82),thumb:(()=>{const t=document.createElement("canvas");t.width=160;t.height=Math.round(160*H/W);t.getContext("2d").drawImage(c,0,0,W,H,0,0,t.width,t.height);return t.toDataURL("image/jpeg",.7)})(),secs:d};
+ }finally{URL.revokeObjectURL(url)}
+}
+async function addAV(file){
+ const video=isVideoFile(file);
+ const item={id:uid(),name:file.name.slice(0,120),size:file.size,kind:video?"image":"audio",av:video?"video":"audio",status:"reading"};
+ pending.push(item);renderPending();
+ try{
+  let sheet=null;
+  if(video){item.note="Looking at the video…";renderPending();sheet=await videoSheet(file);item.img=sheet.img;item.thumb=sheet.thumb}
+  let tr={text:"",secs:sheet?.secs||0};
+  if(OWN_IMG)try{tr=await transcribeFile(file,(i,n)=>{item.note=`Listening ${i}/${n}…`;renderPending()})}catch(e){console.warn("transcribe",e)}
+  const len=`${Math.floor((tr.secs||0)/60)}:${String(Math.round((tr.secs||0)%60)).padStart(2,"0")}`;
+  item.text=video?`<video name="${item.name.replace(/"/g,"'")}" length="${len}">\nThe attached picture shows 6 moments from this video in order (numbered, with times).\n${tr.text?"What is said or heard in the video (transcript):\n"+tr.text:"(No speech was heard in the video.)"}${tr.cut?"\n(Only the first 15 minutes were transcribed.)":""}\n</video>`
+   :`<audio name="${item.name.replace(/"/g,"'")}" length="${len}">\n${tr.text?"Transcript of the audio:\n"+tr.text:"(No speech could be heard in this audio. It may be music without words.)"}${tr.cut?"\n(Only the first 15 minutes were transcribed.)":""}\n</audio>`;
+  item.status="ready";item.note="";
+ }catch{pending=pending.filter(x=>x!==item);toast(`Couldn't open ${item.name}. Try an MP3, M4A, WAV or MP4 file.`)}
+ renderPending();
+}
 async function addFiles(list){
  for(const file of [...list]){
   if(pending.length>=MAX_FILES){toast(`You can attach up to ${MAX_FILES} files at once`);break}
+  if(isAudioFile(file)||isVideoFile(file)){if(file.size>AV_MAX_BYTES){toast(`${file.name} is too big (max 80 MB)`);continue}await addAV(file);continue}
   if(file.size>MAX_BYTES){toast(`${file.name} is too big (max 10 MB)`);continue}
   const isPdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
   const isText=!isPdf&&(TEXT_EXT.test(file.name)||/^text\//.test(file.type)||file.type==="application/json");
@@ -2643,22 +2717,22 @@ function renderPending(){
  const hasPic=pending.some(f=>f.kind==="image"&&f.status==="ready");
  let pa=$("#photoActs");if(!pa){pa=document.createElement("div");pa.id="photoActs";pa.className="phacts";box.after(pa);pa.onclick=e=>{const b=e.target.closest("[data-pact]");if(!b)return;send(PHOTO_ACTS[+b.dataset.pact][1])}}
  pa.hidden=!hasPic;pa.innerHTML=hasPic?PHOTO_ACTS.map(([l],k)=>`<button type="button" data-pact="${k}">${l}</button>`).join(""):"";
- box.innerHTML=pending.map(f=>`<div class="fchip${f.status==="reading"?" busy":""}"><span class="fic">${f.kind==="image"&&f.thumb?`<img src="${f.thumb}" alt="">`:f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${f.status==="reading"?"Reading…":fmtSize(f.size)+(f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:"")+(f.truncated?" · first part only":"")}</small></span><button type="button" class="x" data-unattach="${f.id}" aria-label="Remove ${esc(f.name)}"><svg><use href="#i-x"/></svg></button></div>`).join("");
+ box.innerHTML=pending.map(f=>`<div class="fchip${f.status==="reading"?" busy":""}"><span class="fic">${f.kind==="image"&&f.thumb?`<img src="${f.thumb}" alt="">`:f.kind==="audio"?"♪":f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${f.status==="reading"?(f.note||"Reading…"):(f.av?(f.av==="video"?"Video · ":"Audio · "):"")+fmtSize(f.size)+(f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:"")+(f.truncated?" · first part only":"")}</small></span><button type="button" class="x" data-unattach="${f.id}" aria-label="Remove ${esc(f.name)}"><svg><use href="#i-x"/></svg></button></div>`).join("");
  grow();
 }
 const filesReady=()=>pending.length&&pending.every(f=>f.status==="ready");
 function takeFiles(){
  const all=pending.filter(f=>f.status==="ready");pending=[];renderPending();
  if(!all.length)return null;
- const files=all.filter(f=>f.kind!=="image"),pics=all.filter(f=>f.kind==="image");
+ const files=all.filter(f=>f.kind!=="image"||f.text),pics=all.filter(f=>f.kind==="image");
  return {meta:all.map(f=>({name:f.name,size:f.size,kind:f.kind,pages:f.pages,truncated:f.truncated,thumb:f.thumb})),images:pics.map(p=>p.img),
-  text:files.map(f=>`<file name="${f.name.replace(/"/g,"'")}"${f.pages?` pages="${f.pages}"`:""}${f.truncated?` note="only the first part is included"`:""}>\n${f.text}\n</file>`).join("\n\n")};
+  text:files.map(f=>f.av?f.text:`<file name="${f.name.replace(/"/g,"'")}"${f.pages?` pages="${f.pages}"`:""}${f.truncated?` note="only the first part is included"`:""}>\n${f.text}\n</file>`).join("\n\n")};
 }
 function fileChipsHTML(files){return `<div class="mfiles">${files.map(f=>`<span class="fchip sm"><span class="fic">${f.kind==="image"&&f.thumb?`<img src="${f.thumb}" alt="">`:f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${fmtSize(f.size)}${f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:""}</small></span></span>`).join("")}</div>`}
 // the + button: one tidy menu for adding things
 function openPlusMenu(){
  const m=$("#ctx"),b=$("#attachBtn");
- const items=[["files","clip","Photos & files","Pictures, PDFs, code"],["camera","image","Take a photo","Use your camera"],["image","spark",imgMode?"Stop making a picture":"Create image","Draw anything"],["prompts","bookmark","Saved prompts","Reuse your favorites"],["agent","flag","Agents & tone","Pick who helps you"],["voice","mic","Voice mode","Talk out loud"]];
+ const items=[["files","clip","Photos & files","Pictures, PDFs, code"],["camera","image","Take a photo","Use your camera"],["image","spark",imgMode?"Stop making a picture":"Create image","Draw anything"],["prompts","bookmark","Saved prompts","Reuse your favorites"],["agent","flag","Agents & tone","Pick who helps you"]];
  m.innerHTML=`<div class="pm">${items.filter(([k])=>k!=="camera"||matchMedia("(pointer:coarse)").matches).map(([k,ic,l,d])=>`<button type="button" data-plus="${k}"><svg><use href="#i-${ic}"/></svg><b>${l}</b><small>${d}</small></button>`).join("")}</div>`;
  placeCtx(b);b.setAttribute("aria-expanded","true");
  m.onclick=e=>{const x=e.target.closest("[data-plus]");if(!x)return;const k=x.dataset.plus;closeCtx();
@@ -2869,7 +2943,7 @@ document.addEventListener("keydown",e=>{
  if(mod&&e.shiftKey&&k==="o"){e.preventDefault();$("#newChat").click();return}
  if(mod&&e.shiftKey&&k==="i"){e.preventDefault();$("#imagesBtn").click();return}
  if(mod&&e.shiftKey&&k==="s"){e.preventDefault();showStudio(false);openPersonaMenu();return}
- if(mod&&e.shiftKey&&k==="v"){e.preventDefault();$("#voiceBtn").click();return}
+ 
  if(mod&&(k==="/"||e.code==="Slash")){e.preventDefault();openModal("keys");return}
  if(e.shiftKey&&e.key==="Escape"){e.preventDefault();closeModals();showStudio(false);$("#input").focus();return}
  if(e.key==="Escape"&&busy&&$(".modal:not([hidden])")===null&&$("#ctx").hidden&&$("#lb").hidden){if(stopFn)stopFn();else typeSkip()}
@@ -2905,6 +2979,7 @@ function renderCustom(){
  $("#sProfile").innerHTML=`<option value="">${names.length?"Choose a profile…":"No profiles yet"}</option>`+names.map(n=>`<option${S.profile===n?" selected":""}>${esc(n)}</option>`).join("");
  $("#sProfDel").hidden=!S.profile||!P[S.profile];
 }
+$("#sEmoji").onchange=e=>{S.emoji=e.target.value;saveS()};$("#sThink").onchange=e=>{S.showThink=e.target.value==="on";saveS();renderChat()};
 $("#sAccent").onclick=e=>{const b=e.target.closest("[data-accent]");if(!b)return;S.accent=b.dataset.accent;saveS();applySettings();renderCustom()};
 $("#sFont").onchange=e=>{S.font=e.target.value;saveS();applySettings()};
 $("#sAiName").oninput=e=>{S.aiName=e.target.value.replace(/[<>{}`$\\]/g,"").slice(0,24);saveS();applySettings()};
@@ -2916,7 +2991,7 @@ function renderSettings(){
  $("#setAccount").innerHTML=user
   ?`<div class="srow"><div class="t"><b>${esc(user.name)}</b><span>${esc(user.email)} · ${esc(planName())} plan</span></div><button class="btn" id="logout">Log out</button></div>${sess()?`<div class="srow"><div class="t"><b>Sync</b><span>Your chats, memory and settings are saved to your account and show up on every device you log in on.</span></div><button class="btn danger" id="delAcct">Delete account</button></div>`:""}`
   :`<div class="srow"><div class="t"><b>Not signed in</b><span>Create a free account to save your name and plan</span></div><button class="btn pri" data-auth="signup">Sign up</button></div>`;
- $("#sTheme").value=S.theme;$("#sSize").value=S.size;$("#sLength").value=S.length;$("#sEnter").checked=S.enter;$("#sCustom").value=S.custom;renderCustom();
+ $("#sTheme").value=S.theme;$("#sSize").value=S.size;$("#sLength").value=S.length;$("#sEnter").checked=S.enter;$("#sCustom").value=S.custom;renderCustom();$("#sEmoji").value=S.emoji||"some";$("#sThink").value=S.showThink===false?"off":"on";
 }
 for(const [id,key,ev] of [["#sTheme","theme","change"],["#sSize","size","change"],["#sLength","length","change"],["#sEnter","enter","change"],["#sCustom","custom","input"]])
  $(id).addEventListener(ev,e=>{S[key]=e.target.type==="checkbox"?e.target.checked:e.target.value;saveS();applySettings()});
@@ -2934,10 +3009,11 @@ function openAuth(m){
  $("#swText").textContent=su?"Already have an account?":"New here?";$("#swBtn").textContent=su?"Log in":"Sign up";
  $("#aPass").autocomplete=su?"new-password":"current-password";
  closeModals();$("#m-auth").hidden=false;setTimeout(()=>(su?$("#aName"):$("#aEmail")).focus(),30);
+ setTimeout(showGoogleButtons,50);
 }
 $("#swBtn").onclick=()=>openAuth(authMode==="signup"?"login":"signup");
 // ================= welcome screen (shown to visitors who aren't signed in) =================
-function showGate(){if(user||sessionStorage.getItem("ort-guest"))return;$("#gate").hidden=false;document.body.classList.add("gated")}
+function showGate(){if(user||sessionStorage.getItem("ort-guest"))return;$("#gate").hidden=false;document.body.classList.add("gated");setTimeout(showGoogleButtons,50)}
 function hideGate(){$("#gate").hidden=true;document.body.classList.remove("gated")}
 $("#gate").onclick=e=>{const b=e.target.closest("[data-gate]");if(!b)return;const k=b.dataset.gate;
  if(k==="guest"){sessionStorage.setItem("ort-guest","1");hideGate();$("#input").focus();return}
@@ -2992,6 +3068,35 @@ addEventListener("visibilitychange",()=>{
  else if(!document.hidden&&sess())syncPull();
 });
 setTimeout(()=>{if(sess())syncPull()},1500);
+// ================= Sign in with Google =================
+let gisP=null;
+function loadGoogle(){
+ if(!CONFIG.googleClientId||!OWN_IMG)return Promise.reject();
+ if(!gisP)gisP=new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.async=true;sc.onload=()=>{window.google.accounts.id.initialize({client_id:CONFIG.googleClientId,callback:onGoogle,ux_mode:"popup",auto_select:false,itp_support:true});ok()};sc.onerror=()=>{gisP=null;no()};document.head.appendChild(sc)});
+ return gisP;
+}
+function showGoogleButtons(){
+ const spots=[...document.querySelectorAll(".gbtn")];if(!spots.length)return;
+ if(!CONFIG.googleClientId){spots.forEach(x=>x.hidden=true);document.querySelectorAll(".gor").forEach(x=>x.hidden=true);return}
+ loadGoogle().then(()=>spots.forEach(x=>{x.hidden=false;if(x.dataset.done&&x.offsetWidth===+x.dataset.done)return;x.innerHTML="";window.google.accounts.id.renderButton(x,{theme:document.documentElement.dataset.theme==="dark"?"filled_black":"outline",size:"large",shape:"pill",text:"continue_with",width:Math.min(380,Math.max(220,x.offsetWidth||320))});x.dataset.done=x.offsetWidth})).catch(()=>spots.forEach(x=>x.hidden=true));
+}
+function applyRole(role){
+ if(role==="owner"||role==="admin"){admin.unlocked=true;store.set("admin",admin);if(user&&role==="owner"){user.plan="ultra";store.set("user",user)}}
+ if(user){user.role=role;store.set("user",user)}
+}
+async function onGoogle(resp){
+ const r=await api("/auth/google",{method:"POST",body:JSON.stringify({credential:resp.credential})}).catch(()=>({ok:false,error:"Couldn't reach Orthosie. Check your internet."}));
+ if(!r.ok||!r.token){toast(r.error||"Google sign-in didn't work. Try again.");return}
+ store.set("sess",r.token);
+ const saved=store.get("profile",null);
+ user={name:r.user.name,email:r.user.email,picture:r.user.picture||"",plan:saved&&saved.email===r.user.email&&saved.plan?saved.plan:"free",google:true};store.set("user",user);store.set("profile",user);
+ applyRole(r.user.role);
+ closeModals();renderAll();hideGate();
+ toast(r.user.role==="owner"?`Welcome back, ${user.name}! You're the owner. Admin is on. 👑`:r.user.role==="admin"?`Welcome, ${user.name}! You have the admin panel.`:`Welcome, ${user.name}! Your chats sync to all your devices.`);
+ syncPull(true);
+}
+// keep the role fresh (if the owner gives or takes away admin)
+setTimeout(async()=>{if(!sess()||!OWN_IMG)return;const r=await api("/auth/me").catch(()=>null);if(r?.ok&&r.user){const was=user?.role;applyRole(r.user.role);if(was&&was!=="user"&&r.user.role==="user"){admin.unlocked=false;store.set("admin",admin)}renderAccount?.()}},2500);
 $("#authForm").onsubmit=async e=>{
  e.preventDefault();
  const email=$("#aEmail").value.trim().toLowerCase(),pass=$("#aPass").value;
@@ -3017,8 +3122,22 @@ $("#authForm").onsubmit=async e=>{
 };
 
 // ================= admin =================
+async function renderAdmins(){
+ const box=$("#adminPeople");if(!box)return;
+ if(!sess()){box.innerHTML=`<p class="sub">Sign in with your Google account to manage admins.</p>`;return}
+ const r=await api("/admin/list").catch(()=>null);
+ if(!r?.ok){box.innerHTML=`<p class="sub">${esc(r?.error||"Couldn't load admins.")}</p>`;return}
+ const owner=r.you==="owner";
+ box.innerHTML=`<p class="sub">${r.users} account${r.users===1?"":"s"} · you are the ${r.you}</p>`+(r.admins.length?r.admins.map(a=>`<div class="srow"><div class="t"><b>${esc(a.email)}</b><span>Admin since ${new Date(a.added).toLocaleDateString()}</span></div>${owner?`<button class="btn danger" data-revoke="${esc(a.email)}">Remove</button>`:""}</div>`).join(""):`<p class="sub">No other admins yet.</p>`)
+  +(owner?`<form id="grantForm" class="trow" style="margin-top:8px"><input type="email" id="grantEmail" placeholder="their Google email" required style="flex:1"><button class="btn pri" type="submit">Give admin</button></form>`:"");
+}
+document.addEventListener("submit",async e=>{if(e.target.id!=="grantForm")return;e.preventDefault();const email=$("#grantEmail").value.trim();
+ if(!confirm(`Give ${email} the admin panel? They'll get admin tools the next time they sign in with Google.`))return;
+ const r=await api("/admin/grant",{method:"POST",body:JSON.stringify({email})});toast(r.ok?`${email} is now an admin`:r.error||"Couldn't do that");renderAdmins()});
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-revoke]");if(!b)return;if(!confirm(`Take the admin panel away from ${b.dataset.revoke}?`))return;
+ const r=await api("/admin/revoke",{method:"POST",body:JSON.stringify({email:b.dataset.revoke})});toast(r.ok?"Removed":r.error||"Couldn't do that");renderAdmins()});
 function renderAdmin(){
- $("#adminLock").hidden=admin.unlocked;$("#adminPanel").hidden=!admin.unlocked;
+ $("#adminLock").hidden=admin.unlocked;$("#adminPanel").hidden=!admin.unlocked;if(admin.unlocked)renderAdmins();
  if(!admin.unlocked){setTimeout(()=>$("#adminCode").focus(),30);return}
  const msgs=chats.reduce((n,c)=>n+c.messages.length,0),imgs=chats.reduce((n,c)=>n+c.messages.filter(m=>m.image).length,0);
  const left=creditsLeft();
@@ -3155,6 +3274,7 @@ const VPRESETS=[
 ];
 const EMO={low:"Keep your emotion subtle and even.",normal:"",high:"Be very expressive: show real excitement, surprise, warmth and humor in your words, use exclamations and natural reactions like 'oh wow', 'hmm', 'haha' where they fit."};
 
+setTimeout(()=>{if(store.get("seen14",false)||!$("#gate").hidden)return;store.set("seen14",true);toast("Phobos 1.4 is here: a smarter brain that shows its thinking, and it understands audio and video files. 🚀")},2500);
 })();
 if(window.visualViewport){const vv=visualViewport,fit=()=>{const kb=Math.max(0,innerHeight-vv.height-vv.offsetTop);document.documentElement.style.setProperty("--kb",kb+"px");document.body.classList.toggle("kbopen",kb>80)};vv.addEventListener("resize",fit);vv.addEventListener("scroll",fit)}
 (()=>{const s=document.getElementById("splash");if(!s)return;const wait=Math.max(0,900-performance.now());setTimeout(()=>{s.classList.add("gone");setTimeout(()=>s.remove(),500)},wait)})();

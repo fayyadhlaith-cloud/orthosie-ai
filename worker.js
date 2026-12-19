@@ -94,6 +94,7 @@ async function dbReady(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS userdata (user_id INTEGER PRIMARY KEY, body TEXT, updated INTEGER)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, units INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, who))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS admins (email TEXT PRIMARY KEY, added_by TEXT, added INTEGER)"),
     ]);
     dbOk = true; return env.DB;
   } catch { return null; }
@@ -112,10 +113,56 @@ async function sessionUser(req, db) {
   const row = await db.prepare("SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?").bind(await sha(t), Date.now()).first();
   return row || null;
 }
+// ---- Google sign-in + owner/admin roles ----
+// The owner's Google email is stored only as a SHA-256 fingerprint (set OWNER_EMAIL_SHA256 in wrangler.toml), so it isn't readable in this public file.
+let gKeys = null, gKeysAt = 0;
+async function googleKeys() {
+  if (gKeys && Date.now() - gKeysAt < 3600e3) return gKeys;
+  const j = await fetch("https://www.googleapis.com/oauth2/v3/certs").then(r => r.json());
+  gKeys = j.keys || []; gKeysAt = Date.now(); return gKeys;
+}
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+async function verifyGoogle(cred, clientId) {
+  const [h, p, sig] = String(cred || "").split(".");
+  if (!h || !p || !sig) throw new Error("bad token");
+  const head = JSON.parse(new TextDecoder().decode(unb64u(h))), body = JSON.parse(new TextDecoder().decode(unb64u(p)));
+  const jwk = (await googleKeys()).find(k => k.kid === head.kid);
+  if (!jwk || head.alg !== "RS256") throw new Error("unknown key");
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, unb64u(sig), new TextEncoder().encode(h + "." + p));
+  if (!ok) throw new Error("bad signature");
+  if (body.aud !== clientId) throw new Error("wrong app");
+  if (!["accounts.google.com", "https://accounts.google.com"].includes(body.iss)) throw new Error("wrong issuer");
+  if (body.exp * 1000 < Date.now()) throw new Error("expired");
+  if (!body.email || body.email_verified === false) throw new Error("email not verified");
+  return body;
+}
+async function roleOf(email, env, db) {
+  const e = String(email || "").toLowerCase();
+  if (env.OWNER_EMAIL_SHA256 && (await sha256hex(e)) === String(env.OWNER_EMAIL_SHA256).toLowerCase()) return "owner";
+  if (db && await db.prepare("SELECT email FROM admins WHERE email = ?").bind(e).first()) return "admin";
+  return "user";
+}
+async function sha256hex(s) { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, "0")).join(""); }
+async function newSession(db, userId) {
+  const token = randTok(32);
+  await db.prepare("INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)").bind(await sha(token), userId, Date.now() + 90 * 864e5).run();
+  return token;
+}
+
 async function handleAccount(req, url, env, cors) {
   const db = await dbReady(env);
   if (!db) return json({ error: "Accounts aren't set up on the server yet", code: "no_db" }, 503, cors);
   const path = url.pathname;
+  if (req.method === "POST" && path === "/auth/google") {
+    if (!env.GOOGLE_CLIENT_ID) return json({ error: "Google sign-in isn't set up yet", code: "no_google" }, 503, cors);
+    let b; try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400, cors); }
+    let g; try { g = await verifyGoogle(b.credential, env.GOOGLE_CLIENT_ID); } catch (e) { return json({ error: "Google sign-in didn't work. Try again." }, 401, cors); }
+    const email = String(g.email).toLowerCase(), name = String(g.name || g.given_name || email.split("@")[0]).slice(0, 40);
+    let u = await db.prepare("SELECT id, email, name FROM users WHERE email = ?").bind(email).first();
+    if (!u) { await db.prepare("INSERT INTO users (email, name, salt, hash, created) VALUES (?, ?, '', 'google', ?)").bind(email, name, Date.now()).run(); u = await db.prepare("SELECT id, email, name FROM users WHERE email = ?").bind(email).first(); }
+    return json({ token: await newSession(db, u.id), user: { email: u.email, name: u.name, picture: g.picture || "", role: await roleOf(email, env, db) } }, 200, cors);
+  }
   if (req.method === "POST" && (path === "/auth/signup" || path === "/auth/login")) {
     let b; try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400, cors); }
     const email = String(b.email || "").trim().toLowerCase().slice(0, 120), pass = String(b.password || "");
@@ -132,20 +179,36 @@ async function handleAccount(req, url, env, cors) {
       await db.prepare("INSERT INTO users (email, name, salt, hash, created) VALUES (?, ?, ?, ?, ?)").bind(email, name, salt, hash, now).run();
     }
     const u = await db.prepare("SELECT id, email, name, salt, hash FROM users WHERE email = ?").bind(email).first();
+    if (u && u.hash === "google") return json({ error: "This email uses Google. Tap Continue with Google instead." }, 401, cors);
     if (!u || !sameStr(await passHash(pass, u.salt), u.hash)) {
       await db.prepare("INSERT INTO tries (k, n, until) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = CASE WHEN until < ? THEN 1 ELSE n + 1 END, until = ?").bind(tk, now + 900000, now, now + 900000).run();
       return json({ error: "Wrong email or password" }, 401, cors);
     }
     await db.prepare("DELETE FROM tries WHERE k = ?").bind(tk).run();
-    const token = randTok(32);
-    await db.prepare("INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)").bind(await sha(token), u.id, now + 90 * 864e5).run();
+    const token = await newSession(db, u.id);
     if (Math.random() < 0.05) await db.prepare("DELETE FROM sessions WHERE expires < ?").bind(now).run();
-    return json({ token, user: { email: u.email, name: u.name } }, 200, cors);
+    return json({ token, user: { email: u.email, name: u.name, role: await roleOf(u.email, env, db) } }, 200, cors);
   }
   const me = await sessionUser(req, db);
   if (!me) return json({ error: "Please log in again", code: "auth" }, 401, cors);
   if (path === "/auth/logout" && req.method === "POST") { await db.prepare("DELETE FROM sessions WHERE token = ?").bind(await sha((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""))).run(); return json({ ok: true }, 200, cors); }
-  if (path === "/auth/me" && req.method === "GET") return json({ user: { email: me.email, name: me.name } }, 200, cors);
+  if (path === "/auth/me" && req.method === "GET") return json({ user: { email: me.email, name: me.name, role: await roleOf(me.email, env, db) } }, 200, cors);
+  // admin panel access: the owner can give it to (or take it from) other accounts
+  if (path.startsWith("/admin/")) {
+    const role = await roleOf(me.email, env, db);
+    if (role !== "owner" && role !== "admin") return json({ error: "Admins only" }, 403, cors);
+    if (path === "/admin/list" && req.method === "GET") {
+      const rows = (await db.prepare("SELECT email, added FROM admins ORDER BY added DESC").all()).results || [];
+      const users = (await db.prepare("SELECT COUNT(*) AS n FROM users").first())?.n || 0;
+      return json({ admins: rows, users, you: role }, 200, cors);
+    }
+    if (role !== "owner") return json({ error: "Only the owner can change who is an admin" }, 403, cors);
+    let b; try { b = await req.json(); } catch { b = {}; }
+    const email = String(b.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Type a real email" }, 400, cors);
+    if (path === "/admin/grant" && req.method === "POST") { await db.prepare("INSERT INTO admins (email, added_by, added) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING").bind(email, me.email, Date.now()).run(); return json({ ok: true }, 200, cors); }
+    if (path === "/admin/revoke" && req.method === "POST") { await db.prepare("DELETE FROM admins WHERE email = ?").bind(email).run(); return json({ ok: true }, 200, cors); }
+  }
   if (path === "/auth/delete" && req.method === "POST") {
     await db.batch([db.prepare("DELETE FROM userdata WHERE user_id = ?").bind(me.id), db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(me.id), db.prepare("DELETE FROM users WHERE id = ?").bind(me.id)]);
     return json({ ok: true }, 200, cors);
@@ -227,11 +290,11 @@ async function handleImage(url, env, cors, req) {
 // Turns Workers AI's stream ({"response":"..."}) into OpenAI-style chunks the app already understands.
 function toOpenAIStream(stream) {
   const enc = new TextEncoder(), dec = new TextDecoder();
-  let buf = "", thinking = false;
-  const visible = text => { // drops Qwen's hidden <think>...</think> notes
+  let buf = "", thinking = false, thought = "";
+  const visible = text => { // moves Qwen's <think>...</think> notes out of the answer (they're sent separately as "reasoning")
     let out = "";
     while (text) {
-      if (thinking) { const i = text.indexOf("</think>"); if (i < 0) return out; thinking = false; text = text.slice(i + 8); }
+      if (thinking) { const i = text.indexOf("</think>"); if (i < 0) { thought += text; return out; } thought += text.slice(0, i); thinking = false; text = text.slice(i + 8); }
       else { const i = text.indexOf("<think>"); if (i < 0) return out + text; out += text.slice(0, i); thinking = true; text = text.slice(i + 7); }
     }
     return out;
@@ -252,6 +315,9 @@ function toOpenAIStream(stream) {
           const pick = v => (v === null || v === undefined || v === "") ? "" : String(v);
           const raw = pick(j.response) || pick(j.choices?.[0]?.delta?.content) || pick(j.choices?.[0]?.text);
           const text = visible(String(raw));
+          const rs = pick(j.choices?.[0]?.delta?.reasoning_content) || pick(j.choices?.[0]?.delta?.reasoning) || thought;
+          thought = "";
+          if (rs) ctrl.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { reasoning: rs } }] }) + "\n\n"));
           if (text) ctrl.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n"));
         } catch { /* ignore partial lines */ }
       }
@@ -273,7 +339,12 @@ async function handleChat(req, env, cors) {
   })) : [];
   const messages = [...all.filter(m => m.role === "system"), ...all.filter(m => m.role !== "system").slice(-40)];
   if (!messages.length) return json({ error: "No messages" }, 400, cors);
-  const mode = ["fast", "deep", "code", "vision", "pro"].includes(body.mode) ? body.mode : "fast";
+  const mode = ["fast", "deep", "code", "vision", "pro", "lite"].includes(body.mode) ? body.mode : "fast";
+  if (mode === "lite") {
+    for (const m of messages) if (Array.isArray(m.content)) m.content = m.content.map(p => p.text || "").join("\n");
+    const st = await env.AI.run(BACKUP_CHAT_MODEL, { messages, stream: true, max_tokens: Math.min(1200, Math.max(64, parseInt(body.max_tokens || 900, 10))), temperature: 0.7 });
+    return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+  }
   const deep = mode === "deep";
   const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url"));
   // pictures: the vision model; code: the coding model; everything else: Qwen3
@@ -502,7 +573,7 @@ export default {
       if (url.pathname === "/image" && req.method === "GET") return await handleImage(url, env, cors, req);
       if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors);
       if (url.pathname === "/speak" && req.method === "GET") return await handleSpeak(url, env, cors);
-      if (url.pathname.startsWith("/auth/") || url.pathname === "/sync") return await handleAccount(req, url, env, cors);
+      if (url.pathname.startsWith("/auth/") || url.pathname.startsWith("/admin/") || url.pathname === "/sync") return await handleAccount(req, url, env, cors);
       if (url.pathname === "/yt" && req.method === "GET") return await handleYouTube(url, env, cors);
       if (url.pathname === "/search" && req.method === "GET") return await handleSearch(url, env, cors);
       if (url.pathname === "/edit" && req.method === "POST") return await handleEdit(req, url, env, cors);

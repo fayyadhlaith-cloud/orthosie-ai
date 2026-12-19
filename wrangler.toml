@@ -11,3 +11,9 @@ binding = "AI"
 [[d1_databases]]
 binding = "DB"
 database_name = "orthosie-db"
+
+[vars]
+# Google sign-in: the same Client ID that's in app.js (CONFIG.googleClientId)
+GOOGLE_CLIENT_ID = "647909144320-suvfabt13e61it6a9rg9r0a13hrbofs2.apps.googleusercontent.com"
+# The owner's Google email as a SHA-256 fingerprint (so the email itself isn't public)
+OWNER_EMAIL_SHA256 = "be9497e6af9a9a7ccfcacd4d6a955a0faf77b537a879e105359d6c78b31d6f06"

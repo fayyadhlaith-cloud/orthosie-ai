@@ -49,6 +49,10 @@ a{color:var(--acc)}
 svg.i{width:18px;height:18px;flex:none}
 .app{display:grid;grid-template-columns:260px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;overflow:hidden}
 aside,main,#scroll{min-height:0}
+
+/* v68: older-models header, buttery motion */
+.optsec{padding:10px 14px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.55;border-top:1px solid var(--line,rgba(127,127,127,.2));margin-top:4px}
+#pop .opt{transition:background .15s ease}
 </style>
 </head>
 <body>
@@ -567,14 +571,13 @@ aside,main,#scroll{min-height:0}
     </div>
     <div class="row">
      <button type="button" class="tool icon-only plusbtn" id="attachBtn" aria-label="Add photos, files and more" aria-haspopup="menu" title="Add"><svg><use href="#i-plus"/></svg></button>
-     <input type="file" id="fileIn" multiple hidden accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.js,.mjs,.ts,.tsx,.jsx,.lua,.luau,.py,.java,.c,.cpp,.h,.hpp,.cs,.go,.rs,.rb,.php,.html,.htm,.css,.scss,.xml,.yml,.yaml,.toml,.ini,.sql,.sh,.bat,.ps1,.log,.srt,text/*,application/pdf,application/json">
+     <input type="file" id="fileIn" multiple hidden accept="image/*,audio/*,video/*,.pdf,.txt,.md,.csv,.tsv,.json,.js,.mjs,.ts,.tsx,.jsx,.lua,.luau,.py,.java,.c,.cpp,.h,.hpp,.cs,.go,.rs,.rb,.php,.html,.htm,.css,.scss,.xml,.yml,.yaml,.toml,.ini,.sql,.sh,.bat,.ps1,.log,.srt,text/*,application/pdf,application/json">
      <button type="button" class="tool" id="imgTool" aria-pressed="false"><svg><use href="#i-image"/></svg><span class="tl">Create image</span></button>
      <button type="button" class="tool" id="personaBtn" aria-haspopup="menu"></button>
      <button type="button" class="tool icon-only" id="promptBtn" aria-haspopup="menu" aria-label="Saved prompts" title="Saved prompts (or type /)"><svg><use href="#i-bookmark"/></svg></button>
      <span class="cmini" id="cmini"></span>
      <button type="button" class="micb" id="mic" hidden aria-label="Voice typing"><svg><use href="#i-mic"/></svg></button>
      <button class="send" id="send" type="submit" aria-label="Send" disabled><svg><use href="#i-up"/></svg></button>
-     <button type="button" class="send voiceb" id="voiceBtn" aria-label="Talk with Phobos (voice mode)" title="Voice mode: talk with Phobos"><svg><use href="#i-wave"/></svg></button>
     </div>
    </form>
    <p class="foot">Phobos can make mistakes. Check important info. <a href="home.html">About</a> · <a href="privacy.html">Privacy</a></p>
@@ -769,6 +772,17 @@ body.artopen #imgTool,body.artopen #webBtn,body.artopen #personaBtn{padding:0;wi
 .vsl input{flex:1;accent-color:#8f80ff}
 .vsh2{margin:10px 0 0;font-size:11.5px;color:rgba(255,255,255,.45)}
 @media (max-width:420px){.vgrid{grid-template-columns:repeat(2,1fr)}}
+/* ===== Phobos 1.4 thinking ===== */
+details.think{margin:0 0 8px;font-size:13.5px;color:var(--mute)}
+details.think summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--s1)}
+details.think summary::-webkit-details-marker{display:none}
+details.think summary::before{content:"";width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+details.think[open] summary::before{transform:rotate(45deg)}
+details.think .tk{margin-top:8px;padding:10px 12px;border-left:2px solid var(--line);line-height:1.55;max-height:320px;overflow:auto;white-space:normal}
+/* ===== Google sign-in ===== */
+.gbtn{display:flex;justify-content:center;min-height:44px}
+.gor{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;margin:10px 0}
+.gor::before,.gor::after{content:"";flex:1;height:1px;background:var(--line)}
 /* ===== phone smoothness ===== */
 #scroll{-webkit-overflow-scrolling:touch;scroll-behavior:auto}
 aside{will-change:transform}
@@ -986,6 +1000,8 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
    <div class="srow"><div class="t"><b>Text size</b></div><select id="sSize"><option value="15px">Small</option><option value="16px">Normal</option><option value="18px">Large</option></select></div>
    <div class="srow"><div class="t"><b>Answer length</b><span>How long Phobos's replies are</span></div><select id="sLength"><option value="short">Short</option><option value="normal">Medium</option><option value="long">Detailed</option></select></div>
    <div class="srow"><div class="t"><b>Language</b><span>Phobos replies in this language (Auto matches yours)</span></div><select id="sLang"></select></div>
+   <div class="srow"><div class="t"><b>Emojis in answers</b><span>How many emojis Phobos uses</span></div><select id="sEmoji"><option value="none">None</option><option value="some">A few</option><option value="lots">Lots</option></select></div>
+   <div class="srow"><div class="t"><b>Show thinking</b><span>See how Phobos 1.4 worked out hard answers</span></div><select id="sThink"><option value="on">On</option><option value="off">Off</option></select></div>
    <div class="srow"><div class="t"><b>Typing effect</b><span>How fast answers appear</span></div><select id="sTypeFx"><option value="smooth">Smooth</option><option value="slow">Slow</option><option value="instant">Instant</option></select></div>
    <div class="srow"><div class="t"><b>Knowledge mode</b><span>When Phobos searches the web</span></div><select id="sKnow"><option value="off">Fast (no search)</option><option value="auto">Smart (search when needed)</option><option value="on">Research (always search)</option></select></div>
    <div class="srow"><div class="t"><b>Enter to send</b><span>Turn off to use Enter for new lines</span></div><label class="sw"><input type="checkbox" id="sEnter"><span></span></label></div>
@@ -1021,6 +1037,7 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
     <div class="srow" style="display:block"><div class="t" style="margin-bottom:8px"><b>Announcement banner</b><span>Shows at the top on this browser. For everyone, set CONFIG.announcement in app.js.</span></div><input type="text" id="aBanner" maxlength="140" style="width:100%" placeholder="Example: Phobos 1.4 is coming soon!"></div>
     <div class="srow"><div class="t"><b>Reset this browser</b><span>Deletes chats, settings and account here</span></div><button class="btn danger" id="aReset">Reset</button></div>
     <div class="srow"><div class="t"><b>Lock admin</b></div><button class="btn" id="aLock">Lock</button></div>
+    <div class="srow" style="display:block"><div class="t" style="margin-bottom:6px"><b>Admins</b><span>People who get the admin panel when they sign in with Google</span></div><div id="adminPeople"></div></div>
    </div>
   </div>
  </div>
@@ -1032,6 +1049,7 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
   <svg style="width:38px;height:38px"><use href="#logo"/></svg>
   <h2 id="authTitle" style="margin-top:8px">Create your account</h2>
   <p class="sub" id="authSub">Free forever. No credit card needed.</p>
+  <div class="gbtn" hidden style="margin:12px 0 4px"></div><div class="gor" hidden><span>or use email</span></div>
   <form class="authf" id="authForm">
    <label id="nameRow">Name<input type="text" id="aName" autocomplete="name" maxlength="40"></label>
    <label>Email<input type="email" id="aEmail" autocomplete="email" required></label>
@@ -1053,7 +1071,6 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
    <ul class="gfeat">
     <li><span><svg><use href="#i-spark"/></svg></span><div><b>Ask anything</b><small>Homework, ideas, stories, advice</small></div></li>
     <li><span><svg><use href="#i-image"/></svg></span><div><b>Draw amazing pictures</b><small>Type an idea, get art in seconds</small></div></li>
-    <li><span><svg><use href="#i-wave"/></svg></span><div><b>Talk out loud</b><small>12 human-like voices, male and female</small></div></li>
     <li><span><svg><use href="#i-pen"/></svg></span><div><b>Speaks 10 languages</b><small>English, العربية, Español, Français, 中文 and more</small></div></li>
     <li><span><svg><use href="#i-globe"/></svg></span><div><b>Searches the web</b><small>Fresh facts with real sources</small></div></li>
     <li><span><svg><use href="#i-code"/></svg></span><div><b>Roblox and code pro</b><small>Working Luau scripts, explained</small></div></li>
@@ -1062,10 +1079,11 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
   <div class="gcard">
    <h2>Get started free</h2>
    <p class="gnote">100 free credits every day. No credit card.</p>
+   <div class="gbtn" hidden></div><div class="gor" hidden><span>or</span></div>
    <button class="btn pri gbig" data-gate="signup">Sign up free</button>
    <button class="btn gbig" data-gate="login">Log in</button>
    <button class="glink" data-gate="guest">Try it first without an account →</button>
-   <p class="gsmall">Your account is saved on this device. By continuing you agree to our <a href="privacy.html">privacy policy</a>.</p>
+   <p class="gsmall">By continuing you agree to our <a href="privacy.html">privacy policy</a>.</p>
   </div>
  </div>
 </div>
@@ -1077,6 +1095,6 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
 </aside>
 <div class="toast" id="toast" hidden role="status"></div>
 <noscript><p style="padding:24px">Orthosie AI is a free, friendly AI assistant for questions, homework help, writing, Roblox and JavaScript code, and image creation. Please turn on JavaScript to use it.</p></noscript>
-<script src="app.js?v=64"></script>
+<script src="app.js?v=68"></script>
 </body>
 </html>

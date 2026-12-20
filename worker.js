@@ -326,9 +326,45 @@ function toOpenAIStream(stream) {
   }));
 }
 
-async function handleChat(req, env, cors) {
+// ===== shared answer cache: the same first question with the exact same instructions gets the saved answer =====
+// The key is a hash of EVERYTHING sent (mode + all instructions + the question), worked out here on the server,
+// so nobody can plant a fake answer for other people, and personal instructions never match anyone else's.
+function sseFromText(text) {
+  const enc = new TextEncoder(), parts = text.match(/[\s\S]{1,60}/g) || [];
+  return new ReadableStream({ start(c) { for (const p of parts) c.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { content: p } }] }) + "\n\n")); c.enqueue(enc.encode("data: [DONE]\n\n")); c.close(); } });
+}
+async function collectSSE(stream) {
+  const rd = stream.getReader(), dec = new TextDecoder(); let buf = "", out = "", bad = false;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith("data:")) continue; const d = line.slice(5).trim(); if (d === "[DONE]") continue;
+      try { const j = JSON.parse(d); if (j.error) bad = true; out += j.choices?.[0]?.delta?.content || ""; } catch {} } }
+  return bad ? "" : out;
+}
+async function handleChat(req, env, cors, ctx) {
   let body;
   try { body = await req.json(); } catch { return json({ error: "Bad JSON" }, 400, cors); }
+  const msgs = Array.isArray(body.messages) ? body.messages : [];
+  const canCache = body.cache === 1 && msgs.filter(m => m && m.role !== "system").length === 1 && msgs.every(m => m && typeof m.content === "string") && String(msgs[msgs.length - 1]?.content || "").length <= 300 && body.mode !== "vision";
+  const db = canCache ? await dbReady(env).catch(() => null) : null;
+  let key = null;
+  if (db) {
+    try {
+      await db.prepare("CREATE TABLE IF NOT EXISTS answers (k TEXT PRIMARY KEY, body TEXT NOT NULL, t INTEGER NOT NULL)").run();
+      key = await sha256hex(JSON.stringify([body.mode || "fast", body.max_tokens || 0, msgs.map(m => [m.role, m.content])]));
+      const hit = await db.prepare("SELECT body FROM answers WHERE k = ? AND t > ?").bind(key, Date.now() - 3 * 864e5).first();
+      if (hit && hit.body) return new Response(sseFromText(hit.body), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Cache": "hit" } });
+    } catch { key = null; }
+  }
+  const res = await chatCore(body, env, cors);
+  if (!key || !res.ok || !res.body || !/event-stream/.test(res.headers.get("Content-Type") || "")) return res;
+  const [a, b] = res.body.tee();
+  const job = collectSSE(b).then(text => text.length > 40 ? db.prepare("INSERT OR REPLACE INTO answers (k, body, t) VALUES (?, ?, ?)").bind(key, text.slice(0, 40000), Date.now()).run() : null)
+    .then(() => Math.random() < 0.02 ? db.prepare("DELETE FROM answers WHERE t < ?").bind(Date.now() - 3 * 864e5).run() : null).catch(() => {});
+  if (ctx && ctx.waitUntil) ctx.waitUntil(job);
+  return new Response(a, { status: res.status, headers: res.headers });
+}
+async function chatCore(body, env, cors) {
   // always keep Phobos's instructions (system), plus the last 40 chat messages
   // text messages, or (for photos) a list of text and image parts
   const part = p => p && p.type === "image_url" && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(p.image_url?.url || "") && p.image_url.url.length < 6_000_000
@@ -565,13 +601,13 @@ async function handleRead(url, env, cors) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const cors = corsHeaders(req);
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
     try {
       if (url.pathname === "/image" && req.method === "GET") return await handleImage(url, env, cors, req);
-      if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors);
+      if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors, ctx);
       if (url.pathname === "/speak" && req.method === "GET") return await handleSpeak(url, env, cors);
       if (url.pathname.startsWith("/auth/") || url.pathname.startsWith("/admin/") || url.pathname === "/sync") return await handleAccount(req, url, env, cors);
       if (url.pathname === "/yt" && req.method === "GET") return await handleYouTube(url, env, cors);

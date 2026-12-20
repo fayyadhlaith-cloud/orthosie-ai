@@ -451,8 +451,9 @@ async function handleEdit(req, url, env, cors) {
   if (!imgs.length) return json({ error: "Add a photo to edit" }, 400, cors);
   const width = Math.min(1536, Math.max(256, parseInt(inp.get("width") || "1024", 10) || 1024)) & ~15;
   const height = Math.min(1536, Math.max(256, parseInt(inp.get("height") || "1024", 10) || 1024)) & ~15;
-  const gate = await picGate(req, "edit", env); if (gate.block) return json(gate.block, 429, cors);
-  const fast = inp.get("q") === "fast", cheap = gate.kind === "edit_hd";
+  const fast = inp.get("q") === "fast"; // fast edits (video scenes) use the small model and cost like a fast picture
+  const gate = await picGate(req, fast ? "fast" : "edit", env); if (gate.block) return json(gate.block, 429, cors);
+  const cheap = gate.kind === "edit_hd";
   const prompt = imgs.length > 1
     ? `${ask}. Use the reference images exactly as asked; keep each person's face and identity, and keep everything not mentioned the same.`
     : `Edit this image: ${ask}. Keep everything else exactly the same: the same subject, face and identity, pose, framing, background and style, unless the request changes them. Make the edit look natural and realistic.`;

@@ -48,8 +48,8 @@ function picBudget(kind){
 const imgCost=p=>(p===undefined?(S.imgHD?"max":"hd"):imgTier(p))==="max"?HD_COST:IMAGE_COST;
 const PLANS=[
  {id:"free",name:"Free",price:"$0",per:"forever",feats:["100 credits every day","Phobos 1.2 and Phobos 1.3","Create images","Saved chat history"]},
- {id:"pro",name:"Pro",price:"$5",per:"/ month",hot:true,feats:["Everything in Free","1,000 credits every day","Use Phobos 1.3 all day","Priority support"]},
- {id:"ultra",name:"Ultra",price:"$10",per:"/ month",feats:["Everything in Pro","Unlimited credits","Early access to new models","Ultra badge"]}
+ {id:"pro",name:"Pro",price:"$2.99",per:"/ month",hot:true,feats:["Everything in Free","1,000 credits every day","Use Phobos 1.3 all day","Priority support"]},
+ {id:"ultra",name:"Ultra",price:"$5.99",per:"/ month",feats:["Everything in Pro","Unlimited credits","Early access to new models","Ultra badge"]}
 ];
 const KEY=/^pk_/.test(CONFIG.pollinationsKey)?CONFIG.pollinationsKey:"";
 const OWN=CONFIG.phobosServer.replace(/\/+$/,""),OWN_IMG=CONFIG.imageServer.replace(/\/+$/,"");
@@ -290,6 +290,7 @@ ${isCode?`Roblox and Luau tips (use these when helping with Roblox):
 - Use task.wait, task.spawn and task.delay (not wait or spawn). Use :WaitForChild for things that may not have loaded yet.
 - Saving: use DataStoreService with pcall around GetAsync/SetAsync (or UpdateAsync), save on PlayerRemoving and in game:BindToClose.
 - leaderstats: a Folder named exactly "leaderstats" inside the Player, with IntValue/NumberValue children.
+- A Script inside ServerScriptService has no part as its parent, so never use script.Parent.Touched there. For touch parts, put the Script inside the part, or find the part with workspace:WaitForChild("PartName").
 - Touched events need a debounce so they don't fire many times. Find the player with game.Players:GetPlayerFromCharacter(hit.Parent).
 - When creating parts with Instance.new, set the properties first and the Parent last.
 - To fix bugs, ask for the Output window error message if it isn't given, then explain what caused the bug and show the fixed code.
@@ -916,10 +917,11 @@ async function wakeVideo(m){if(wakeVideo.busy?.has(m.videoId))return;(wakeVideo.
 const VID_RE=/\b(make|create|generate|give me|draw|animate)\b[^.?!\n]{0,50}\b(video|clip|animation|movie|short film)\b/i;
 const VIDEO_COST=8;
 async function planVideo(idea){
- const raw=await quickAsk(`Plan a 4-scene short video for this idea: "${idea}". Reply ONLY with JSON like {"title":"...","mood":"happy|epic|spooky|chill","scenes":[{"picture":"detailed description of the picture","caption":"short caption"}]}. Exactly 4 scenes that tell a tiny story with a beginning, middle and fun ending. Keep the SAME main character, look and art style in every scene and describe them fully each time. Captions: max 8 words, exciting.`,700,25000);
- try{const j=JSON.parse(raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1));if(Array.isArray(j.scenes)&&j.scenes.length>=2)return{title:String(j.title||idea).slice(0,60),mood:MOODS[j.mood]?j.mood:"happy",scenes:j.scenes.slice(0,4).map(x=>({picture:String(x.picture||idea).slice(0,600),caption:String(x.caption||"").slice(0,60)}))}}catch{}
+ const n=/\b(long|longer|6 scenes|six scenes|full|epic)\b/i.test(idea)?6:4;
+ const raw=await quickAsk(`Plan a ${n}-scene short vertical video for this idea: "${idea}". Reply ONLY with JSON like {"title":"...","mood":"happy|epic|spooky|chill","fx":"stars|sparkles|snow|rain|embers|bubbles|leaves|none","look":"one sentence describing the main character's exact look (species, colors, clothes, size) and the art style","scenes":[{"picture":"...","caption":"..."}]}. Exactly ${n} scenes that tell a tiny story with a hook, action and a fun ending. Each picture: describe the main character again exactly as in "look", what they are doing, the place, the camera shot (close-up, wide shot, low angle) and the lighting. Vary the camera shots. Captions: max 7 words, exciting, like a viral Short. fx: the floating particles that fit the setting (space=stars, magic=sparkles, winter=snow, fire or lava=embers, underwater=bubbles, forest or autumn=leaves).`,900,25000);
+ try{const j=JSON.parse(raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1));if(Array.isArray(j.scenes)&&j.scenes.length>=2)return{title:String(j.title||idea).slice(0,60),mood:MOODS[j.mood]?j.mood:"happy",fx:FX[j.fx]?j.fx:"none",look:String(j.look||"").slice(0,300),scenes:j.scenes.slice(0,n).map(x=>({picture:String(x.picture||idea).slice(0,600),caption:String(x.caption||"").slice(0,60)}))}}catch{}
  const base=cleanImgPrompt?cleanImgPrompt(idea):idea;
- return{title:base.slice(0,60),scenes:["wide establishing shot","close-up","action moment","happy ending"].map(v=>({picture:`${base}, ${v}`,caption:""}))};
+ return{title:base.slice(0,60),mood:"happy",fx:"sparkles",look:"",scenes:["wide establishing shot","close-up","action moment","happy ending"].map(v=>({picture:`${base}, ${v}`,caption:""}))};
 }
 // free background music made live in the browser (no copyright, no downloads)
 const MOODS={happy:{bpm:112,root:60,minor:0,prog:[0,7,9,5]},epic:{bpm:96,root:57,minor:1,prog:[0,8,3,10]},spooky:{bpm:80,root:57,minor:1,prog:[0,1,0,8]},chill:{bpm:84,root:62,minor:0,prog:[0,9,5,7]}};
@@ -941,8 +943,25 @@ function makeMusic(ac,dest,mood,total,cuts){
  for(const c of cuts)noise(t0+c-0.25,0.35,0.18,1500); // whoosh on every scene change
  out.gain.setValueAtTime(0.55,t0+total-1.2);out.gain.linearRampToValueAtTime(0,t0+total);
 }
-async function renderVideo(srcs,caps,title,say,mood="happy"){
- const W=720,H=1280,FPS=30,SEC=3,INTRO=1.3,OUTRO=1.6;
+// floating atmosphere on top of the pictures (stars, sparkles, snow…)
+const FX={stars:1,sparkles:1,snow:1,rain:1,embers:1,bubbles:1,leaves:1,none:1};
+function makeParticles(fx,W,H){if(!FX[fx]||fx==="none")return null;const n={rain:90,snow:70,stars:60,sparkles:45,embers:50,bubbles:30,leaves:22}[fx]||40,a=[];
+ for(let i=0;i<n;i++)a.push({x:Math.random()*W,y:Math.random()*H,r:Math.random(),s:Math.random(),p:Math.random()*6.28});return{fx,a}}
+function drawParticles(g,P,T,W,H){if(!P)return;g.save();
+ for(const q of P.a){const f=P.fx;let x=q.x,y=q.y;
+  if(f==="snow"){y=(q.y+T*(40+60*q.s))%H;x=q.x+Math.sin(T*1.5+q.p)*18;g.globalAlpha=.55+.4*q.r;g.fillStyle="#fff";g.beginPath();g.arc(x,y,1.5+3*q.r,0,7);g.fill()}
+  else if(f==="rain"){y=(q.y+T*(700+400*q.s))%H;x=(q.x+T*60)%W;g.globalAlpha=.25+.25*q.r;g.strokeStyle="#cfe3ff";g.lineWidth=1.5;g.beginPath();g.moveTo(x,y);g.lineTo(x-6,y-26);g.stroke()}
+  else if(f==="embers"){y=(q.y-T*(50+80*q.s)%H+H)%H;x=q.x+Math.sin(T*2+q.p)*14;g.globalAlpha=.5+.5*Math.abs(Math.sin(T*3+q.p));g.fillStyle=q.r>.5?"#ffb347":"#ff6a2b";g.beginPath();g.arc(x,y,1.2+2.5*q.r,0,7);g.fill()}
+  else if(f==="bubbles"){y=(q.y-T*(40+60*q.s)%H+H)%H;x=q.x+Math.sin(T*1.2+q.p)*10;g.globalAlpha=.45;g.strokeStyle="#e0f7ff";g.lineWidth=2;g.beginPath();g.arc(x,y,4+10*q.r,0,7);g.stroke()}
+  else if(f==="leaves"){y=(q.y+T*(50+50*q.s))%H;x=q.x+Math.sin(T+q.p)*40;g.globalAlpha=.8;g.fillStyle=["#e8792b","#d9a42b","#b5481f"][Math.floor(q.r*3)];g.save();g.translate(x,y);g.rotate(T*2+q.p);g.beginPath();g.ellipse(0,0,9,4,0,0,7);g.fill();g.restore()}
+  else{const tw=.5+.5*Math.sin(T*(2+3*q.s)+q.p),sz=f==="stars"?1+2.2*q.r:2+4*q.r;x=f==="sparkles"?q.x+Math.sin(T*.7+q.p)*12:q.x;y=f==="sparkles"?(q.y-T*12*q.s+H)%H:q.y;
+   g.globalAlpha=tw*(f==="stars"?.9:.8);g.fillStyle=f==="stars"?"#fff":"#fff6c8";g.beginPath();
+   if(f==="sparkles"){g.moveTo(x,y-sz*2);g.lineTo(x+sz*.5,y-sz*.5);g.lineTo(x+sz*2,y);g.lineTo(x+sz*.5,y+sz*.5);g.lineTo(x,y+sz*2);g.lineTo(x-sz*.5,y+sz*.5);g.lineTo(x-sz*2,y);g.lineTo(x-sz*.5,y-sz*.5);g.closePath()}else g.arc(x,y,sz,0,7);g.fill()}
+ }g.restore()}
+async function renderVideo(srcs,caps,title,say,mood="happy",fx="none"){
+ const M=MOODS[mood]||MOODS.happy,BEAT=60/M.bpm;
+ const W=720,H=1280,FPS=30,SEC=BEAT*Math.max(4,Math.round(3/BEAT)),INTRO=BEAT*2,OUTRO=1.6; // every cut lands on the music beat
+ const parts_=makeParticles(fx,W,H),GRADE={happy:"saturate(1.18) contrast(1.06) brightness(1.03)",epic:"saturate(1.1) contrast(1.15)",spooky:"saturate(.8) contrast(1.12) brightness(.92) hue-rotate(-8deg)",chill:"saturate(1.05) contrast(.98) brightness(1.04) sepia(.08)"}[mood]||"none";
  const ims=await Promise.all(srcs.map(src=>new Promise((ok,no)=>{const im=new Image();im.crossOrigin="anonymous";im.onload=()=>ok(im);im.onerror=no;im.src=src})));
  try{if(!logoImg){logoImg=new Image();logoImg.src="icon-192.png";await logoImg.decode()}}catch{}
  const c=document.createElement("canvas");c.width=W;c.height=H;const g=c.getContext("2d");
@@ -950,13 +969,17 @@ async function renderVideo(srcs,caps,title,say,mood="happy"){
  if(!type)throw Object.assign(new Error("This browser can't make videos"),{kind:"server"});
  const n=ims.length,total=INTRO+n*SEC+OUTRO,cuts=[INTRO,...ims.map((_,k)=>INTRO+(k+1)*SEC)];
  const stream=c.captureStream(FPS);let ac=null;
- if(S.vidMusic!==false){try{ac=new(window.AudioContext||window.webkitAudioContext)();await ac.resume();const dest=ac.createMediaStreamDestination();makeMusic(ac,dest,mood,total,cuts);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t))}catch{ac=null}}
+ if(S.vidMusic!==false){try{ac=new(window.AudioContext||window.webkitAudioContext)();await ac.resume();const dest=ac.createMediaStreamDestination();makeMusic(ac,dest,mood,total+0.2,cuts);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t))}catch{ac=null}}
  const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:6e6});const parts=[];rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
  const done=new Promise(r=>rec.onstop=r);
  const ease=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
- const shot=(k,t,dx=0,scaleExtra=1)=>{const im=ims[k],z=(1.06+0.14*(t/SEC))*scaleExtra,dir=k%2?1:-1;
-  const sc=Math.max(W/im.width,H/im.height)*z,w=im.width*sc,h=im.height*sc,x=(W-w)/2+dir*30*(t/SEC-.5)+dx,y=(H-h)/2-(k%3===2?20*(t/SEC):0);
-  g.drawImage(im,x,y,w,h)};
+ const shot=(k,t,dx=0,scaleExtra=1)=>{const im=ims[k],kind=k%4,p=Math.min(1,Math.max(0,t/SEC));
+  // a different camera move for each scene: slow push in, pan, pull out, tilt up
+  const z=(kind===2?1.22-0.14*p:1.06+0.14*p)*scaleExtra,dir=k%2?1:-1;
+  const sc=Math.max(W/im.width,H/im.height)*z,w=im.width*sc,h=im.height*sc;
+  let x=(W-w)/2+(kind===1?dir*60*(p-.5):dir*18*(p-.5))+dx,y=(H-h)/2+(kind===3?40*(.5-p):0);
+  if(k===Math.min(2,ims.length-1)&&t>0&&t<0.45){const s=(0.45-t)*28;x+=Math.sin(t*90)*s;y+=Math.cos(t*77)*s} // impact shake
+  g.filter=GRADE;g.drawImage(im,x,y,w,h);g.filter="none"};
  const words=(txt,t)=>{if(!txt)return;const all=txt.toUpperCase().split(/\s+/).filter(Boolean),show=Math.min(all.length,Math.floor(t/0.22)+1);
   g.save();g.font="900 58px Montserrat, Arial Black, sans-serif";g.textAlign="center";g.textBaseline="middle";g.lineJoin="round";
   const lines=[];let ln=[];for(const w of all){const tst=[...ln,w].join(" ");if(g.measureText(tst).width>W-100&&ln.length){lines.push(ln);ln=[w]}else ln.push(w)}lines.push(ln);
@@ -980,6 +1003,8 @@ async function renderVideo(srcs,caps,title,say,mood="happy"){
     else if(tr===2){shot(k-1,SEC+t,0,1+p*0.5);g.globalAlpha=p;shot(k,t,0,1.3-0.3*p);g.globalAlpha=1}           // zoom punch
     else{shot(k-1,SEC+t);g.globalAlpha=p;shot(k,t);g.globalAlpha=1}}                                        // crossfade
    else shot(k,t);
+   drawParticles(g,parts_,T,W,H);
+   const rg=g.createRadialGradient(W/2,H/2,H*0.35,W/2,H/2,H*0.75);rg.addColorStop(0,"rgba(0,0,0,0)");rg.addColorStop(1,"rgba(0,0,0,.35)");g.fillStyle=rg;g.fillRect(0,0,W,H); // vignette
    const vg=g.createLinearGradient(0,H*0.6,0,H);vg.addColorStop(0,"rgba(0,0,0,0)");vg.addColorStop(1,"rgba(0,0,0,.55)");g.fillStyle=vg;g.fillRect(0,H*0.6,W,H*0.4);
    words(caps[k],t-0.15);
    if(logoImg){g.globalAlpha=0.28;g.drawImage(logoImg,W-64,H-64,44,44);g.globalAlpha=1}
@@ -1168,9 +1193,9 @@ async function whiteToClear(src){
  for(let i=0;i<w*h;i++)if(!seen[i]){const x=i%w;const n=(x>0&&seen[i-1])+(x<w-1&&seen[i+1])+(i>=w&&seen[i-w])+(i<w*(h-1)&&seen[i+w]);if(n){const o=i*4,lum=(p[o]+p[o+1]+p[o+2])/3;if(lum>200)p[o+3]=Math.round(255*(1-n/5))}}
  g.putImageData(d,0,0);return c.toDataURL("image/png");
 }
-async function editImage(srcs,instruction,long=1024){
- picBudget("edit");
- const f=new FormData();f.append("prompt",instruction);let ratio=1;
+async function editImage(srcs,instruction,long=1024,fast=false){
+ picBudget(fast?"fast":"edit");
+ const f=new FormData();f.append("prompt",instruction);if(fast)f.append("q","fast");let ratio=1;
  for(let i=0;i<srcs.length;i++){const {blob,ratio:r}=await toEditBlob(srcs[i]);if(i===0)ratio=r;f.append("image"+i,blob,"photo"+i+".jpg")}
  const W=ratio>=1?long:Math.round(long*ratio/16)*16,H=ratio>=1?Math.round(long/ratio/16)*16:long;
  f.append("width",String(W));f.append("height",String(H));
@@ -1210,6 +1235,7 @@ function buildImgPrompt(p){
  return parts.filter(Boolean).join(", ").slice(0,600);
 }
 // asks to change a photo: "make it nighttime", "add a hat", "remove the background", "turn me into a cartoon"
+const SAME_CHAR_RE=/\b(same|him|her|them|again|this (guy|girl|character|cat|dog|dragon|robot)|that (guy|girl|character|cat|dog|dragon|robot)|the same)\b/i;
 const PHOTO_EDIT_RE=/^(please\s+|pls\s+)?(can you\s+|could you\s+)?(edit|make|change|add|put|remove|erase|delete|replace|turn|give|swap|recolor|colou?r|paint|fix|restyle|transform|convert|place|dress)\b|\b(edit (this|it|the|my)|make (it|this|him|her|me|them)|turn (it|this|him|her|me|them) into|into an? (anime|cartoon|painting|sketch|statue|lego|pixar|roblox))\b/i;
 const EDIT_RE=/^(make|change|add|now|but|turn|give|put|remove|try|redo|do it|can you make)\b|\b(instead|again|bigger|smaller|darker|brighter|more|less|cuter|realistic|cartoon)\b/i;
 const cleanImgPrompt=t=>{
@@ -1243,8 +1269,12 @@ async function send(text,opt={}){
  let editSrc=null;
  if(OWN_IMG&&!opt.tool){
   if(att?.images?.length&&(PHOTO_EDIT_RE.test(text)||imgMode||IMG_RE.test(text)))editSrc=att.images.slice(0,4);
-  else if(!att&&prev?.image&&/^data:image|^blob:|^https?:/.test(prev.image)&&text.length<200&&(PHOTO_EDIT_RE.test(text)||EDIT_RE.test(text))&&!IMG_RE.test(text))editSrc=[prev.image];
-  if(editSrc)tool="edit";
+  else if(!att&&(IMG_RE.test(text)||/\b(draw|paint|sketch|picture|image|pic)\b/i.test(text))&&text.length<240&&SAME_CHAR_RE.test(text)&&!/\b(change|edit|remove|add|make (it|him|her) (bigger|smaller|blue|red))\b/i.test(text)){ // "now draw HIM flying": keep the same character from the last picture
+   const last=[...(cur?.messages||[])].reverse().slice(0,8).find(m=>m.image&&/^data:image|^https?:/.test(m.image));
+   if(last){editSrc=[last.image];opt.sameChar=true}
+  }
+
+  else if(!att&&prev?.image&&/^data:image|^blob:|^https?:/.test(prev.image)&&text.length<200&&(PHOTO_EDIT_RE.test(text)||EDIT_RE.test(text))&&!IMG_RE.test(text))editSrc=[prev.image];  if(editSrc)tool="edit";
  }
  if(!cur){cur={id:uid(),title:text.slice(0,50),messages:[]};chats.unshift(cur)}
  const um={role:"user",content:text};if(tool)um.tool=tool;if(att){um.files=att.meta;um.fileText=att.text;if(tool!=="edit")tool=null;if(att.images?.length){um.imgKey=uid();IMG_CACHE.set(um.imgKey,att.images)}}if(imgPrompt)um.imgPrompt=imgPrompt;
@@ -1265,29 +1295,41 @@ async function send(text,opt={}){
     const sharpJob=!bgJob&&/\b(sharper|sharpen|upscale|enhance|higher quality|better quality|hd|4k|less blurry|unblur|clearer)\b/i.test(text);
     if(bgJob)ask="Remove the background completely and replace it with a pure, flat, solid white background (#FFFFFF) with no shadows. Keep the subject exactly the same, fully visible, with clean sharp edges.";
     else if(sharpJob)ask="Make this exact image sharper and higher quality: crisp details, clean edges, no blur, no noise, natural textures. Do not change the content, colors, faces or composition at all.";
+    else if(opt.sameChar)ask=`Use the reference image as the character and style guide: keep the exact same character (same face, colors, outfit, proportions) and the same art style. Make a NEW picture: ${cleanImgPrompt(text)}. New pose, action and background as described.`;
     else
     // turn short or slangy asks into a clear edit instruction
     if(ask.split(/\s+/).length<4||/\b(it|this|that)\b/i.test(ask))try{const better=await quickAsk(`Rewrite this picture-editing request as one clear instruction for an image editing AI (max 40 words). Keep exactly what the user wants, don't add new ideas. Request: "${ask}". Reply with only the instruction.`,80);if(better&&better.length>5&&better.length<400)ask=better.replace(/^["']|["']$/g,"")}catch{}
-    say(bgJob?"Removing the background":sharpJob?"Making it sharper (this can take up to a minute)":"Editing your picture (this can take up to a minute)");
+    say(opt.sameChar?"Drawing the same character again (this can take up to a minute)":bgJob?"Removing the background":sharpJob?"Making it sharper (this can take up to a minute)":"Editing your picture (this can take up to a minute)");
     bot.image=await editImage(editSrc,ask,sharpJob?1536:1024);
     if(bgJob){say("Cutting it out");bot.image=await whiteToClear(bot.image)}
    }finally{clearInterval(tick)}
    bot.alt=text;bot.edited=true;bot.status="";
    gdb.put({id:uid(),src:bot.image,prompt:"Edit: "+text,style:"edit",size:"",t:Date.now()}).catch(()=>{});
-   bot.content=/remove the background/i.test(text)?"Here it is with the background removed! It's a see-through PNG, so you can put it on anything. ✂️":/sharper|quality/i.test(text)?"Here's the sharper version! ✨":"Here's your edited picture! Want to change anything else? 🎨";
+   bot.content=opt.sameChar?"Here's the same character in a new picture! 🎨 Want another scene with them?":/remove the background/i.test(text)?"Here it is with the background removed! It's a see-through PNG, so you can put it on anything. ✂️":/sharper|quality/i.test(text)?"Here's the sharper version! ✨":"Here's your edited picture! Want to change anything else? 🎨";
    spend(HD_COST);setImgMode(false);
   }
   else if(tool==="video"){
    need(VIDEO_COST);
    const t0=Date.now();let label="";const say=l=>{label=l;bot.status=l;paintLast(bot)};
    const tick=setInterval(()=>{if(!busy||!bot.status){clearInterval(tick);return}const sec=Math.round((Date.now()-t0)/1000);if(sec>=3){bot.status=label+" · "+sec+"s";paintLast(bot)}},1000);
-   let plan;
+   let plan,refFailed=false;
    try{
     say("Writing the story for your video");plan=await planVideo(text);
-    const pics=[];
-    for(let k=0;k<plan.scenes.length;k++){say(`Drawing scene ${k+1} of ${plan.scenes.length}`);pics.push(await makeImage(await smartImgPrompt(plan.scenes[k].picture,"fast"),null,"fast"))}
+    const pics=[],oldSize=S.imgSize;S.imgSize="tall"; // tall pictures fit a vertical video with no cropping
+    try{
+     for(let k=0;k<plan.scenes.length;k++){
+      say(`Drawing scene ${k+1} of ${plan.scenes.length}`+(k?" (same character)":""));
+      const sc=plan.scenes[k];let pic=null;
+      if(k>0&&OWN_IMG&&!refFailed){ // keep the SAME character and style: scene 1 is the reference for the rest
+       try{pic=await editImage([pics[0]],`Use the reference image as the character and style guide: keep the exact same main character (same face, colors, outfit and proportions) and the same art style and lighting. Make a NEW picture of this scene: ${sc.picture}. Tall vertical 9:16 composition, the character clearly visible.`,1344,true)}
+       catch(e){if(e.kind==="daily"||e.kind==="stopped")throw e;refFailed=true}
+      }
+      if(!pic)pic=await makeImage(await smartImgPrompt(`${plan.look?plan.look+". ":""}${sc.picture}`,"fast"),null,"fast");
+      pics.push(pic);
+     }
+    }finally{S.imgSize=oldSize}
     say("Putting your video together (keep this tab open)");
-    bot.video=await renderVideo(pics,plan.scenes.map(x=>x.caption),plan.title,say,plan.mood);bot.videoExt=renderVideo.ext;try{const vid=uid(),blob=await (await fetch(bot.video)).blob();VID_URLS.set(vid,bot.video);await gdb.put({id:vid,kind:"video",blob,ext:renderVideo.ext,prompt:plan.title||text,size:"tall",t:Date.now()});bot.videoId=vid}catch{}bot.videoName=(plan.title||"orthosie-video").replace(/[^\w ]+/g,"").trim().replace(/\s+/g,"-").toLowerCase()||"orthosie-video";
+    bot.video=await renderVideo(pics,plan.scenes.map(x=>x.caption),plan.title,say,plan.mood,plan.fx);bot.videoExt=renderVideo.ext;try{const vid=uid(),blob=await (await fetch(bot.video)).blob();VID_URLS.set(vid,bot.video);await gdb.put({id:vid,kind:"video",blob,ext:renderVideo.ext,prompt:plan.title||text,size:"tall",t:Date.now()});bot.videoId=vid}catch{}bot.videoName=(plan.title||"orthosie-video").replace(/[^\w ]+/g,"").trim().replace(/\s+/g,"-").toLowerCase()||"orthosie-video";
    }finally{clearInterval(tick)}
    bot.status="";bot.alt=plan.title;
    bot.content=`Here's your video: **${(plan.title||"Your video").replace(/\*/g,"")}** 🎬 Press play, download it, or find it later in **My stuff**.`;

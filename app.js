@@ -960,7 +960,7 @@ function drawParticles(g,P,T,W,H){if(!P)return;g.save();
  }g.restore()}
 async function renderVideo(srcs,caps,title,say,mood="happy",fx="none"){
  const M=MOODS[mood]||MOODS.happy,BEAT=60/M.bpm;
- const W=720,H=1280,FPS=30,SEC=BEAT*Math.max(4,Math.round(3/BEAT)),INTRO=BEAT*2,OUTRO=1.6; // every cut lands on the music beat
+ const W=720,H=1280,FPS=30,SEC=BEAT*Math.max(4,Math.round(3/BEAT)),INTRO=BEAT*2,OUTRO=0.6; // every cut lands on the music beat
  const parts_=makeParticles(fx,W,H),GRADE={happy:"saturate(1.18) contrast(1.06) brightness(1.03)",epic:"saturate(1.1) contrast(1.15)",spooky:"saturate(.8) contrast(1.12) brightness(.92) hue-rotate(-8deg)",chill:"saturate(1.05) contrast(.98) brightness(1.04) sepia(.08)"}[mood]||"none";
  const ims=await Promise.all(srcs.map(src=>new Promise((ok,no)=>{const im=new Image();im.crossOrigin="anonymous";im.onload=()=>ok(im);im.onerror=no;im.src=src})));
  try{if(!logoImg){logoImg=new Image();logoImg.src="icon-192.png";await logoImg.decode()}}catch{}
@@ -995,7 +995,13 @@ async function renderVideo(srcs,caps,title,say,mood="happy",fx="none"){
  const t0=performance.now();
  await new Promise(res=>{const step=()=>{const T=(performance.now()-t0)/1000;if(T>=total+0.15){res();return}
   g.fillStyle="#000";g.fillRect(0,0,W,H);
-  if(T<INTRO){card(title.slice(0,40),"made with Orthosie AI",Math.min(1,T/0.35),0.9+0.1*ease(Math.min(1,T/0.6)))}
+  if(T<INTRO){ // title over the first picture (no branding)
+   shot(0,0,0,1.25-0.1*ease(Math.min(1,T/INTRO)));g.fillStyle="rgba(0,0,0,.45)";g.fillRect(0,0,W,H);
+   const a=Math.min(1,T/0.3),s=0.85+0.15*ease(Math.min(1,T/0.5));g.save();g.globalAlpha=a;g.translate(W/2,H*0.45);g.scale(s,s);
+   g.textAlign="center";g.textBaseline="middle";g.lineJoin="round";let fs=74;g.font=`900 ${fs}px Montserrat, Arial Black, sans-serif`;
+   const words=title.toUpperCase().split(/\s+/),lines=[];let ln="";for(const w of words){const t2=ln?ln+" "+w:w;if(g.measureText(t2).width>W-90&&ln){lines.push(ln);ln=w}else ln=t2}lines.push(ln);
+   lines.slice(0,3).forEach((l,i)=>{const yy=(i-(Math.min(lines.length,3)-1)/2)*82;g.lineWidth=14;g.strokeStyle="#000";g.strokeText(l,0,yy);g.fillStyle=i===lines.length-1?"#ffdd00":"#fff";g.fillText(l,0,yy)});
+   g.restore()}
   else if(T<INTRO+n*SEC){const TT=T-INTRO,k=Math.min(n-1,Math.floor(TT/SEC)),t=TT-k*SEC,tr=k%3;
    if(t<0.4){const p=ease(t/0.4);
     if(k===0){shot(k,t);g.fillStyle=`rgba(255,255,255,${1-p})`;g.fillRect(0,0,W,H)}                       // flash in
@@ -1009,7 +1015,7 @@ async function renderVideo(srcs,caps,title,say,mood="happy",fx="none"){
    words(caps[k],t-0.15);
    if(logoImg){g.globalAlpha=0.28;g.drawImage(logoImg,W-64,H-64,44,44);g.globalAlpha=1}
    g.fillStyle="rgba(255,255,255,.85)";g.fillRect(0,0,W*(TT/(n*SEC)),6)}                                    // progress bar
-  else{const t=T-INTRO-n*SEC;card("Orthosie AI","Make yours free: search Orthosie AI",Math.min(1,t/0.3),1)}
+  else{const t=T-INTRO-n*SEC;shot(n-1,SEC+t);g.fillStyle=`rgba(0,0,0,${Math.min(1,t/OUTRO)})`;g.fillRect(0,0,W,H)} // fade out on the last picture
   say&&say(`Putting your video together · ${Math.round(Math.min(100,T/total*100))}%`);
   requestAnimationFrame(step)};requestAnimationFrame(step)});
  rec.stop();await done;try{ac&&ac.close()}catch{}

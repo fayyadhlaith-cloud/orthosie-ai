@@ -53,10 +53,10 @@ function friendlyError(e) {
 
 // ---- picture budget: keeps chat working when lots of pictures are made ----
 // Counts in memory (resets each day at midnight UTC). Pictures cost far more than chat, so they get a share of the day.
-const PIC_UNITS = { fast: 1, hd: 2, max: 5, edit: 5 };
-const PIC_DAY_TOTAL = 60;      // all users together
-const PIC_DAY_PER_USER = 20;   // one person (by network address)
-const PIC_DOWNGRADE_AT = 35;   // after this, best-quality pictures use the cheaper model
+const PIC_UNITS = { fast: 1, hd: 6, max: 15, edit: 6, edit_hd: 6 }; // matches the real daily power: HD ~13x a fast picture, best ~30x
+const PIC_DAY_TOTAL = 40;      // all users together (~4,000 of the 10,000 daily power, so chat keeps working)
+const PIC_DAY_PER_USER = 15;   // one person (by network address)
+const PIC_DOWNGRADE_AT = 20;   // after this, best-quality pictures use the cheaper model
 const usage = { day: "", all: 0, users: new Map() };
 async function picGate(req, kind, env) {
   const day = new Date().toISOString().slice(0, 10);
@@ -179,7 +179,7 @@ async function handleAccount(req, url, env, cors) {
       await db.prepare("INSERT INTO users (email, name, salt, hash, created) VALUES (?, ?, ?, ?, ?)").bind(email, name, salt, hash, now).run();
     }
     const u = await db.prepare("SELECT id, email, name, salt, hash FROM users WHERE email = ?").bind(email).first();
-    if (u && u.hash === "google") return json({ error: "This email uses Google. Tap Continue with Google instead." }, 401, cors);
+    if (u && u.hash === "google") return json({ error: "This email uses Google. Tap 'Sign in with Google' instead." }, 401, cors);
     if (!u || !sameStr(await passHash(pass, u.salt), u.hash)) {
       await db.prepare("INSERT INTO tries (k, n, until) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = CASE WHEN until < ? THEN 1 ELSE n + 1 END, until = ?").bind(tk, now + 900000, now, now + 900000).run();
       return json({ error: "Wrong email or password" }, 401, cors);
@@ -352,7 +352,7 @@ async function handleChat(req, env, cors, ctx) {
     try {
       await db.prepare("CREATE TABLE IF NOT EXISTS answers (k TEXT PRIMARY KEY, body TEXT NOT NULL, t INTEGER NOT NULL)").run();
       key = await sha256hex(JSON.stringify([body.mode || "fast", body.max_tokens || 0, msgs.map(m => [m.role, m.content])]));
-      const hit = await db.prepare("SELECT body FROM answers WHERE k = ? AND t > ?").bind(key, Date.now() - 3 * 864e5).first();
+      const hit = await db.prepare("SELECT body FROM answers WHERE k = ? AND t > ?").bind(key, Date.now() - 7 * 864e5).first();
       if (hit && hit.body) return new Response(sseFromText(hit.body), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Cache": "hit" } });
     } catch { key = null; }
   }
@@ -360,7 +360,7 @@ async function handleChat(req, env, cors, ctx) {
   if (!key || !res.ok || !res.body || !/event-stream/.test(res.headers.get("Content-Type") || "")) return res;
   const [a, b] = res.body.tee();
   const job = collectSSE(b).then(text => text.length > 40 ? db.prepare("INSERT OR REPLACE INTO answers (k, body, t) VALUES (?, ?, ?)").bind(key, text.slice(0, 40000), Date.now()).run() : null)
-    .then(() => Math.random() < 0.02 ? db.prepare("DELETE FROM answers WHERE t < ?").bind(Date.now() - 3 * 864e5).run() : null).catch(() => {});
+    .then(() => Math.random() < 0.02 ? db.prepare("DELETE FROM answers WHERE t < ?").bind(Date.now() - 7 * 864e5).run() : null).catch(() => {});
   if (ctx && ctx.waitUntil) ctx.waitUntil(job);
   return new Response(a, { status: res.status, headers: res.headers });
 }
@@ -409,7 +409,7 @@ async function chatCore(body, env, cors) {
   const last = messages[messages.length - 1];
   if (!deep && last.role === "user" && typeof last.content === "string") last.content += " /no_think";
   let stream;
-  try { stream = await env.AI.run(CHAT_MODEL, { messages, stream: true, max_tokens: maxTokens, temperature: deep ? 0.6 : 0.7 }); }
+  try { stream = await env.AI.run(CHAT_MODEL, { messages, stream: true, max_tokens: maxTokens, temperature: deep ? 0.6 : 0.6 }); }
   catch (e) {
     if (/4006|neurons/i.test(String(e && e.message))) throw e;
     if (!deep) last.content = last.content.replace(/ \/no_think$/, "");

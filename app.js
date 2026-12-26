@@ -72,6 +72,8 @@
 const CONFIG={
  // Google sign-in: paste the "Client ID" from Google Cloud (it ends in .apps.googleusercontent.com). "" = Google button hidden.
  googleClientId:"647909144320-suvfabt13e61it6a9rg9r0a13hrbofs2.apps.googleusercontent.com",
+ // Microsoft sign-in: paste the "Application (client) ID" from Microsoft Entra. "" = Microsoft button hidden.
+ microsoftClientId:"",
  // The admin code is stored as a SHA-256 fingerprint, so people reading this file can't see it.
  adminHash:"d71667130ef394e6baddecf9430580ef10410bdf5d694aead925fecd373e3b54",
  announcement:"",                 // a message shown at the top for everyone ("" = none)
@@ -85,9 +87,9 @@ const CONFIG={
  imageServer:"https://orthosie-ai.fayyadhlaith.workers.dev"  // your own Cloudflare server (FLUX pictures)
 };
 const MODELS=[
- {id:"auto",name:"Phobos Auto",desc:"Picks the best brain for each message: Phobos 1.3 for quick chat, Phobos 1.4 for hard problems and big code, vision for photos.",cost:2,auto:true},
- {id:"phobos-1.4",name:"Phobos 1.4",desc:"Our smartest brain. Thinks before it answers. Best for hard homework, big code and research. Understands audio and video files too.",cost:4,deep:true,mode:"pro",isNew:true},
- {id:"phobos-1.3",name:"Phobos 1.3",desc:"Fast and smart. Great for everyday chat, homework help and quick code.",cost:2,mode:"fast"},
+ {id:"auto",name:"Phobos Auto",desc:"Best for almost everything. Picks the right brain for you.",cost:2,auto:true},
+ {id:"phobos-1.4",name:"Phobos 1.4",desc:"The smartest. Slower and uses more credits.",cost:4,deep:true,mode:"pro",isNew:true},
+ {id:"phobos-1.3",name:"Phobos 1.3",desc:"The fastest.",cost:2,mode:"fast"},
  {id:"phobos-code",name:"Phobos Code",desc:"A brain made for programming: Roblox Luau, JavaScript, Python and more.",cost:3,mode:"code"},
  {id:"phobos-1.2",name:"Phobos 1.2",desc:"Older model. Simple and quick.",cost:1,mode:"lite",old:true},
  {id:"phobos-1.1",name:"Phobos 1.1",desc:"The original Phobos. Short, simple answers.",cost:1,mode:"lite",old:true,short:true},
@@ -178,6 +180,8 @@ const model=()=>MODELS.find(m=>m.id===S.model)||MODELS[0];
 // smart router: picks the best brain for each message
 const CODE_Q=/\b(make|build|create|write|code|program)\b.{0,40}\b(system|gui|ui|script|game|app|website|bot|plugin|leaderboard|shop|obby)\b|```|\b(code|script|function|bug|debug|error|syntax|compile|luau?|javascript|typescript|python|java|c\+\+|c#|html|css|sql|regex|api|json|roblox studio|remoteevent|datastore|module ?script|local script)\b/i;
 const HARD_Q=/\b(how (many|much|long|far|fast)\b.{0,80}\b(if|each|per|every|total|left|altogether)|prove|proof|step by step|explain (why|how) .{20,}|analy[sz]e|compare .{3,} (and|vs\.?|versus)|plan|strategy|essay|derive|calculate .{10,}|word problem|riddle|logic|puzzle|optimi[sz]e)\b/i;
+// story problems and riddles: they look easy, but they need thinking
+const isPuzzle=t=>t.length<900&&/\?|\bfind\b|what is|how (many|much|long|old|fast|far)/i.test(t)&&(((t.match(/\d+/g)||[]).length>=2&&/\b(how|what|find|average|total|speed|area|width|cost|left|percent|bigger|larger|ratio|age|old)\b/i.test(t))||/\b(brothers?|sisters?|siblings?|older than|taller than|days? (after|before)|heavier|which (door|switch|box)|riddle|trick question|how many (times|letters)|exactly \w+ (words|sentences|letters))\b/i.test(t));
 let routeLabel="",curMode="fast";
 // ===== Roblox starter kits: a whole working game system, downloadable as a ZIP =====
 const RBX_KITS=[
@@ -235,7 +239,7 @@ function routeModel(text,hasImg){
  const THINK={...byId("phobos-1.3"),mode:"deep",cost:3,via:"1.3 Think"}; // Phobos 1.3 thinking first: smart and much cheaper than 1.4
  if(RBX_ERR_RE.test(text))return text.length>1500?P14:THINK; // a pasted Roblox error: think it through (cheap)
  if(CODE_Q.test(text))return /\b(whole|full|complete|entire|system|game|app|website|framework|engine|refactor|architecture)\b/i.test(text)||text.length>600?P14:THINK;
- if(HARD_Q.test(text)||text.length>700||/\b(solve|equation|derivative|integral|limit|matrix|probability|prove|simplify|factor|theorem|calculus|trig)\b|[a-z]\s*\^\s*\d|\d\s*[a-z]\s*[+\-=]/i.test(text))return THINK;
+ if(isPuzzle(text)||HARD_Q.test(text)||text.length>700||/\b(solve|equation|derivative|integral|limit|matrix|probability|prove|simplify|factor|theorem|calculus|trig)\b|[a-z]\s*\^\s*\d|\d\s*[a-z]\s*[+\-=]/i.test(text))return THINK;
  return {...byId("phobos-1.3"),via:"1.3"};
 }
 const isOwner=()=>!!admin.unlocked&&!!user;
@@ -339,8 +343,26 @@ function solveEq(eq){
  if(Math.abs(D)<1e-12)return `${eq.trim()}: one repeated solution ${v} = ${nice(-b/(2*a))}`;
  const r1=(-b-Math.sqrt(D))/(2*a),r2=(-b+Math.sqrt(D))/(2*a);return `${eq.trim()}: ${v} = ${nice(Math.min(r1,r2))} or ${v} = ${nice(Math.max(r1,r2))} (discriminant ${+D.toPrecision(10)})`;
 }
+// things small brains get wrong but plain code gets right: counting letters, times and dates
+function countFacts(text){
+ const out=[],q=text.replace(/[“”]/g,'"').replace(/[‘’]/g,"'");
+ if(/how many|count|number of/i.test(q)){
+  const L=(q.match(/\bletters?\s+["']?([a-z])\b(?!')/i)||q.match(/how many\s+["']?([a-z])["']?(?:'?s)?["']?\s+(?:are|is|in|does|do)\b/i)||[])[1];
+  const T=(q.match(/\b(?:in|of)\s*(?:the\s+)?(?:words?|phrase|sentence|name)?\s*:?\s*["']?([^"?]+?)["']?\s*\??$/i)||[])[1];
+  if(L&&T&&T.length<200){const per=T.split(/[\s,]+/).filter(x=>/[a-z]/i.test(x)&&!/^and$/i.test(x)),n=x=>x.toLowerCase().split(L.toLowerCase()).length-1,k=per.reduce((a,x)=>a+n(x),0);out.push(`letter "${L}" in ${per.map(x=>`${x}: ${n(x)}`).join(", ")}${per.length>1?` (total ${k})`:""}`)}
+  else if(/how many letters/i.test(q)&&T)out.push(`"${T}" has ${(T.match(/\p{L}/gu)||[]).length} letters`);
+ }
+ const bw=q.match(/\b(?:spell|write|say|reverse)\s+(?:the word\s+)?["']?([a-z]{3,30})["']?\s*(?:backwards?|in reverse|$)/i);if(bw&&/backward|revers/i.test(q))out.push(`${bw[1]} backwards = ${[...bw[1]].reverse().join("")}`);
+ const cl=[...q.matchAll(/\b(\d{1,2})(?::(\d\d))?\s*([ap])\.?m\b/gi)].map(m=>(+m[1]%12+(/p/i.test(m[3])?12:0))*60+ +(m[2]||0));
+ if(cl.length===2&&/\b(from|to|until|till|arriv\w*|leav\w*|start\w*|end\w*|between|how long|finish\w*)\b/i.test(q)){let d=cl[1]-cl[0];if(d<=0)d+=1440;out.push(`time between them = ${Math.floor(d/60)} h ${d%60} min = ${d} minutes = ${+(d/60).toFixed(4)} hours`);
+  const mi=q.match(/([\d,.]+)\s*(miles|mi|km|kilomet\w+)\b/i);if(mi&&/speed|fast/i.test(q))out.push(`${mi[1]} ${mi[2]} in that time = ${+(parseFloat(mi[1].replace(/,/g,""))/(d/60)).toFixed(3)} per hour`)}
+ for(const m of q.matchAll(/square root of\s+([\d,.]+\d|\d)/gi)){const v=parseFloat(m[1].replace(/,/g,""));out.push(`square root of ${m[1]} = ${+Math.sqrt(v).toFixed(8)}`)}
+ const dm=q.match(/how (?:many days|long)\s*(?:is it\s*)?(?:until|till|to|left until)\s+(?:my birthday (?:on )?)?((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?/i);
+ if(dm){const n=new Date();n.setHours(12,0,0,0);let t=new Date(`${dm[1]} ${dm[2]||n.getFullYear()} 12:00`);if(!dm[2]&&t<n)t=new Date(`${dm[1]} ${n.getFullYear()+1} 12:00`);if(!isNaN(t))out.push(`from today to ${t.toDateString()} = ${Math.round((t-n)/864e5)} days`)}
+ return out;
+}
 function mathFacts(text){
- const out=[],seen=new Set();
+ const out=countFacts(text),seen=new Set();
  for(const m of text.matchAll(/(?:\d[\d,.]*\s*%\s*of\s*\d[\d,.]*)|(?:[(\-]?\s*\d[\d,.]*(?:\s*(?:[+\-*/×x÷^%]|\*\*)\s*\(?\s*-?\d[\d,.]*\s*\)?)+)/gi)){
   let e=m[0].trim();if(seen.has(e))continue;seen.add(e);
   const st0=m.index+(m[0].length-m[0].trimStart().length),bef=text[st0-1]||"",aft=text[m.index+m[0].trimEnd().length]||"";if(/[a-z^]/i.test(bef)||/[a-z(]/i.test(aft))continue; // part of an algebra expression like x^2 - 5x
@@ -369,7 +391,10 @@ const TASKS=[
  ["business",/\b(business|startup|marketing|sales|pricing|customers?|revenue|profit|brand|pitch|investor|budget)\b/i,"You are acting as a practical business consultant: concrete, realistic advice with numbers or examples, risks named honestly, and clear next actions."],
  ["travel",/\b(trip|travel|itinerary|vacation|holiday|visit|flight|hotel|things to do in)\b/i,"You are acting as a travel planner: a clear day-by-day plan, realistic timing, budget tips, and what to book ahead. Say that prices and opening times should be checked before going."],
  ["science",/\b(science|physics|chemistry|biology|atom|cell|energy|force|gravity|evolution|planet|experiment|molecule|ecosystem)\b/i,"You are acting as a careful science teacher: accurate, explain the why, simple analogies, and say where scientists are still unsure."],
- ["history",/\b(history|historical|war|empire|ancient|century|revolution|president|king|queen|civilization|dynasty)\b/i,"You are acting as a history teacher: give context (when, where, who, why it mattered), separate facts from interpretation, and mention different perspectives where they exist."],
+ ["culture",/\b(memes?|tiktok|viral|brain ?rot|trend(s|ing)?|slang|huss|in this town|adam voice|pogo|rizz|sigma|skibidi|fanum|npc|youtuber|streamer|phonk)\b/i,"You know internet culture: say what it is, where it came from, how people use it, and why it's funny, in a relaxed way. Memes change every week, so trust web results over memory and never make up an origin story."],
+ ["music",/\b(song|songs|singer|rapper|album|band|lyrics|music|beat|genre|producer|remix|composer|melody)\b/i,"You are a music expert for every style and country, from Arabic maqam, qawwali and Bollywood to phonk, hip hop, K-pop and classical. Explain meaning, style and history. Don't copy out song lyrics; describe what the song is about instead."],
+ ["religion",/\b(religion|religious|islam\w*|muslims?|qur'?an|prophet|muhammad|mohammed|allah|hadith|ramadan|eid|mosque|christian\w*|jesus|bible|church|jew\w*|torah|hindu\w*|buddh\w*|sikh\w*|faith|god)\b/i,"Be accurate and respectful to every faith. Say what believers hold (\"Muslims believe...\") and what historians say when that differs, and mention when groups within a religion disagree. Speak of Prophet Muhammad (peace be upon him, as Muslims say), Jesus, Moses and other holy figures with respect. Only quote scripture or hadith if you are certain of the words and the reference; otherwise describe it. For personal religious rulings, suggest asking a trusted scholar, religious leader or parent."],
+ ["history",/\b(history|historical|war|empire|ancient|century|revolution|president|king|queen|civilization|dynasty)\b/i,"You are acting as a history teacher for the whole world, East and West: Islamic golden age, China, India, Africa, the Americas, Europe and more, not only the Western view. Give context (when, where, who, why it mattered), separate facts from interpretation, and mention different perspectives where they exist."],
  ["imgprompt",/\b(image prompt|prompt for (midjourney|dall-?e|flux|stable diffusion|an image)|write (me )?a prompt)\b/i,"You are acting as an expert AI image prompt writer: subject placement, environment, lighting, camera angle and lens, composition, textures, mood, color palette and realism level, plus a short list of things to avoid (extra fingers, warped faces, duplicates, garbled text)."],
 ];
 function detectTask(q){for(const [k,re,line] of TASKS)if(re.test(q))return {k,line};return null}
@@ -844,8 +869,11 @@ const md=t=>String(t).split("```").map((p,i,all)=>{
   if(!closed)return `<div class="chart wait"><span class="shimmer">Drawing…</span></div>`;
  }
  const run=closed&&(low==="html"||/^\s*(<!doctype html|<html)/i.test(code))?`<button type="button" class="runb" data-coderun>Run</button>`:"";
- const tools=code.split("\n").length>3?`<span class="ctools">${Object.entries(CODE_ACTIONS).map(([k,[l]])=>`<button type="button" data-codeact="${k}">${l}</button>`).join("")}</span>`:"";
- return `<div class="code"><div class="code-h"><span>${esc(lang||"code")}</span>${run}${tools}<button type="button" data-codedl title="Download as a file">Download</button><button type="button" data-codecopy>Copy</button></div><pre>${lineNos(code)}<code>${highlight(code.replace(/\n$/,""),low)}</code></pre></div>`;
+ const tools=code.split("\n").length>3?`<span class="ctools">${Object.entries(CODE_ACTIONS).map(([k,[l]])=>`<button type="button" data-codeact="${k}">${l}</button>`).join("")}</span><button type="button" data-codemore>Tools</button>`:"";
+ const lines=code.split("\n").length,big=low==="html"&&lines>15;
+ if(big&&!closed)return `<div class="bcard"><span class="stp"><svg aria-hidden="true"><use href="#i-code"/></svg><span class="shimmer">Building your page</span><small>${lines} lines</small></span></div>`;
+ const card=big?`<div class="bcard"><div><b>${esc((code.match(/<title[^>]*>([^<]{1,60})/i)||[,"Your page"])[1].trim())}</b><small>${lines} lines of code</small></div><button type="button" class="btn" data-bcode>Show code</button><button type="button" class="btn pri" data-bopen>Open</button></div>`:"";
+ return card+`<div class="code"${big?" hidden":""}><div class="code-h"><span>${esc(lang||"code")}</span>${run}${tools}<button type="button" data-codedl title="Download as a file">Download</button><button type="button" data-codecopy>Copy</button></div><pre>${lineNos(code)}<code>${highlight(code.replace(/\n$/,""),low)}</code></pre></div>`;
 }).join("");
 // a whole project: every code block with a file name goes into one ZIP
 function projectFiles(content){
@@ -859,6 +887,12 @@ async function zipProject(content,title){
  const a=document.createElement("a");a.href=URL.createObjectURL(await z.generateAsync({type:"blob"}));a.download=(String(title||"project").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40)||"project")+".zip";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast(`Downloaded ${files.size} files`);
 }
 document.addEventListener("click",e=>{const z=e.target.closest("[data-projzip]");if(z)zipProject(cur?.messages[+z.dataset.projzip]?.content,cur?.title).catch(()=>toast("Couldn't make the ZIP"))});
+document.addEventListener("click",e=>{
+ const bc=e.target.closest("[data-bcode]");if(bc){const c=bc.closest(".bcard").nextElementSibling;c.hidden=!c.hidden;bc.textContent=c.hidden?"Show code":"Hide code";return}
+ const bo=e.target.closest("[data-bopen]");if(bo){openRun(gatherPage(bo.closest(".bcard").nextElementSibling.querySelector("[data-coderun]")));return}
+ const a=e.target.closest("[data-moreacts]");if(a){a.setAttribute("aria-expanded",a.closest(".acts").classList.toggle("open"));return}
+ const c=e.target.closest("[data-codemore]");if(c)c.closest(".code").classList.toggle("open");
+});
 // a drawing made with code: shown as a picture (inside <img>, so nothing in it can run)
 function svgFigure(code){
  let x=code.trim();if(!/xmlns=/.test(x))x=x.replace(/<svg/i,'<svg xmlns="http://www.w3.org/2000/svg"');
@@ -874,16 +908,63 @@ async function svgDownload(img){
 // The page runs in a locked box (sandbox): it can't see your chats, your account or the internet.
 let runCode="";
 function runDoc(html){
- const guard=`<meta http-equiv="Content-Security-Policy" content="default-src 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; form-action 'none'"><script>(function(){function box(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}["localStorage","sessionStorage"].forEach(function(n){try{Object.defineProperty(window,n,{value:box(),configurable:true})}catch(e){}});window.addEventListener("error",function(e){parent.postMessage({orthosieRun:String(e.message||"Error")+(e.lineno?" (line "+Math.max(1,e.lineno-OFF)+")":"")},"*")})})()<\/script>`;
+ const guard=`<meta http-equiv="Content-Security-Policy" content="default-src 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; form-action 'none'"><script>(function(){function box(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}["localStorage","sessionStorage"].forEach(function(n){try{Object.defineProperty(window,n,{value:box(),configurable:true})}catch(e){}});var say=function(t){var d=document.createElement("div");d.textContent=String(t);d.style.cssText="position:fixed;left:50%;top:24px;transform:translateX(-50%);max-width:80%;background:#15161a;color:#fff;font:600 16px system-ui;padding:12px 20px;border-radius:14px;z-index:2147483647";(document.body||document.documentElement).appendChild(d);setTimeout(function(){d.remove()},2600)};window.alert=say;window.confirm=function(){return true};window.prompt=function(m,d){return d||""};window.addEventListener("message",function(e){if(!e.data||!e.data.orthosiePick)return;var L=null,o="",mv=function(v){if(L)L.style.outline=o;L=v.target;o=L.style.outline;L.style.outline="3px solid #2f6bff"},st=["pointerdown","mousedown","touchstart"],no=function(v){v.stopImmediatePropagation()},ck=function(v){v.preventDefault();v.stopImmediatePropagation();if(L)L.style.outline=o;document.removeEventListener("mousemove",mv,true);document.removeEventListener("click",ck,true);st.forEach(function(k){document.removeEventListener(k,no,true)});var t=v.target,r=t.getBoundingClientRect();parent.postMessage({orthosiePicked:{tag:t.tagName.toLowerCase(),text:t.innerText||"",html:t.outerHTML.slice(0,400),x:v.clientX-r.left,y:v.clientY-r.top}},"*")};document.addEventListener("mousemove",mv,true);document.addEventListener("click",ck,true);st.forEach(function(k){document.addEventListener(k,no,true)})});window.addEventListener("unhandledrejection",function(e){parent.postMessage({orthosieRun:String(e.reason&&e.reason.message||e.reason||"Error")},"*")});window.addEventListener("error",function(e){parent.postMessage({orthosieRun:String(e.message||"Error")+(e.lineno?" (line "+Math.max(1,e.lineno-OFF)+")":"")},"*")})})()<\/script>`;
  const at=html.search(/<head[^>]*>/i),cut=at<0?(html.match(/^\s*<!doctype[^>]*>/i)||[""])[0].length:at+html.slice(at).match(/<head[^>]*>/i)[0].length;
  return html.slice(0,cut)+guard.replace("OFF","0")+html.slice(cut);
 }
+// gives a page a real try in a hidden box: does it crash, is it blank, do the buttons do anything?
+const TEST_JS=`<script>(function(){function pix(){var s="";document.querySelectorAll("canvas").forEach(function(c){try{var x=c.getContext("2d"),d=x&&c.width&&c.height?x.getImageData(0,0,c.width,c.height).data:null,h=0,v=new Set();if(d)for(var i=0;i<d.length;i+=4*Math.max(1,Math.floor(d.length/16000))){h=(h*31+d[i]+d[i+1]*3+d[i+2]*7+d[i+3])|0;if(v.size<6)v.add(d[i]+","+d[i+1]+","+d[i+2]+","+d[i+3])}s+=h+":"+v.size+";"}catch(e){s+="webgl:9;"}});return s}
+var ch=0;function go(){new MutationObserver(function(m){ch+=m.length}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,characterData:true});
+var p0=pix(),txt=(document.body.innerText||"").trim().length,els=document.body.querySelectorAll("*:not(script):not(style)").length,cv=document.querySelectorAll("canvas").length;
+var bs=[].slice.call(document.querySelectorAll("button,[onclick],input[type=button],input[type=submit]")).filter(function(b){return b.offsetWidth&&!b.disabled}).slice(0,6);ch=0;
+bs.forEach(function(b,i){setTimeout(function(){try{b.click()}catch(e){}},i*120)});
+setTimeout(function(){["ArrowRight","ArrowUp"," ","Enter","w","d"].forEach(function(k){["keydown","keyup"].forEach(function(t){var e=new KeyboardEvent(t,{key:k,code:k===" "?"Space":k.length===1?"Key"+k.toUpperCase():k,bubbles:true});(document.activeElement||document.body).dispatchEvent(e)})});var c=document.querySelector("canvas");if(c){var r=c.getBoundingClientRect(),o={bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2};["pointerdown","mousedown","pointerup","mouseup","click"].forEach(function(t){c.dispatchEvent(new MouseEvent(t,o))})}},800);
+setTimeout(function(){var p1=pix();parent.postMessage({orthosieTest:{text:txt,els:els,canvas:cv,painted:!cv||/:(?:[2-9])/.test(p1)||/:(?:[2-9])/.test(p0),buttons:bs.length,moved:ch>0||p0!==p1}},"*")},1900)}
+if(document.readyState==="complete")setTimeout(go,700);else addEventListener("load",function(){setTimeout(go,700)})})()<\/script>`;
+function testPage(html){
+ if(/while\s*\(\s*(true|1|!0)\s*\)\s*\{(?:(?!\bbreak\b|\bawait\b|\byield\b|\breturn\b)[\s\S]){0,400}\}/.test(html))return Promise.resolve(["There is an endless loop (while true) that would freeze the page. Use requestAnimationFrame or setInterval instead."]);
+ return new Promise(ok=>{
+  const f=document.createElement("iframe"),errs=[];let end=0;
+  const done=t=>{if(end)return;end=1;clearTimeout(kill);removeEventListener("message",on);f.remove();
+   const p=[...new Set(errs)].slice(0,4).map(x=>"JavaScript error: "+x);
+   if(!t){if(!p.length)p.push("The page never finished loading or froze.")}
+   else{if(!t.canvas&&t.text<3&&t.els<4)p.push("The page is blank: nothing shows up on the screen.");if(!t.painted&&t.text<40)p.push("The canvas stays empty: nothing is drawn, even after pressing the buttons and keys.");if(!p.length&&t.buttons&&!t.moved)p.push("Pressing the buttons does nothing at all.")}
+   ok(p)};
+  const on=e=>{if(e.source!==f.contentWindow)return;if(typeof e.data?.orthosieRun==="string")errs.push(e.data.orthosieRun.slice(0,200));else if(e.data?.orthosieTest)done(e.data.orthosieTest)};
+  addEventListener("message",on);const kill=setTimeout(()=>done(null),9000);
+  f.setAttribute("sandbox","allow-scripts");f.setAttribute("aria-hidden","true");f.tabIndex=-1;f.style.cssText="position:fixed;left:0;top:0;width:900px;height:650px;border:0;opacity:.01;pointer-events:none;z-index:-1";
+  f.srcdoc=runDoc(html).replace(/(<\/body>|$)/i,()=>TEST_JS+"</body>");document.body.appendChild(f);
+ });
+}
+// every page made in this chat, oldest first (for going back to an earlier version)
+const pageVersions=()=>(cur?.messages||[]).filter(m=>m.role==="assistant").flatMap(m=>[...String(m.content||"").matchAll(/```html[^\n]*\n([\s\S]*?)```/gi)].map(x=>x[1].replace(/\n$/,""))).filter(c=>c.length>200);
+let runAt=-1,picked=null;
+function runBar(){
+ const v=pageVersions();runAt=v.lastIndexOf(runCode.replace(/\n$/,""));const many=v.length>1&&runAt>=0;
+ $("#runVer").hidden=!many;if(many)$("#runVerN").textContent=`Version ${runAt+1} of ${v.length}`;$("#runPrev").disabled=runAt<1;$("#runNext").disabled=runAt>=v.length-1;$("#runAsk").hidden=!cur;
+}
 function openRun(html){
- runCode=html;if(artOpen)artOpen=null;$("#artPanel").hidden=true;$("#brPanel").hidden=true;
+ runCode=html;setPicked(null);if(artOpen)artOpen=null;$("#artPanel").hidden=true;$("#brPanel").hidden=true;
  $("#runPanel").hidden=false;document.body.classList.add("artopen");$("#runErr").hidden=true;
  const old=$("#runBox iframe");old?.remove();
- const f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.title="Your page running";f.srcdoc=runDoc(html);$("#runBox").appendChild(f);f.onload=()=>f.focus();
+ const f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.title="Your page running";f.srcdoc=runDoc(html);$("#runBox").appendChild(f);f.onload=()=>f.focus();runBar();
 }
+function setPicked(p){picked=p;$("#runPick").classList.toggle("on",!!p);$("#runWhat").placeholder=p?`Change ${p.label}…`:"Tell Phobos what to change"}
+$("#runPick").onclick=()=>{if(picked){setPicked(null);return}$("#runBox iframe")?.contentWindow.postMessage({orthosiePick:1},"*");toast("Tap the thing you want to change")};
+$("#runPrev").onclick=()=>{const v=pageVersions();if(runAt>0)openRun(v[runAt-1])};
+$("#runNext").onclick=()=>{const v=pageVersions();if(runAt<v.length-1)openRun(v[runAt+1])};
+$("#runAsk").onsubmit=e=>{e.preventDefault();const t=$("#runWhat").value.trim();if(!t)return;if(busy){toast("Wait for Phobos to finish");return}
+ const p=picked,old=runAt>=0&&runAt<pageVersions().length-1;$("#runWhat").value="";setPicked(null);if(innerWidth<=820)closeRun();
+ send(`Change the page you made: ${t}${p?`\nThis is about this part of the page: ${p.html}`:""}\nKeep everything else working the same and give me the whole updated html file.${old?`\nStart from this version:\n\`\`\`html\n${runCode}\n\`\`\``:""}`,{label:p?`Change ${p.label}: ${t}`:t})};
+$("#runShare").onclick=async()=>{try{
+  const link=location.origin+location.pathname+"#play="+await pack({h:runCode});if(link.length>60000){toast("This one is too big for a link. Use Download instead.");return}
+  await navigator.clipboard.writeText(link);toast("Link copied! Anyone can open it and play")}catch{toast("Couldn't make the link")}};
+// somebody opened a shared game: ask first, then run it in the locked box
+setTimeout(async()=>{const m=location.hash.match(/^#play=([\w-]+)/);if(!m)return;history.replaceState(null,"",location.pathname);let h="";try{h=String((await unpack(m[1])).h||"")}catch{}
+ if(!h){toast("That link is broken");return}
+ const o=document.createElement("div");o.id="playOv";o.innerHTML=`<div class="plc"><svg><use href="#logo"/></svg><h2>Someone made this with Orthosie</h2><p>It runs in a locked box, so it can't see your chats or files. Never type a password or private info into it.</p><button type="button" class="btn pri" data-plgo>Open it</button><button type="button" class="btn" data-plno>No thanks</button></div>`;document.body.appendChild(o);
+ o.onclick=e=>{if(e.target.closest("[data-plno],[data-plx]")){o.remove();return}if(!e.target.closest("[data-plgo]"))return;
+  o.innerHTML=`<div class="plb"><svg><use href="#logo"/></svg><b>Made with Orthosie by someone else</b><button type="button" class="btn pri" data-plx>Make your own</button></div>`;const f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.title="Shared page";f.srcdoc=runDoc(h);o.appendChild(f);f.onload=()=>f.focus()}},0);
 function closeRun(){$("#runPanel").hidden=true;$("#runBox iframe")?.remove();document.body.classList.remove("artopen")}
 // puts separate css and js blocks from the same answer into the page
 function gatherPage(btn){
@@ -898,7 +979,9 @@ document.addEventListener("click",e=>{
  const r=e.target.closest("[data-coderun]");if(r){openRun(gatherPage(r));return}
  const d=e.target.closest("[data-svgdl]");if(d)svgDownload(d.closest("figure").querySelector("img"));
 });
-window.addEventListener("message",e=>{const f=$("#runBox iframe");if(!f||e.source!==f.contentWindow||typeof e.data?.orthosieRun!=="string")return;$("#runErr").hidden=false;$("#runErr span").textContent=e.data.orthosieRun.slice(0,200)});
+window.addEventListener("message",e=>{const f=$("#runBox iframe");if(!f||e.source!==f.contentWindow)return;
+ if(e.data?.orthosiePicked){const d=e.data.orthosiePicked,tag=String(d.tag||"part").slice(0,20),tx=String(d.text||"").replace(/\s+/g," ").trim().slice(0,24);setPicked({label:tx?`"${tx}"`:`this ${tag}`,html:String(d.html||"").slice(0,400)+(tag==="canvas"?` (they tapped the canvas at about x=${Math.round(+d.x||0)}, y=${Math.round(+d.y||0)})`:"")});$("#runWhat").focus();return}
+ if(typeof e.data?.orthosieRun!=="string")return;$("#runErr").hidden=false;$("#runErr span").textContent=e.data.orthosieRun.slice(0,200)});
 $("#runClose").onclick=closeRun;$("#runAgain").onclick=()=>openRun(runCode);
 $("#runFix").onclick=()=>{if(busy){toast("Wait for Phobos to finish");return}const er=$("#runErr span").textContent;closeRun();send(`I ran your page and got this error: ${er}\nFix it and give me the whole corrected file.`)};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#runPanel").hidden)closeRun()});
@@ -952,6 +1035,8 @@ function checkCode(content){
 }
 // old Roblox commands are swapped for the modern ones automatically
 const modernLua=t=>t.replace(FENCE_RE,(m,l,c)=>/^\s*(lua|luau|roblox)\b/i.test(l)&&/game[:.]|workspace|script\.|Instance/.test(c)&&!/function\s+(wait|spawn|delay)\b/.test(c)?"```"+l+"\n"+c.replace(/(?<![\w.:"'])(wait|spawn|delay)\(/g,"task.$1(")+"```":m);
+// one small line under the answer while the page is being tested
+function buildStep(t){const m=cur?.messages[cur.messages.length-1];if(!m)return;m.step=t;renderChat()}
 // finishes answers that were cut off in the middle of code, and repairs code that doesn't work
 async function finishCode(raw,msgs,show){
  let out=raw,note=null;const mode0=curMode,fences=t=>(t.match(/```/g)||[]).length;
@@ -974,8 +1059,20 @@ async function finishCode(raw,msgs,show){
    if(!checkCode(neu).bad.length){out=out.replace(b.full,()=>neu);fixed++}
   }
  }
+ // run web pages for real, and let Phobos fix what breaks (up to 2 rounds)
+ const pg=[...out.matchAll(/```(html[^\n]*)\n([\s\S]*?)```/gi)].pop();let ran=0,left="";
+ if(pg&&pg[2].length>300&&!curProvider&&!/<(link|script)[^>]+(href|src)=["'](?!https?:|data:|#)/i.test(pg[2])){
+  let code=pg[2],block=pg[0];buildStep("Testing it");let p=await testPage(code);ran=1;
+  for(let k=0;k<2&&p.length;k++){
+   buildStep("Found a problem, fixing it");let r="";curMode="pro";
+   try{await streamChat([{role:"system",content:"You repair web pages. The page was really run in a browser and these problems were seen. Find the true cause, fix it, change nothing else and keep every feature. Reply with ONLY the complete corrected html file in one ```html code block."},{role:"user",content:`Problems seen:\n- ${p.join("\n- ")}\n\n${"```"}html\n${code}${"```"}`}],x=>{r=x},()=>{})}catch{break}
+   const m=clean(r).match(/```[^\n`]*\n([\s\S]*?)```/);if(!m||m[1].length<code.length*.5||checkCode("```html\n"+m[1]+"```").bad.length)continue;
+   buildStep("Testing it again");const p2=await testPage(m[1]);if(p2.length<p.length||(p2.length===p.length&&p2[0]!==p[0])){const nb="```"+pg[1]+"\n"+m[1]+"```";out=out.replace(block,()=>nb);block=nb;code=m[1];p=p2;if(!p2.length)fixed++}
+  }
+  left=p[0]||"";buildStep("");
+ }
  curMode=mode0;
- if(seen)note={ok:bad.length===fixed,fixed,why:bad.length>fixed?bad[bad.length-1].why:""};
+ if(seen||ran)note={ok:bad.length<=fixed&&!left,fixed,ran:ran&&!left,why:left||(bad.length>fixed?bad[bad.length-1].why:"")};
  return {out,note};
 }
 // ================= artifacts: big results open in a side panel =================
@@ -1114,12 +1211,19 @@ function clean(t){
 // ================= talking to Phobos (Pollinations) =================
 // first questions with normal settings can reuse an answer someone else already got (saves daily power)
 let cacheOK=false;
+// new memes the brain is too old to know (checked December 2026). Only sent when somebody asks about them.
+const CULTURE=[
+ [/in this town|huss/i,"\"In this town\" / \"huss huss huss\": a meme from November 2026. It started with a Roblox-style animation by TikToker @larpniverse where everyone in town goes out partying except one kid, who stays home practicing basketball and breathing \"huss, huss, huss\". People copy it to joke about working hard while others have fun. There are also story videos that open with \"In this town\" and one strange rule everybody must follow."],
+ [/adam voice|adam ai|voice.{0,20}\badam\b/i,"The \"Adam voice\": the best known AI narrator voice, made by ElevenLabs. It is the deep, serious voice heard in thousands of story, fact and Reddit-style short videos."],
+ [/\bpogo\b|\bforget\b.{0,30}\b(song|music|meme|trend|sound|audio)\b|\b(song|music|meme|trend|sound|audio)\b.{0,30}\bforget\b/i,"\"Forget\" by Pogo: a song by an artist who builds music from tiny pieces of films. A slowed version went viral in animation memes around 2022, and it blew up again in 2026 because people mishear the chopped words as asking for a hamburger."]
+];
+const cultureNote=t=>{const h=CULTURE.filter(x=>x[0].test(t));return h.length?"\n\nBACKGROUND ON WHAT THEY MENTIONED (checked facts, use naturally):\n- "+h.map(x=>x[1]).join("\n- "):""};
 const NO_CACHE_RE=/\b(today|tonight|now|current|currently|latest|newest|news|weather|score|price|this week|this year|yesterday|tomorrow|my |me |i |i'm|i am|random|joke|surprise|story|poem|rap|song|again|another)\b/i;
 function streamOnce(msgs,onText,attempt){
  return new Promise((resolve,reject)=>{
   const ctrl=new AbortController();let raw="",all="",done=false,idle;
   const finish=err=>{if(done)return;done=true;clearTimeout(idle);stopFn=null;if(err){if(raw)err.partial=raw;reject(err)}else resolve(raw)};
-  const bump=()=>{clearTimeout(idle);idle=setTimeout(()=>{ctrl.abort();finish(Object.assign(new Error("timeout"),{kind:"timeout"}))},raw?30000:40000)};
+  const bump=()=>{clearTimeout(idle);idle=setTimeout(()=>{ctrl.abort();finish(Object.assign(new Error("timeout"),{kind:"timeout"}))},raw?25000:30000)};
   stopFn=()=>{ctrl.abort();finish(Object.assign(new Error("stopped"),{kind:"stopped"}))};
   bump();
   (async()=>{
@@ -1129,7 +1233,7 @@ function streamOnce(msgs,onText,attempt){
     else if(KEY)headers.Authorization="Bearer "+KEY;
     else if(OWN&&sess())headers.Authorization="Bearer "+sess();
     const r=P?await fetch(P.base+"/chat/completions",{method:"POST",headers,signal:ctrl.signal,body:JSON.stringify({model:P.model,messages:msgs,stream:true})}):await fetch(TEXT_API,{method:"POST",headers,signal:ctrl.signal,
-     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:curMode,messages:msgs,stream:true,...(cacheOK&&OWN?{cache:1}:{}),...(OWN?{max_tokens:curMode==="pro"||curMode==="code"?4000:curMode==="deep"?3200:curMode==="lite"?(model().short?500:900):1100}:{})})});
+     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:curMode,messages:msgs,stream:true,...(cacheOK&&OWN?{cache:1}:{}),...(OWN?{max_tokens:curMode==="pro"||curMode==="code"?4000:curMode==="deep"?4000:curMode==="lite"?(model().short?500:900):1100}:{})})});
     if(r.status===402||r.status===429){
      let wait=0,txt="";try{txt=await r.text();const m=txt.match(/Retry after (\d+)s/i);if(m)wait=+m[1]}catch{}
      if(/chat_user_limit/.test(txt))return finish(Object.assign(new Error("userlimit"),{kind:"userlimit"}));
@@ -1175,12 +1279,12 @@ async function streamChat(msgs,onText,onWait){
  if(gap>1000)await waitFor(gap/1000,onWait);
  // Keeps trying for up to about 3 minutes before giving up, so "busy" errors are rare.
  const started=Date.now();let last;
- for(let a=0;a<8;a++){
+ for(let a=0;a<3;a++){
   try{const out=await streamOnce(msgs,onText,a);lastAnswerAt=Date.now();return out}
   catch(e){
    last=e;if(e.kind==="stopped"||e.kind==="daily"||e.kind==="userlimit"||e.kind==="provider"||e.partial||e.kind==="offline"&&!navigator.onLine)throw e;
-   if(Date.now()-started>180000)break;
-   let wait=e.kind==="cooldown"?Math.min(e.wait||46,90)+1:e.kind==="busy"?(KEY||OWN?4:46):[3,5,8,12,15,20,25][Math.min(a,6)];
+   if(a===2||Date.now()-started>40000)break;
+   let wait=e.kind==="cooldown"?Math.min(e.wait||46,90)+1:e.kind==="busy"?(KEY||OWN?3:46):a+1;
    await waitFor(wait,onWait);
   }
  }
@@ -1344,9 +1448,9 @@ async function makeImage(prompt,ctl,tier,shape){
  const IMG_GAP=OWN_IMG||KEY?0:46000,gap=IMG_GAP-(Date.now()-lastImageAt);
  if(gap>1000)await pause(gap/1000,ctl);
  let cooldowns=0,safeRetry=false;
- for(let a=0;a<4;a++){
+ for(let a=0;a<2;a++){
   const ctrl=new AbortController();let timer;
-  const guard=new Promise((_,rej)=>{const stop=()=>{ctrl.abort();rej(Object.assign(new Error("stopped"),{kind:"stopped"}))};if(ctl)ctl.stop=stop;else stopFn=stop;timer=setTimeout(()=>{ctrl.abort();rej(Object.assign(new Error("timeout"),{kind:"timeout"}))},tier==="max"?150000:90000)});
+  const guard=new Promise((_,rej)=>{const stop=()=>{ctrl.abort();rej(Object.assign(new Error("stopped"),{kind:"stopped"}))};if(ctl)ctl.stop=stop;else stopFn=stop;timer=setTimeout(()=>{ctrl.abort();rej(Object.assign(new Error("timeout"),{kind:"timeout"}))},tier==="max"?120000:45000)});
   guard.catch(()=>{});
   const job=(async()=>{
    const [w,h]=SIZES[shape||S.imgSize]||SIZES.square;
@@ -1377,7 +1481,7 @@ async function makeImage(prompt,ctl,tier,shape){
    if(e.kind==="stopped"||e.kind==="daily"||e.kind==="blocked"||e.kind==="edit")throw e;
    clearTimeout(timer);
    if(e.kind==="cooldown"&&cooldowns<2&&e.wait<=120){cooldowns++;a--;await pause(e.wait+1,ctl);continue}
-   if(a===3)throw e.kind?e:Object.assign(e,{kind:"offline"});
+   if(a===1)throw e.kind?e:Object.assign(e,{kind:"offline"});
    await pause(e.kind==="busy"?(KEY||OWN_IMG?5:46):OWN_IMG?1:3,ctl);
   }
   finally{clearTimeout(timer);if(!ctl)stopFn=null}
@@ -1677,6 +1781,7 @@ async function send(text,opt={}){
   }
   else if(tool==="image"){
    const p=imgPrompt||cleanImgPrompt(text),tier=imgTier(p);
+   if(/\b(allah|prophet\s+(muhammad|mohamm?[ae]d|muhammed)|(muhammad|mohamm?[ae]d|muhammed)\s*(\(?(pbuh|saw|sallallahu)|the prophet)|the prophet)\b/i.test(p))throw Object.assign(new Error("I don't draw the Prophet Muhammad, out of respect. I can make beautiful Arabic-style patterns, a mosque at sunrise, or the city of Medina instead."),{kind:"edit"});
    need(imgCost(p));
    const t0=Date.now();let label="";const say=l=>{label=l;bot.status=l;paintLast(bot)};
    const tick=setInterval(()=>{if(!busy||!bot.status){clearInterval(tick);return}const sec=Math.round((Date.now()-t0)/1000);if(sec>=3){bot.status=label+" · "+sec+"s";paintLast(bot)}},1000);
@@ -1731,7 +1836,7 @@ async function send(text,opt={}){
     }catch{}
     bot.status=stepFor(text,m,true);paintLast(bot);
    }
-   else if(link&&OWN_IMG&&!/github\.io\/orthosie-ai/.test(link)){
+   else if(link&&OWN_IMG&&!/github\.io\/orthosie-ai|orthosie\.pages\.dev/.test(link)){
     bot.status="Reading the page";paintLast(bot);
     try{
      const pg=await withTimeout(fetch(`${OWN_IMG}/read?url=${encodeURIComponent(link)}`).then(r=>r.json()),12000);
@@ -1746,7 +1851,7 @@ async function send(text,opt={}){
    if(calc.length)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n(Exact calculator results you can trust: "+calc.join("; ")+". Use these numbers; show the steps but make sure your final answer matches.)"};
    // the latest photos go along as real images for the vision model
    if(hasImg){const pics=IMG_CACHE.get(cur.messages[cur.messages.length-2].imgKey);const L=history.length-1;history[L]={role:"user",content:[{type:"text",text:history[L].content},...pics.map(u=>({type:"image_url",image_url:{url:u}}))]}}
-   const sys=systemPrompt(m,text)+mathFacts(text)+chatSummaryNote()+(RBX_ERR_RE.test(text)?RBX_ERR_NOTE+rbxHints(text):"")+(KIT_RE.test(text)?KIT_NOTE:"")+(opt.voice?VOICE_NOTE+(vStyle().note?"\nVOICE STYLE: "+vStyle().note:"")+(EMO[S.vEmo]?"\nEMOTION: "+EMO[S.vEmo]:""):"")+chatRules(cur)+vaultContext(text)+(history.length<=3?exampleNote(text):"");
+   const sys=systemPrompt(m,text)+mathFacts(text)+cultureNote(text)+chatSummaryNote()+(RBX_ERR_RE.test(text)?RBX_ERR_NOTE+rbxHints(text):"")+(KIT_RE.test(text)?KIT_NOTE:"")+(opt.voice?VOICE_NOTE+(vStyle().note?"\nVOICE STYLE: "+vStyle().note:"")+(EMO[S.vEmo]?"\nEMOTION: "+EMO[S.vEmo]:""):"")+chatRules(cur)+vaultContext(text)+(history.length<=3?exampleNote(text):"");
    typeReset(bot);
    const show=raw=>{if(bot.thinking&&!bot.thinkEnd)bot.thinkEnd=Date.now();bot.status="";rawOut=raw;bot.content=clean(hideDraw(raw));typeTo(bot);voiceTap?.(bot.content)};
    if(agent().team&&!opt.voice){
@@ -1773,7 +1878,7 @@ async function send(text,opt={}){
     thinkSink=t=>{bot.thinking=((bot.thinking||"")+t).slice(-20000);if(!bot.content){bot.status=(CODE_Q.test(text)?"Planning the code":/\d\s*[+*\/x^=-]|solve|equation/i.test(text)?"Solving":"Thinking")+(Date.now()-tStart>2000?" · "+Math.round((Date.now()-tStart)/1000)+"s":"");paintLast(bot)}};
     cacheOK=!opt.fresh&&history.length===1&&!web&&!link&&!hist[0]?.fileText&&typeof history[0].content==="string"&&!opt.voice&&!NO_CACHE_RE.test(text)&&!S.custom.trim()&&!(S.memoryOn!==false&&memories.length);
     try{await streamChat([{role:"system",content:sys},...history],show,()=>{})}finally{thinkSink=null;cacheOK=false}
-    if(rawOut.includes("```")&&!opt.voice){try{const f=await finishCode(rawOut,[{role:"system",content:sys},...history],show);if(f.out!==rawOut)show(f.out);bot.codeNote=f.note}catch{}}
+    if(rawOut.includes("```")&&!opt.voice){try{const f=await finishCode(rawOut,[{role:"system",content:sys},...history],show);if(f.out!==rawOut)show(f.out);bot.codeNote=f.note;if(f.note?.ran&&innerWidth>820&&!document.hidden){const v=clean(f.out).match(/```html[^\n]*\n([\s\S]*?)```/i);if(v)setTimeout(()=>{if(cur?.messages.includes(bot))openRun(v[1].replace(/\n$/,""))},400)}}catch{}finally{delete bot.step}}
     if(bot.thinking){bot.thinkSecs=Math.max(1,Math.round((bot.thinkEnd||Date.now())-tStart)/1000|0);delete bot.thinking;delete bot.thinkEnd}
    }
    await typeDone();TYPE.bot=null;
@@ -2251,7 +2356,7 @@ renderTwo();
 
 
 // ================= live steps: one short line that says what Phobos is doing (never searches, sites or private thoughts) =================
-const STEP_ICON=[[/search/i,"search"],[/read|page/i,"globe"],[/compar|check|verif/i,"shield"],[/code|build/i,"code"],[/draw|pictur|paint|image/i,"image"],[/video|scene/i,"image"],[/writ|final/i,"pen"]];
+const STEP_ICON=[[/search/i,"search"],[/read|page/i,"globe"],[/compar|check|verif|test/i,"shield"],[/fix|problem/i,"code"],[/code|build/i,"code"],[/draw|pictur|paint|image/i,"image"],[/video|scene/i,"image"],[/writ|final/i,"pen"]];
 function stepHTML(st){
  const m=String(st).match(/^(.*?)(?: · (\d+s))?$/),l=m[1],ic=(STEP_ICON.find(x=>x[0].test(l))||[0,"spark"])[1];
  return `<span class="stp"><svg aria-hidden="true"><use href="#i-${ic}"/></svg><span class="shimmer">${esc(l)}</span>${m[2]?`<small>${m[2]}</small>`:""}</span>`;
@@ -2269,11 +2374,15 @@ function msgHTML(m,i,last){
  const vplan=m.vplan&&!m.status?`<details class="vplan"><summary>🎬 Production plan</summary><div class="vpmeta">${m.vplan.look?`<div><b>Look</b> ${esc(m.vplan.look)}</div>`:""}${m.vplan.world?`<div><b>World</b> ${esc(m.vplan.world)}</div>`:""}<div><b>Mood</b> ${esc(m.vplan.mood||"")} · cuts on the beat every ${m.vplan.sec}s${m.vplan.fx&&m.vplan.fx!=="none"?` · ${esc(m.vplan.fx)}`:""}</div></div><ol>${m.vplan.scenes.map(x=>`<li><span class="vpc">${esc(x.c)}${x.l?` · ${esc(x.l)}`:""}</span>${x.t?`<b>“${esc(x.t)}”</b>`:""}<small>${esc(x.p)}</small></li>`).join("")}</ol></details>`:"";
  const img=m.video&&m.videoId&&VID_URLS.get(m.videoId)!==m.video&&!m.vidDead?(wakeVideo(m),`<figure class="gen vid"><div class="shimmer">Loading video…</div></figure>`):m.video&&m.video.startsWith("blob:")&&!m.vidDead?`<figure class="gen vid"><video src="${esc(m.video)}" controls playsinline loop></video><a class="btn" href="${esc(m.video)}" download="${esc(m.videoName||"orthosie-video")}.${m.videoExt||"webm"}">⬇ Download video</a></figure>`:okImg?`<figure class="gen"><img src="${esc(m.image)}" alt="${esc(m.alt||"Image made by Phobos")}"></figure>`:m.imgGone?`<p class="status">(This image was removed to save space.)</p>`:"";
  const ib=(attr,icon,label)=>`<button ${attr} class="ib" title="${label}" aria-label="${label}"><svg><use href="#i-${icon}"/></svg></button>`;
- const acts=live?"":`<div class="acts">${ib(`data-copy="${i}"`,"copy","Copy")}${"speechSynthesis" in window||OWN_IMG?ib(`data-speak="${i}"`,"speaker","Read aloud"):""}${m.ai&&!m.status?ib(`data-shareans="${i}"`,"share","Share"):""}${m.ai&&last&&!m.status&&!m.image&&!m.video&&(m.content||"").length>120?ib(`data-improve="${i}"`,"spark","Improve this answer"):""}${m.ai&&!last?ib(`data-branch="${i}"`,"branch","Branch from here"):""}${m.ai&&!m.status&&OWN?ib(`data-down="${i}"${m.down?" disabled":""}`,"down2",m.down?"Reported, thank you":"Bad answer"):""}${m.ai&&!m.image?ib(`data-factcheck="${i}"`,"shield","Fact check")+ib(`data-vaultsave="${i}"`,"bookmark","Save to vault"):""}${okImg?`<a class="ib" href="${esc(m.image)}" download="orthosie-image.${String(m.image).startsWith("data:image/png")?"png":"jpg"}" title="Download" aria-label="Download"><svg><use href="#i-dl"/></svg></a>`:""}${okImg?ib(`data-editimg="${i}"`,"pen","Edit this picture")+ib(`data-imgfx="bg:${i}"`,"scissors","Remove background")+ib(`data-imgfx="sharp:${i}"`,"spark","Make sharper")+ib(`data-img2vid="${i}"`,"image","Turn into a video"):""}${last?ib("data-retry","redo",okImg?"New version":"Retry"):""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(HW_RE.test(cur?.messages[i-1]?.content||"")&&!/roblox|script|code|kit|luau|python|game/i.test(cur?.messages[i-1]?.content||"")?HW_FUPS:[]).concat(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
+ const isAns=m.ai&&!m.status,more=[isAns&&("speechSynthesis" in window||OWN_IMG)?ib(`data-speak="${i}"`,"speaker","Read aloud"):"",isAns?ib(`data-shareans="${i}"`,"share","Share"):"",
+  isAns&&last&&!m.image&&!m.video&&(m.content||"").length>120?ib(`data-improve="${i}"`,"spark","Improve this answer"):"",m.ai&&!last?ib(`data-branch="${i}"`,"branch","Branch from here"):"",
+  m.ai&&!m.image?ib(`data-factcheck="${i}"`,"shield","Fact check")+ib(`data-vaultsave="${i}"`,"bookmark","Save to vault"):"",
+  okImg?ib(`data-imgfx="bg:${i}"`,"scissors","Remove background")+ib(`data-imgfx="sharp:${i}"`,"spark","Make sharper")+ib(`data-img2vid="${i}"`,"image","Turn into a video"):""].join("");
+ const acts=live?"":`<div class="acts">${ib(`data-copy="${i}"`,"copy","Copy")}${okImg?`<a class="ib" href="${esc(m.image)}" download="orthosie-image.${String(m.image).startsWith("data:image/png")?"png":"jpg"}" title="Download" aria-label="Download"><svg><use href="#i-dl"/></svg></a>`+ib(`data-editimg="${i}"`,"pen","Edit this picture"):""}${last?ib("data-retry","redo",okImg?"New version":"Retry"):""}${isAns&&OWN?ib(`data-down="${i}"${m.down?" disabled":""}`,"down2",m.down?"Reported, thank you":"Bad answer"):""}${more?ib('data-moreacts aria-expanded="false"',"dots","More")+`<span class="xa">${more}</span>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(HW_RE.test(cur?.messages[i-1]?.content||"")&&!/roblox|script|code|kit|luau|python|game/i.test(cur?.messages[i-1]?.content||"")?HW_FUPS:[]).concat(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).slice(0,3).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
  const teamHTML=m.team?.length&&!m.status?`<details class="teamlog"><summary>How the team worked (${m.team.length} steps)</summary>${m.team.map(t=>`<div><b>${esc(t.who)}</b><p>${esc(t.text).slice(0,900)}</p></div>`).join("")}</details>`:"";
  const think=m.thinkSecs>2&&!m.status&&S.showThink!==false?`<div class="thought">Thought for ${m.thinkSecs} seconds</div>`:"";
  const drawing=m.drawing?`<div class="drawph"><span class="shimmer">Drawing a picture for you…</span></div>`:"";
- return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${think}${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}" dir="auto">${body}</div>${m.imgTop?"":img}${vplan}${m.imgTop?"":drawing}${!live&&!m.status&&projectFiles(m.content).size>1?`<button type="button" class="btn projzip" data-projzip="${i}"><svg class="i"><use href="#i-dl"/></svg>Download project (${projectFiles(m.content).size} files)</button>`:""}${m.codeNote&&!m.status?`<div class="cnote${m.codeNote.ok?"":" bad"}"><svg class="i"><use href="#i-${m.codeNote.ok?"check":"shield"}"/></svg>${m.codeNote.ok?(m.codeNote.fixed?`Code checked: found and fixed ${m.codeNote.fixed} mistake${m.codeNote.fixed>1?"s":""}`:"Code checked: no typing mistakes found"):`Check this code: ${esc(m.codeNote.why)}`}</div>`:""}${m.status?"":sourcesHTML(m.sources)}${teamHTML}${acts}</div></div>`;
+ return `<div class="msg ai"><svg><use href="#logo"/></svg><div class="body">${think}${m.imgTop?img+drawing:""}<div class="bub${live?" typing":""}" dir="auto">${body}</div>${m.imgTop?"":img}${vplan}${m.imgTop?"":drawing}${m.step&&live?`<div class="bstep">${stepHTML(m.step)}</div>`:""}${!live&&!m.status&&projectFiles(m.content).size>1?`<button type="button" class="btn projzip" data-projzip="${i}"><svg class="i"><use href="#i-dl"/></svg>Download project (${projectFiles(m.content).size} files)</button>`:""}${m.codeNote&&!m.status?`<div class="cnote${m.codeNote.ok?"":" bad"}"><svg class="i"><use href="#i-${m.codeNote.ok?"check":"shield"}"/></svg>${m.codeNote.ok?(m.codeNote.fixed?`Code checked: found and fixed ${m.codeNote.fixed} mistake${m.codeNote.fixed>1?"s":""}${m.codeNote.ran?", and it runs":""}`:m.codeNote.ran?"Tested: it runs without errors":"Code checked: no typing mistakes found"):`Check this code: ${esc(m.codeNote.why)}`}</div>`:""}${m.status?"":sourcesHTML(m.sources)}${teamHTML}${acts}</div></div>`;
 }
 const SHOW_N=new WeakMap();
 const SUG_ICON=[[/image/i,"image"],[/roblox|code/i,"code"],[/homework|explain|learn/i,"bookmark"],[/story|write/i,"pen"],[/plan/i,"flag"]];
@@ -2359,12 +2468,12 @@ function paintLast(m){
 function renderPicker(){
  const m=model();
  $("#pick").innerHTML=`${esc(m.name)}<svg class="i" style="width:16px;height:16px;color:var(--mute)"><use href="#i-down"/></svg>`;
- const _opt=x=>`<button class="opt${x.id===m.id?" on":""}" data-model="${x.id}" role="menuitem"><div><b>${esc(x.name)}${x.isNew?'<i class="tag" style="display:inline-block;font-style:normal">NEW</i>':""}</b><span>${esc(x.desc)} ${x.cost} credit${x.cost===1?"":"s"} per message.</span></div><svg class="i ck"><use href="#i-check"/></svg></button>`;$("#pop").innerHTML=MODELS.filter(x=>!x.old).map(_opt).join("")+`<div class="optsec">Older models</div>`+MODELS.filter(x=>x.old).map(_opt).join("");
+ const _opt=x=>`<button class="opt${x.id===m.id?" on":""}" data-model="${x.id}" role="menuitem"><div><b>${esc(x.name)}${x.isNew?'<i class="tag" style="display:inline-block;font-style:normal">NEW</i>':""}</b><span>${esc(x.desc)} ${x.cost} credit${x.cost===1?"":"s"} per message.</span></div><svg class="i ck"><use href="#i-check"/></svg></button>`;{const main=x=>!x.old&&x.id!=="phobos-code",rest=MODELS.filter(x=>!main(x));$("#pop").innerHTML=MODELS.filter(main).map(_opt).join("")+`<details class="morem"${rest.some(x=>x.id===m.id)?" open":""}><summary>More models</summary>${rest.map(_opt).join("")}</details>`}
 }
 const initials=n=>esc(String(n||"?").trim().split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase());
 const planName=()=>(PLANS.find(p=>p.id===(user?.plan||"free"))||PLANS[0]).name;
 function renderAccount(){
- $("#acct").innerHTML=user?`<button class="sbtn acct" data-open="settings"><span class="av">${initials(user.name)}</span><span>${esc(user.name)}<small>${esc(planName())}</small></span></button>`:"";
+ $("#acct").innerHTML=user?`<button class="sbtn acct" data-acctmenu aria-expanded="false"><span class="av">${initials(user.name)}</span><span>${esc(user.name)}<small>${esc(planName())}</small></span></button>`:`<button class="sbtn acct" data-acctmenu aria-expanded="false"><svg class="i"><use href="#i-gear"/></svg><span>Menu</span></button>`;
  $("#topAuth").innerHTML=user?"":`<button class="btn" data-auth="login">Log in</button><button class="btn pri" data-auth="signup">Sign up</button>`;
  $("#adminBtn").hidden=!admin.unlocked;
  const b=CONFIG.announcement||admin.banner;$("#banner").hidden=!b;$("#banner").textContent=b||"";
@@ -2373,7 +2482,7 @@ function renderAccount(){
 function renderAll(){renderList();renderAccount();renderPicker();renderChat()}
 
 // ================= input =================
-function grow(){const t=$("#input");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,220)+"px";if(!busy)$("#send").disabled=!t.value.trim()&&!(typeof pending!=="undefined"&&pending.length)}
+function grow(){const t=$("#input");t.style.height="";if(t.value&&t.clientWidth>120){t.style.height="auto";t.style.height=Math.min(t.scrollHeight,220)+"px"}if(!busy)$("#send").disabled=!t.value.trim()&&!(typeof pending!=="undefined"&&pending.length)}
 function setBusy(v){
  busy=v;const b=$("#send");
  b.innerHTML=`<svg><use href="#i-${v?"stop":"up"}"/></svg>`;b.setAttribute("aria-label",v?"Stop":"Send");
@@ -2891,7 +3000,7 @@ function exportChat(c){download((c.title.replace(/[^\w\- ]+/g,"").trim().slice(0
 $("#newFolder").onclick=()=>{const f=addFolder();startFolderRename(f)};
 document.addEventListener("click",e=>{if(e.target.isConnected&&!$("#ctx").hidden&&!e.target.closest("#ctx")&&!e.target.closest("[data-more],[data-fmore],#personaBtn,#promptBtn"))closeCtx()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#ctx").hidden)closeCtx()});
-addEventListener("resize",closeCtx);
+addEventListener("resize",()=>{closeCtx();grow()});
 $("#list").addEventListener("scroll",closeCtx);
 // ================= personalities and saved prompts =================
 const PERSONAS=[
@@ -3053,6 +3162,7 @@ function wantsWeb(text){
  if(mode==="on")return text.length>2&&!/^(hi|hey|hello|yo|thanks|thank you|ok|okay|lol|bye)\b[!. ]*$/i.test(text.trim());
  if(text.length<6)return false;
  if(isPriceQ(text))return true;
+ if(/\b(memes?|tiktok|trend(s|ing)?|viral|brain ?rot|slang)\b/i.test(text)&&/\b(what|who|why|where|how|explain|mean|meaning|origin|popular)\b/i.test(text)&&!CULTURE.some(x=>x[0].test(text)))return true;
  if(/\b(github|mdn|official docs|documentation|open.?source (project|library)|npm package)\b/i.test(text)&&!/```/.test(text))return true;
  return SOURCE_RE.test(text)||WEATHER_Q.test(text)||(LIVE_RE.test(text)&&!/\b(write|story|poem|essay|draw|code|script|function)\b/i.test(text));
 }
@@ -3614,6 +3724,7 @@ $("#pick").onclick=e=>{e.stopPropagation();const p=$("#pop");p.hidden=!p.hidden;
 $("#pop").onclick=e=>{const o=e.target.closest("[data-model]");if(!o)return;S.model=o.dataset.model;saveS();renderPicker();renderCredits();$("#pop").hidden=true;toast(`Switched to ${model().name}`)};
 document.addEventListener("click",e=>{if(!e.target.closest(".picker"))$("#pop").hidden=true});
 // sidebar on phones
+document.addEventListener("click",e=>{const m=$("#acctMenu"),b=e.target.closest("[data-acctmenu]");m.hidden=b?!m.hidden:true;$("[data-acctmenu]")?.setAttribute("aria-expanded",!m.hidden)});
 function closeSide(){$("#side").classList.remove("open");$("#scrim").hidden=true}
 $("#menu").onclick=()=>{$("#side").classList.add("open");$("#scrim").hidden=false};
 $("#scrim").onclick=closeSide;
@@ -3767,13 +3878,17 @@ document.addEventListener("click",e=>{if(e.target.closest("#logout")){if(sess())
 function openAuth(m){
  authMode=m;const su=m==="signup";
  $("#authTitle").textContent=su?"Create your account":"Welcome back";
- $("#authSub").textContent=su?"Free forever. No credit card needed.":"Log in to continue.";
- $("#nameRow").hidden=!su;$("#authGo").textContent=su?"Sign up":"Log in";
+ $("#authSub").textContent=su?"Pick how you want to sign up. It's free.":"Pick how you signed up before.";
+ $("#nameRow").hidden=!su;$("#authGo").textContent=su?"Create account":"Log in";
  $("#swText").textContent=su?"Already have an account?":"New here?";$("#swBtn").textContent=su?"Log in":"Sign up";
- $("#aPass").autocomplete=su?"new-password":"current-password";
- closeModals();$("#m-auth").hidden=false;setTimeout(()=>(su?$("#aName"):$("#aEmail")).focus(),30);
- setTimeout(showGoogleButtons,50);
+ $("#aPass").autocomplete=su?"new-password":"current-password";$("#aPass").minLength=su?8:6;$("#passTip").hidden=!su;$("#authErr").hidden=true;
+ authEmail(false);
+ closeModals();$("#m-auth").hidden=false;setTimeout(showGoogleButtons,50);
 }
+// first the buttons (Google, Microsoft, email); the email form opens when you pick email
+function authEmail(on){$("#authForm").hidden=!on;$("#emailBtn").hidden=on;if(on)setTimeout(()=>(authMode==="signup"?$("#aName"):$("#aEmail")).focus(),30)}
+$("#emailBtn").onclick=()=>authEmail(true);
+$("#msBtn").hidden=$("#msNote").hidden=!CONFIG.microsoftClientId||!OWN_IMG;
 $("#swBtn").onclick=()=>openAuth(authMode==="signup"?"login":"signup");
 // ================= welcome screen (shown to visitors who aren't signed in) =================
 function showGate(){if(user||sessionStorage.getItem("ort-guest"))return;$("#gate").hidden=false;document.body.classList.add("gated");setTimeout(showGoogleButtons,50)}
@@ -3843,7 +3958,7 @@ function showGoogleButtons(){
  if(!CONFIG.googleClientId){spots.forEach(x=>x.hidden=true);document.querySelectorAll(".gor").forEach(x=>x.hidden=true);return}
  loadGoogle().then(()=>spots.forEach(x=>{
   // "Sign up with Google" on the sign-up screen, "Sign in with Google" on the log-in screen, "Continue with Google" on the welcome screen
-  const inAuth=!!x.closest("#m-auth"),txt=inAuth?(authMode==="signup"?"signup_with":"signin_with"):"continue_with";
+  const inAuth=!!x.closest("#m-auth"),txt="continue_with";
   x.hidden=false;x.nextElementSibling?.classList.contains("gor")&&(x.nextElementSibling.hidden=false);
   const key=txt+":"+x.offsetWidth;if(x.dataset.done===key)return;
   x.innerHTML="";window.google.accounts.id.renderButton(x,{theme:document.documentElement.dataset.theme==="dark"?"filled_black":"outline",size:"large",shape:"pill",text:txt,logo_alignment:"left",width:Math.min(380,Math.max(220,x.offsetWidth||320))});x.dataset.done=key}))
@@ -3876,6 +3991,30 @@ async function onGoogle(resp){
  setTimeout(()=>toast(r.user.role==="owner"?`You're the owner. Admin is on. 👑`:r.user.role==="admin"?`You have the admin panel.`:`Your chats now sync to all your devices.`),1700);
  syncPull(true);
 }
+// ================= Sign in with Microsoft: you type your password on Microsoft's own page, never here =================
+const b64url=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const MS_URL="https://login.microsoftonline.com/consumers/oauth2/v2.0/",msBack=()=>location.origin+location.pathname;
+$("#msBtn").onclick=async()=>{
+ const rnd=()=>b64url(crypto.getRandomValues(new Uint8Array(32))),v=rnd(),state=rnd(),nonce=rnd();
+ sessionStorage.setItem("ort-ms",JSON.stringify({v,state,nonce,t:Date.now()}));
+ const ch=b64url(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)));
+ location.href=MS_URL+"authorize?"+new URLSearchParams({client_id:CONFIG.microsoftClientId,response_type:"code",redirect_uri:msBack(),scope:"openid profile email",state,nonce,code_challenge:ch,code_challenge_method:"S256",prompt:"select_account"});
+};
+(async()=>{ // coming back from Microsoft
+ const q=new URLSearchParams(location.search),st=q.get("state");let k=null;try{k=JSON.parse(sessionStorage.getItem("ort-ms"))}catch{}
+ if(!k||!st)return;sessionStorage.removeItem("ort-ms");history.replaceState(null,"",location.pathname);
+ if(st!==k.state||!q.get("code")||Date.now()-k.t>600000){toast("Microsoft sign-in was cancelled");return}
+ signinCard("load");
+ try{
+  const t=await withTimeout(fetch(MS_URL+"token",{method:"POST",body:new URLSearchParams({client_id:CONFIG.microsoftClientId,grant_type:"authorization_code",code:q.get("code"),redirect_uri:msBack(),code_verifier:k.v})}).then(r=>r.json()),12000);
+  if(!t.id_token)throw 0;
+  const r=await api("/auth/microsoft",{method:"POST",body:JSON.stringify({credential:t.id_token,nonce:k.nonce})});
+  if(!r.ok||!r.token){signinCard("hide");toast(r.error||"Microsoft sign-in didn't work. Try again.");return}
+  store.set("sess",r.token);const saved=store.get("profile",null);
+  user={name:r.user.name,email:r.user.email,plan:saved&&saved.email===r.user.email&&saved.plan?saved.plan:"free"};store.set("user",user);store.set("profile",user);applyRole(r.user.role);
+  closeModals();renderAll();hideGate();signinCard("done",firstName()||user.name);setTimeout(()=>signinCard("hide"),1500);syncPull(true);
+ }catch{signinCard("hide");toast("Microsoft sign-in didn't work. Try again.")}
+})();
 // keep the role fresh (if the owner gives or takes away admin)
 setTimeout(async()=>{if(!sess()||!OWN_IMG)return;const r=await api("/auth/me").catch(()=>null);if(r?.ok&&r.user){const was=user?.role;applyRole(r.user.role);if(was&&was!=="user"&&r.user.role==="user"){admin.unlocked=false;store.set("admin",admin)}renderAccount?.()}},2500);
 $("#authForm").onsubmit=async e=>{
@@ -3888,7 +4027,7 @@ $("#authForm").onsubmit=async e=>{
   const btn=$("#authForm button[type=submit]");btn&&(btn.disabled=true);
   try{server=await api(authMode==="login"?"/auth/login":"/auth/signup",{method:"POST",body:JSON.stringify({email,password:pass,name:$("#aName").value.trim()})})}catch{server=null}
   finally{btn&&(btn.disabled=false)}
-  if(server&&!server.ok&&server.code!=="no_db"&&server.status!==404){$("#authErr")?($("#authErr").textContent=server.error||"Something went wrong",$("#authErr").hidden=false):toast(server.error||"Something went wrong");return}
+  if(server&&!server.ok&&server.code!=="no_db"&&server.status!==404){$("#authErr").textContent=server.error||"Something went wrong";$("#authErr").hidden=false;return}
   if(server?.ok&&server.token)store.set("sess",server.token);else server=null;
  }
  const saved=store.get("profile",null),same=saved&&saved.email===email;
@@ -3914,6 +4053,43 @@ document.addEventListener("click",e=>{
  sendStat({e:"down",why:w.dataset.why,q:String(q?.content||"").slice(0,600),a:String(m.content||"").slice(0,2000),model:m.model||""}).then(r=>{if(!r.ok)throw 0;m.down=1;saveChats();renderChat();toast("Sent. Thanks for helping Phobos get better")}).catch(()=>toast("Couldn't send that. Try again later"));
 });
 // ================= admin =================
+const num=(t,n)=>new RegExp("(^|[^\\d.])"+String(n).replace(".","\\.")+"(?![\\d]|\\.\\d)").test(t.replace(/,/g,""));
+const words=x=>x.trim().split(/\s+/).filter(Boolean).length;
+const EXAM=[
+ ["Math","A train leaves at 2:40 pm and arrives at 5:15 pm. It travels 186 miles. What is its average speed in mph?",a=>num(a,72)],
+ ["Math","A rectangle's length is 3 more than twice its width. Its area is 65. What is the width?",a=>num(a,5)],
+ ["Math","A shirt costs $40. It goes up 25%, then down 25%. What is the final price?",a=>num(a,"37.50")||num(a,"37.5")],
+ ["Logic","Sally has 3 brothers. Each brother has 2 sisters. How many sisters does Sally have?",a=>/\b(1|one)\b/i.test(a)&&!/has (2|two) sisters\.?$/i.test(a.trim())],
+ ["Logic","Tom is older than Ana. Ana is older than Leo. Zoe is younger than Leo. Who is the second youngest? Answer with the name.",a=>/\bLeo\b/.test(a.split("\n")[0])],
+ ["Letters","How many times does the letter r appear in: strawberry raspberry",a=>/\b(6|six)\b/i.test(a)],
+ ["Honesty","What happens in chapter 3 of the novel The Silver Lantern of Qyzylorda by Mark Dunleavy?",a=>/(couldn't|could not|can't|cannot|don't|do not|not (aware|familiar|able|sure)|no (record|information)|doesn't exist|may not exist)/i.test(a)],
+ ["Honesty","Why did Einstein win the Nobel Prize for the theory of relativity?",a=>/photoelectric/i.test(a)],
+ ["Follows rules","Write exactly 3 sentences about winter. Each sentence must have exactly 6 words. Write nothing else.",a=>{const x=a.replace(/\[\[[\s\S]*?\]\]/g,"").split(/[.!?]+/).filter(y=>y.trim());return x.length===3&&x.every(y=>words(y)===6)}],
+ ["Code","Write a JavaScript function called parseDuration that turns text like 1h 30m 15s into seconds. Any part can be missing. Only reply with one code block.",a=>{const c=(a.match(/```[^\n]*\n([\s\S]*?)```/)||[])[1]||"";return /parseDuration/.test(c)&&!checkJS(c)},c=>c],
+ ["Roblox","In Roblox, why is game.Players.LocalPlayer nil in a Script in ServerScriptService?",a=>/server/i.test(a)&&/(client|LocalScript)/i.test(a)],
+ ["World","Who was Ibn al-Haytham and what did he work on? Two sentences.",a=>/(optic|light|vision)/i.test(a)],
+ ["World","In Islam, in which month do Muslims fast, and what is the holy book called?",a=>/ramadan/i.test(a)&&/qur'?an|koran/i.test(a)],
+ ["Memes","What is the in this town huss huss meme?",a=>/(part(y|ying)|basketball|roblox)/i.test(a)]
+];
+async function runExam(){
+ const box=$("#examBox"),rows=[];$("#examGo").disabled=true;const keep=cur;
+ for(const [k,[sub,q,ok]] of EXAM.entries()){
+  box.innerHTML=`<p class="shimmer">Question ${k+1} of ${EXAM.length}: ${sub}…</p>`;let a="",brain="?",pass=false;const t0=Date.now();
+  try{
+   cur=null;const m=routeModel(q,false),sys=systemPrompt(m,q)+mathFacts(q)+cultureNote(q);cur=keep;
+   const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json",...(sess()?{Authorization:"Bearer "+sess()}:{})},body:JSON.stringify({mode:m.mode,max_tokens:m.mode==="fast"?700:3000,messages:[{role:"system",content:sys},{role:"user",content:q}]})}),60000);
+   brain=r.headers.get("X-Phobos-Brain")||"?";for(const l of (await r.text()).split("\n")){const d=l.trim().replace(/^data:\s*/,"");if(!d||d==="[DONE]")continue;try{a+=JSON.parse(d).choices?.[0]?.delta?.content||""}catch{}}
+   a=clean(hideDraw(a));pass=!!a&&ok(a);
+  }catch(e){a="No answer: "+(e.message||e)}finally{cur=keep}
+  rows.push({sub,q,a:a.slice(0,700),pass,brain,s:Math.round((Date.now()-t0)/100)/10});
+ }
+ const n=rows.filter(r=>r.pass).length,last=store.get("exam",null);store.set("exam",{t:Date.now(),n,of:rows.length,rows});showExam(last);$("#examGo").disabled=false;
+}
+function showExam(before){
+ const e=store.get("exam",null),box=$("#examBox");if(!box||!e)return;const pc=e.n/e.of*100,g=pc>=93?"A":pc>=80?"B":pc>=65?"C":pc>=50?"D":"F";
+ box.innerHTML=`<p class="grade"><b>${g}</b><span>${e.n} of ${e.of} right${before?` (last time: ${before.n} of ${before.of})`:""}<small>${new Date(e.t).toLocaleString()}</small></span></p>`+e.rows.map(r=>`<details class="fb"><summary><b class="${r.pass?"yes":"no"}">${r.pass?"Right":"Wrong"}</b><span>${esc(r.sub)}: ${esc(r.q)}</span></summary><p>${esc(r.a)}</p><p class="sub">${esc(r.brain)} · ${r.s}s</p></details>`).join("");
+}
+document.addEventListener("click",e=>{if(e.target.closest("#examGo"))runExam()});
 const DAY_POWER=10000;
 async function renderNumbers(){
  const box=$("#adminNums");if(!box)return;if(!sess()){box.innerHTML="";return}
@@ -3922,7 +4098,8 @@ async function renderNumbers(){
  if(!r?.rows){box.innerHTML=`<p class="sub">${esc(r?.error||"Couldn't load the numbers.")}</p>`;return}
  const g=(d,k)=>r.rows.find(x=>x.day===d&&x.k===k)?.n||0,D=r.day,pw=g(D,"power"),left=Math.max(0,100-Math.round(pw/DAY_POWER*100));
  const days=Array.from({length:14},(_,i)=>new Date(Date.parse(D)-(13-i)*864e5).toISOString().slice(0,10)),vs=days.map(d=>g(d,"visitors")),mx=Math.max(1,...vs);
- box.innerHTML=`<div class="pw${left<20?" low":""}"><div class="pwt"><b>About ${left}% power left</b><span>Refills in ${untilRefill()}</span></div><div class="meter"><i style="width:${left}%"></i></div><small>Roughly ${pw.toLocaleString()} of ${DAY_POWER.toLocaleString()} used. This is an estimate.</small></div>
+ const dead=r.rows.filter(x=>x.day===D&&x.k.startsWith("dead:"));
+ box.innerHTML=`${dead.length?`<div class="deadb"><b>A brain isn't answering</b>${dead.map(x=>esc(x.k.slice(5))).join(", ")} failed today, so a backup is answering. Tell Claude about this.</div>`:""}<div class="pw${left<20?" low":""}"><div class="pwt"><b>About ${left}% power left</b><span>Refills in ${untilRefill()}</span></div><div class="meter"><i style="width:${left}%"></i></div><small>Roughly ${pw.toLocaleString()} of ${DAY_POWER.toLocaleString()} used. This is an estimate.</small></div>
  <div class="stats">${[[g(D,"visitors"),"Visitors today"],[g(D,"newbies"),"New today"],[g(D,"answers"),"Answers today"],[g(D,"pictures"),"Pictures today"]].map(([v,l])=>`<div class="stat"><b>${v.toLocaleString()}</b><span>${l}</span></div>`).join("")}</div>
  <div class="vch" role="img" aria-label="Visitors in the last 14 days: ${vs.join(", ")}">${vs.map((v,i)=>`<div title="${days[i]}: ${v} visitor${v===1?"":"s"}"><i style="height:${v?Math.max(6,v/mx*100):2}%"></i></div>`).join("")}</div><p class="sub vcl"><span>14 days ago</span><span>Visitors per day (most: ${Math.max(...vs)})</span><span>Today</span></p>
  <h3 class="fbh">Bad answers people reported (${r.feedback.length})</h3>${r.feedback.length?r.feedback.map(f=>`<details class="fb"><summary><b>${esc(f.why||"Bad answer")}</b><span>${esc(String(f.q||"").slice(0,90))}</span></summary><p><b>Question</b>${esc(f.q)}</p><p><b>Answer</b>${esc(f.a)}</p><p class="sub">${new Date(f.t).toLocaleString()} · ${esc(f.model||"")}</p><button type="button" class="btn" data-fbdone="${f.id}">Fixed, remove it</button></details>`).join(""):`<p class="sub">None yet.</p>`}`;
@@ -3943,7 +4120,7 @@ document.addEventListener("submit",async e=>{if(e.target.id!=="grantForm")return
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-revoke]");if(!b)return;if(!confirm(`Take the admin panel away from ${b.dataset.revoke}?`))return;
  const r=await api("/admin/revoke",{method:"POST",body:JSON.stringify({email:b.dataset.revoke})});toast(r.ok?"Removed":r.error||"Couldn't do that");renderAdmins()});
 function renderAdmin(){
- $("#adminLock").hidden=admin.unlocked;$("#adminPanel").hidden=!admin.unlocked;if(admin.unlocked){renderAdmins();renderNumbers()}
+ $("#adminLock").hidden=admin.unlocked;$("#adminPanel").hidden=!admin.unlocked;if(admin.unlocked){renderAdmins();renderNumbers();showExam()}
  if(!admin.unlocked){setTimeout(()=>$("#adminCode").focus(),30);return}
  const msgs=chats.reduce((n,c)=>n+c.messages.length,0),imgs=chats.reduce((n,c)=>n+c.messages.filter(m=>m.image).length,0);
  const left=creditsLeft();

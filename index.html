@@ -6,22 +6,22 @@
 <meta name="robots" content="index,follow,max-image-preview:large">
 <title>Orthosie AI – Free AI Assistant</title>
 <meta name="description" content="Orthosie AI is a free AI assistant. Chat with Phobos for homework help, coding and Roblox scripts, writing, research with sources, realistic AI pictures and photo editing, and natural voice chat in 30 languages.">
-<link rel="canonical" href="https://fayyadhlaith-cloud.github.io/orthosie-ai/">
+<link rel="canonical" href="https://orthosie.pages.dev/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Orthosie AI – Free AI Assistant">
 <meta property="og:description" content="Your free AI buddy: homework help, Roblox scripts, pictures, videos and reading your files.">
 <meta property="og:site_name" content="Orthosie AI">
-<meta property="og:url" content="https://fayyadhlaith-cloud.github.io/orthosie-ai/">
-<meta property="og:image" content="https://fayyadhlaith-cloud.github.io/orthosie-ai/og-card.png">
+<meta property="og:url" content="https://orthosie.pages.dev/">
+<meta property="og:image" content="https://orthosie.pages.dev/og-card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Orthosie AI – your free AI buddy">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Orthosie AI – Free AI Assistant">
 <meta name="twitter:description" content="Homework help, Roblox scripts, pictures, videos and more. Free.">
-<meta name="twitter:image" content="https://fayyadhlaith-cloud.github.io/orthosie-ai/og-card.png">
+<meta name="twitter:image" content="https://orthosie.pages.dev/og-card.png">
 <link rel="manifest" href="manifest.json">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Orthosie AI","alternateName":"Orthosie","url":"https://fayyadhlaith-cloud.github.io/orthosie-ai/","applicationCategory":"ProductivityApplication","operatingSystem":"Web, Windows, Android, iOS","description":"Orthosie AI is a free AI assistant: chat with Phobos, get homework and coding help, make and edit realistic AI pictures, talk with realistic voices in 30 languages, and research the web with sources.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://fayyadhlaith-cloud.github.io/orthosie-ai/icon-512.png","inLanguage":["en","ar","es","fr","de","hi","zh","ja","ko"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Orthosie AI","alternateName":"Orthosie","url":"https://orthosie.pages.dev/","applicationCategory":"ProductivityApplication","operatingSystem":"Web, Windows, Android, iOS","description":"Orthosie AI is a free AI assistant: chat with Phobos, get homework and coding help, make and edit realistic AI pictures, talk with realistic voices in 30 languages, and research the web with sources.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://orthosie.pages.dev/icon-512.png","inLanguage":["en","ar","es","fr","de","hi","zh","ja","ko"]}</script>
 <meta name="theme-color" content="#101113">
 <link rel="icon" type="image/png" href="icon-192.png?v=3">
 <link rel="apple-touch-icon" href="icon-192.png?v=3">
@@ -340,15 +340,17 @@ figure.vid .btn{display:inline-block;margin-top:8px;text-decoration:none}
   <div class="brand"><svg><use href="#logo"/></svg>Orthosie AI</div>
   <button class="sbtn" id="newChat"><svg class="i"><use href="#i-new"/></svg>New chat</button>
   <button class="sbtn" id="imagesBtn"><svg class="i"><use href="#i-image"/></svg>My stuff</button>
-  <button class="sbtn" id="wsBtn"><svg class="i"><use href="#i-flag"/></svg>Workspace</button>
   <button class="sbtn" id="browserBtn"><svg class="i"><use href="#i-globe"/></svg>Browser</button>
   <label class="find"><svg class="i"><use href="#i-search"/></svg><input id="chatSearch" placeholder="Search chats" aria-label="Search chats"></label>
   <div class="lhead"><span>Chats</span><button type="button" id="newFolder" title="New project" aria-label="New project"><svg><use href="#i-folderplus"/></svg></button></div>
   <div class="list" id="list"></div>
+  <div id="acctMenu" role="menu" hidden>
+  <button class="sbtn" id="wsBtn"><svg class="i"><use href="#i-flag"/></svg>Workspace</button>
   <button class="sbtn" data-open="plans"><svg class="i"><use href="#i-star"/></svg>Plans</button>
   <button class="sbtn" data-open="settings"><svg class="i"><use href="#i-gear"/></svg>Settings</button>
   <button class="sbtn" data-open="admin" id="adminBtn" hidden><svg class="i"><use href="#i-shield"/></svg>Admin</button>
   <button class="sbtn" id="installBtn" hidden><svg class="i"><use href="#i-down"/></svg>Install app</button>
+  </div>
   <div class="credits" id="credits"></div>
   <div id="acct"></div>
  </aside>
@@ -1115,6 +1117,10 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
   </form>
   <div id="adminPanel" hidden>
    <div id="adminNums"></div>
+   <h3 class="fbh">Phobos's report card</h3>
+   <p class="sub">14 questions with known answers. Uses roughly 5% to 8% of the day's power.</p>
+   <button type="button" class="btn" id="examGo">Give him the test</button>
+   <div id="examBox"></div>
    <h3 class="fbh">This browser</h3>
    <div class="stats" id="adminStats"></div>
    <div class="set">
@@ -1142,15 +1148,19 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
   <svg style="width:38px;height:38px"><use href="#logo"/></svg>
   <h2 id="authTitle" style="margin-top:8px">Create your account</h2>
   <p class="sub" id="authSub">Free forever. No credit card needed.</p>
-  <div class="gbtn" hidden style="margin:12px 0 4px"></div><div class="gor" hidden><span>or with email</span></div>
-  <form class="authf" id="authForm">
+  <div class="ways"><div class="gbtn" hidden></div>
+   <button type="button" class="way" id="msBtn" hidden><svg viewBox="0 0 21 21" aria-hidden="true"><path fill="#f25022" d="M0 0h10v10H0z"/><path fill="#7fba00" d="M11 0h10v10H11z"/><path fill="#00a4ef" d="M0 11h10v10H0z"/><path fill="#ffb900" d="M11 11h10v10H11z"/></svg><span>Continue with Microsoft</span></button>
+   <button type="button" class="way" id="emailBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7.5 8 6 8-6"/></svg><span>Continue with email</span></button></div>
+  <form class="authf" id="authForm" hidden>
    <label id="nameRow">Name<input type="text" id="aName" autocomplete="name" maxlength="40"></label>
-   <label>Email<input type="email" id="aEmail" autocomplete="email" required></label>
+   <label>Email<input type="email" id="aEmail" placeholder="Gmail, Outlook, iCloud or any other" autocomplete="email" required></label>
    <label>Password<input type="password" id="aPass" minlength="6" required autocomplete="new-password"></label>
+   <p class="ptip" id="passTip">Make a new password just for Orthosie. Don't use your Google, Microsoft or Apple password here.</p>
+   <p class="aerr" id="authErr" role="alert" hidden></p>
    <button class="btn pri" id="authGo" type="submit">Sign up</button>
   </form>
   <p class="note"><span id="swText">Already have an account?</span> <button class="btn" id="swBtn" type="button" style="border:0;min-height:0;padding:2px 6px;color:var(--acc)">Log in</button></p>
-  <p class="note">Accounts are saved on this browser. Your password is never stored.</p>
+  <p class="note">With Google<span id="msNote" hidden> or Microsoft</span>, you type your password on their page. Orthosie never sees it.</p>
  </div>
 </div>
 
@@ -1171,7 +1181,6 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
   <div class="gcard">
    <h2>Get started free</h2>
    <p class="gnote">100 free credits every day. No credit card.</p>
-   <div class="gbtn" hidden></div><div class="gor" hidden><span>or</span></div>
    <button class="btn pri gbig" data-gate="signup">Sign up free</button>
    <button class="btn gbig" data-gate="login">Log in</button>
    <button class="glink" data-gate="guest">Try it first without an account →</button>
@@ -1180,8 +1189,9 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
  </div>
 </div>
 <aside id="runPanel" hidden aria-label="Run">
- <div class="brbar"><b style="flex:1">Running your page</b><button type="button" class="btn" id="runAgain">Restart</button><button type="button" class="icon" id="runClose" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
- <div id="runBox"></div><div id="runErr" hidden><span></span><button type="button" class="btn pri" id="runFix">Fix it</button></div>
+ <div class="brbar"><div id="runVer" hidden><button type="button" class="icon" id="runPrev" aria-label="Older version"><svg class="i" style="transform:rotate(90deg)"><use href="#i-down"/></svg></button><span id="runVerN"></span><button type="button" class="icon" id="runNext" aria-label="Newer version"><svg class="i" style="transform:rotate(-90deg)"><use href="#i-down"/></svg></button></div><span style="flex:1"></span><button type="button" class="btn" id="runAgain">Restart</button><button type="button" class="btn" id="runShare">Copy link</button><button type="button" class="icon" id="runClose" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+ <div id="runBox"></div>
+ <form id="runAsk"><button type="button" class="btn" id="runPick">Pick a part</button><input id="runWhat" placeholder="Tell Phobos what to change" aria-label="What to change" autocomplete="off"><button class="btn pri">Change</button></form><div id="runErr" hidden><span></span><button type="button" class="btn pri" id="runFix">Fix it</button></div>
 </aside>
 <aside id="brPanel" hidden aria-label="Browser">
  <div class="brbar"><button type="button" class="icon" id="brBack" aria-label="Back" title="Back"><svg class="i" style="transform:rotate(90deg)"><use href="#i-down"/></svg></button><button type="button" class="icon" id="brFwd" aria-label="Forward" title="Forward"><svg class="i" style="transform:rotate(-90deg)"><use href="#i-down"/></svg></button>
@@ -1283,7 +1293,26 @@ a.src.cit{display:inline-grid;place-items:center;min-width:17px;height:17px;padd
 .gfeat{gap:0}.gfeat li{padding:12px 0;border-top:1px solid var(--line);gap:16px}.gfeat li>span{width:auto;height:auto;background:none;border:0;color:var(--mute)}.gfeat b{font-weight:600}.gfeat small{color:var(--mute)}
 .gcard{background:var(--bg);border-color:var(--line);box-shadow:var(--float);backdrop-filter:none;padding:32px}.gcard h2{letter-spacing:-.03em;font-size:26px}.gnote,.gsmall{color:var(--mute)}
 #gate .btn:not(.pri){background:var(--bg);color:var(--ink);border-color:var(--line)}#gate .btn:not(.pri):hover{background:var(--s1)}#gate .btn.pri{background:var(--ink);color:var(--bg)}
+.ways{display:grid;gap:10px;margin:18px 0 6px}.way{display:flex;align-items:center;gap:10px;min-height:42px;width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:0 14px;font-size:14px;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s}.way:hover{background:var(--s1)}.way svg{width:18px;height:18px;flex:none}.way span{flex:1;text-align:center;padding-right:28px}
+#authForm{margin-top:16px}.ptip{margin:0;font-size:13px;line-height:1.45;color:var(--mute)}.aerr{margin:0;font-size:13.5px;color:var(--bad)}
 .glink{color:var(--dim)}.glink:hover{color:var(--ink)}
+/* v87: simple first, extras tucked away */
+@media (min-width:821px){#side{position:relative}}#acctMenu{position:absolute;left:12px;right:12px;bottom:70px;background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:6px;box-shadow:var(--float);z-index:9;animation:pop .14s var(--ease)}#acctMenu[hidden]{display:none}
+#acct{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}.credits{border:0;background:none;padding:8px 10px 2px;margin:0}
+.acts .xa{display:none}.acts.open .xa{display:inline-flex;gap:2px}
+.code .ctools{display:none!important}.code.open .ctools{display:flex!important}.code.open .code-h{flex-wrap:wrap}
+#personaBtn:not(.on){display:none!important}
+.morem summary{cursor:pointer;list-style:none;padding:10px 14px;color:var(--mute);font-size:13.5px;border-top:1px solid var(--line);margin-top:4px}.morem summary::-webkit-details-marker{display:none}
+#ctx .pm{display:flex!important;flex-direction:column;gap:0!important}#ctx .pm small{display:none}#ctx .pm button{flex-direction:row!important;align-items:center!important;gap:12px!important;background:none!important;padding:9px 12px!important;border-radius:10px!important;min-height:0!important}#ctx .pm button:hover{background:var(--s1)!important}#ctx .pm button svg{color:var(--dim)!important;width:18px;height:18px}#ctx .pm button b{font-weight:500!important;font-size:14.5px}
+#homeChips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:16px}.hchip{flex-direction:row;align-items:center;gap:9px;padding:9px 15px;border-radius:999px}.hchip small{display:none}.hchip b{font-weight:500;color:var(--dim)}.hchip svg{width:16px;height:16px}
+#gate{align-items:center}.gwrap{display:flex;flex-direction:column;gap:30px;max-width:420px;text-align:center}.gfeat{display:none!important}.glogo{margin:0 auto}#gate h1{font-size:clamp(38px,9vw,52px);margin:22px 0 10px}.gsub{margin:0 auto;font-size:17px}.gcard{width:100%;border:0;box-shadow:none;padding:0;background:none}.gcard h2{display:none}
+/* v88: Build Mode, report card */
+.bcard{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:16px;padding:14px 14px 14px 18px;margin:4px 0 14px}.bcard>div{flex:1;min-width:0}.bcard b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bcard small{color:var(--mute);font-size:13px}.bcard .btn{flex:none}
+.bstep{margin:8px 0}#runVer{display:flex;align-items:center;font-size:13.5px;color:var(--dim);white-space:nowrap}#runVer[hidden],#runAsk[hidden]{display:none}#runVer .icon:disabled{opacity:.3}
+#runAsk{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}#runWhat{flex:1;min-width:0;border:1px solid var(--line);border-radius:999px;padding:9px 15px;font:inherit;font-size:14px;background:var(--s1);color:var(--ink)}#runPick.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#playOv{position:fixed;inset:0;z-index:150;background:var(--bg);display:flex;flex-direction:column}#playOv iframe{flex:1;border:0;width:100%;background:#fff;color-scheme:light}.plc{margin:auto;max-width:380px;padding:24px;text-align:center;display:grid;gap:12px}.plc svg{width:48px;height:48px;margin:0 auto}.plc h2{margin:6px 0 0;letter-spacing:-.03em}.plc p{margin:0 0 8px;color:var(--dim)}.plb{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}.plb svg{width:22px;height:22px}.plb b{flex:1;font-weight:500;font-size:14px}
+.grade{display:flex;align-items:center;gap:14px;margin:14px 0}.grade b{font-size:46px;line-height:1;letter-spacing:-.04em}.grade small{display:block;color:var(--mute)}.fb summary .yes{color:var(--ok)}.fb summary .no{color:var(--bad)}
+.deadb{border:1px solid var(--bad);border-radius:14px;padding:12px 16px;margin-top:14px;font-size:14px}.deadb b{display:block;color:var(--bad)}
 /* phone */
 @media (max-width:820px){
  body.home #scroll{display:grid;align-content:center}.hero{padding-bottom:10px}
@@ -1293,6 +1322,6 @@ a.src.cit{display:inline-grid;place-items:center;min-width:17px;height:17px;padd
  .sbtn{min-height:44px;font-size:15px}}
 @media (prefers-reduced-motion:reduce){.stp svg,.sp-logo{animation:none!important}}
 </style>
-<script src="app.js?v=85"></script>
+<script src="app.js?v=88"></script>
 </body>
 </html>

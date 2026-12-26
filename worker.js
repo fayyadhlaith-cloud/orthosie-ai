@@ -11,13 +11,17 @@ const IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"; // newer, much bett
 const HD_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-9b"; // sharper, still fast
 const MAX_IMAGE_MODEL = "@cf/black-forest-labs/flux-2-dev";       // slow and super realistic (most of the free daily amount)
 const BACKUP_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
-const CHAT_MODEL = "@cf/qwen/qwen3-30b-a3b-fp8";          // smart and cheap
+// Phobos's brains, best first. Cloudflare retires models sometimes (Qwen3 stopped working on 20 Nov 2026),
+// so every job has a list: if the first one is gone the next one answers, and the admin panel shows a warning.
+const GEMMA = "@cf/google/gemma-4-26b-a4b-it", BIG = "@cf/openai/gpt-oss-120b";
+const FAST_MODELS = [GEMMA, "@cf/zai-org/glm-4.7-flash"];   // everyday chat (thinking switched off for speed)
+const DEEP_MODELS = [BIG, GEMMA];                           // hard questions: think first
 const BACKUP_CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 // Phobos 1.4's brain: the smartest models Cloudflare hosts, tried in order
-const PRO_MODELS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", "@cf/deepseek-ai/deepseek-v4-flash-0731", "@cf/openai/gpt-oss-120b"];
+const PRO_MODELS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", BIG]; // DeepSeek only answers on the paid plan
 // Phobos Code: gpt-oss-120b is a smarter coder than qwen2.5-coder AND uses less power per word. The old one is the backup.
 const CODE_MODELS = ["@cf/openai/gpt-oss-120b", "@cf/qwen/qwen2.5-coder-32b-instruct"];
-const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";   // can look at pictures
+const VISION_MODELS = [GEMMA, "@cf/meta/llama-4-scout-17b-16e-instruct"]; // can look at pictures
 const ART_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"; // quick picture-prompt writer
 const VOICE_MODEL = "@cf/deepgram/aura-2-en";  // newer, much more natural voices
 const OLD_VOICE_MODEL = "@cf/deepgram/aura-1";
@@ -27,12 +31,13 @@ const VOICES = ["thalia","andromeda","helena","luna","cora","pandora","apollo","
 const OLD_VOICES = { female: "asteria", male: "orion", thalia: "asteria", andromeda: "stella", helena: "hera", luna: "luna", cora: "athena", pandora: "athena", apollo: "perseus", arcas: "arcas", aries: "arcas", orion: "orion", hermes: "orpheus", draco: "helios", zeus: "zeus" };
 const LISTEN_MODEL = "@cf/openai/whisper-large-v3-turbo";
 const BACKUP_LISTEN_MODEL = "@cf/openai/whisper";
-const ALLOWED_ORIGINS = ["https://fayyadhlaith-cloud.github.io"];
+const ALLOWED_ORIGINS = ["https://orthosie.pages.dev", "https://fayyadhlaith-cloud.github.io"]; // the new address and the old one
 const BLOCKED = /\b(nude|naked|nsfw|porn|sexy|sex|gore|gory|blood|bloody|kill|murder|corpse|weapon|gun|drugs?)\b/i;
 
+const siteOk = o => ALLOWED_ORIGINS.includes(o) || /^https:\/\/[a-z0-9-]+\.orthosie\.pages\.dev$/.test(o);
 function corsHeaders(req) {
   const origin = req.headers.get("Origin") || "";
-  const ok = ALLOWED_ORIGINS.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  const ok = siteOk(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   return {
     "Access-Control-Allow-Origin": ok ? origin : ALLOWED_ORIGINS[0],
     "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
@@ -101,7 +106,7 @@ async function chatGate(req, mode, env, ctx, letters = 0) {
     const row = await db.prepare("SELECT units FROM usage WHERE day = ? AND who = ?").bind(day, who).first();
     const cost = CHAT_UNITS[mode] || 1;
     if ((row?.units || 0) + cost > CHAT_DAY_PER_USER) {
-      const me = await sessionUser(req, db).catch(() => null), role = me ? await roleOf(me.email, env, db) : "user";
+      const me = await sessionUser(req, db).catch(() => null), role = me ? await roleFor(me, env, db) : "user";
       if (role === "user") return { code: "chat_user_limit", error: "You've used your share of today's free AI power." };
     }
     const job = db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, who, cost).run().catch(() => {});
@@ -118,7 +123,7 @@ async function bump(db, day, adds) {
   await db.batch(Object.entries(adds).filter(x => x[1] > 0).map(([k, n]) => db.prepare("INSERT INTO stats (day, k, n) VALUES (?, ?, ?) ON CONFLICT(day, k) DO UPDATE SET n = n + excluded.n").bind(day, k, Math.round(n))));
 }
 // about how much power a chat answer uses: [per million letters in, usual cost of the answer], from Cloudflare's price list
-const CHAT_POWER = { lite: [1150, 8], fast: [1150, 12], deep: [1150, 45], vision: [6200, 35], code: [7950, 120], pro: [7950, 120] };
+const CHAT_POWER = { lite: [1150, 8], fast: [2270, 10], deep: [7950, 45], vision: [2270, 16], code: [7950, 120], pro: [7950, 120] };
 const PIC_POWER = { fast: 105, hd: 1360, max: 3000, edit: 3000, edit_hd: 1700 };
 const today = () => new Date().toISOString().slice(0, 10);
 async function handleStat(req, env, cors) {
@@ -146,7 +151,7 @@ async function handleDocs(url, env, cors) {
   } catch { return json({ results: [] }, 200, cors); }
 }
 // the AI parts only answer the Orthosie website, so other sites can't use your power
-const fromUs = req => { const o = req.headers.get("Origin") || ""; return ALLOWED_ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
+const fromUs = req => { const o = req.headers.get("Origin") || ""; return siteOk(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
 
 // ---- accounts and sync (Cloudflare D1 database, binding "DB") ----
 let dbOk = null;
@@ -176,7 +181,7 @@ function sameStr(a, b) { if (a.length !== b.length) return false; let d = 0; for
 async function sessionUser(req, db) {
   const t = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (!t || t.length < 20) return null;
-  const row = await db.prepare("SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?").bind(await sha(t), Date.now()).first();
+  const row = await db.prepare("SELECT u.id, u.email, u.name, u.hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?").bind(await sha(t), Date.now()).first();
   return row || null;
 }
 // ---- Google sign-in + owner/admin roles ----
@@ -203,6 +208,9 @@ async function verifyGoogle(cred, clientId) {
   if (!body.email || body.email_verified === false) throw new Error("email not verified");
   return body;
 }
+// Admin powers only count when Google itself proved the email is theirs.
+// (Anybody can type any email into the email sign-up, so those accounts are never admins.)
+const roleFor = async (u, env, db) => u && u.hash === "google" ? await roleOf(u.email, env, db) : "user";
 async function roleOf(email, env, db) {
   const e = String(email || "").toLowerCase();
   if (env.OWNER_EMAIL_SHA256 && (await sha256hex(e)) === String(env.OWNER_EMAIL_SHA256).toLowerCase()) return "owner";
@@ -216,6 +224,28 @@ async function newSession(db, userId) {
   return token;
 }
 
+// Google or Microsoft proved this email. If somebody made a password account with it before, that password and its log-ins stop working.
+async function provenUser(db, email, name, how) {
+  const find = () => db.prepare("SELECT id, email, name, hash FROM users WHERE email = ?").bind(email).first();
+  let u = await find();
+  if (!u) { await db.prepare("INSERT INTO users (email, name, salt, hash, created) VALUES (?, ?, '', ?, ?)").bind(email, name, how, Date.now()).run(); u = await find(); }
+  else if (u.hash !== how) { await db.batch([db.prepare("UPDATE users SET salt = '', hash = ? WHERE id = ?").bind(how, u.id), db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(u.id)]); }
+  return u;
+}
+let msKeys = null, msKeysAt = 0;
+const MS_HOME = "9188040d-6c67-4c5b-b112-36a304b66dad"; // personal Microsoft accounts (Outlook, Hotmail, Xbox)
+async function verifyMicrosoft(cred, clientId, nonce) {
+  const [h, p, sig] = String(cred || "").split("."); if (!h || !p || !sig) throw new Error("bad token");
+  const read = x => JSON.parse(new TextDecoder().decode(unb64u(x))), head = read(h), body = read(p);
+  if (!msKeys || Date.now() - msKeysAt > 3600e3) { msKeys = (await fetch("https://login.microsoftonline.com/consumers/discovery/v2.0/keys").then(r => r.json())).keys || []; msKeysAt = Date.now(); }
+  const jwk = msKeys.find(k => k.kid === head.kid); if (!jwk || head.alg !== "RS256") throw new Error("unknown key");
+  const key = await crypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, unb64u(sig), new TextEncoder().encode(h + "." + p))) throw new Error("bad signature");
+  if (body.aud !== clientId || body.tid !== MS_HOME || body.iss !== `https://login.microsoftonline.com/${MS_HOME}/v2.0`) throw new Error("wrong app");
+  if (!(body.exp * 1000 > Date.now()) || !nonce || body.nonce !== nonce) throw new Error("expired or reused");
+  if (!body.email) throw new Error("no email");
+  return body;
+}
 async function handleAccount(req, url, env, cors) {
   const db = await dbReady(env);
   if (!db) return json({ error: "Accounts aren't set up on the server yet", code: "no_db" }, 503, cors);
@@ -225,15 +255,24 @@ async function handleAccount(req, url, env, cors) {
     let b; try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400, cors); }
     let g; try { g = await verifyGoogle(b.credential, env.GOOGLE_CLIENT_ID); } catch (e) { return json({ error: "Google sign-in didn't work. Try again." }, 401, cors); }
     const email = String(g.email).toLowerCase(), name = String(g.name || g.given_name || email.split("@")[0]).slice(0, 40);
-    let u = await db.prepare("SELECT id, email, name FROM users WHERE email = ?").bind(email).first();
-    if (!u) { await db.prepare("INSERT INTO users (email, name, salt, hash, created) VALUES (?, ?, '', 'google', ?)").bind(email, name, Date.now()).run(); u = await db.prepare("SELECT id, email, name FROM users WHERE email = ?").bind(email).first(); }
+    const u = await provenUser(db, email, name, "google");
     return json({ token: await newSession(db, u.id), user: { email: u.email, name: u.name, picture: g.picture || "", role: await roleOf(email, env, db) } }, 200, cors);
+  }
+  if (req.method === "POST" && path === "/auth/microsoft") {
+    if (!env.MICROSOFT_CLIENT_ID) return json({ error: "Microsoft sign-in isn't set up yet", code: "no_microsoft" }, 503, cors);
+    let b; try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400, cors); }
+    let g; try { g = await verifyMicrosoft(b.credential, env.MICROSOFT_CLIENT_ID, String(b.nonce || "")); } catch { return json({ error: "Microsoft sign-in didn't work. Try again." }, 401, cors); }
+    const email = String(g.email).toLowerCase(), name = String(g.name || email.split("@")[0]).slice(0, 40);
+    const old = await db.prepare("SELECT hash FROM users WHERE email = ?").bind(email).first();
+    if (old && old.hash === "google") return json({ error: "This email uses Google. Tap 'Continue with Google' instead." }, 409, cors);
+    const u = await provenUser(db, email, name, "microsoft");
+    return json({ token: await newSession(db, u.id), user: { email: u.email, name: u.name, picture: "", role: "user" } }, 200, cors);
   }
   if (req.method === "POST" && (path === "/auth/signup" || path === "/auth/login")) {
     let b; try { b = await req.json(); } catch { return json({ error: "Bad request" }, 400, cors); }
     const email = String(b.email || "").trim().toLowerCase().slice(0, 120), pass = String(b.password || "");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "That email doesn't look right" }, 400, cors);
-    if (pass.length < 6 || pass.length > 200) return json({ error: "Passwords need at least 6 characters" }, 400, cors);
+    if (pass.length < (path === "/auth/signup" ? 8 : 6) || pass.length > 200) return json({ error: "Passwords need at least 8 characters" }, 400, cors);
     // slow down people guessing passwords: 8 wrong tries locks that email for 15 minutes
     const tk = "login:" + email, now = Date.now();
     const tr = await db.prepare("SELECT n, until FROM tries WHERE k = ?").bind(tk).first();
@@ -245,7 +284,8 @@ async function handleAccount(req, url, env, cors) {
       await db.prepare("INSERT INTO users (email, name, salt, hash, created) VALUES (?, ?, ?, ?, ?)").bind(email, name, salt, hash, now).run();
     }
     const u = await db.prepare("SELECT id, email, name, salt, hash FROM users WHERE email = ?").bind(email).first();
-    if (u && u.hash === "google") return json({ error: "This email uses Google. Tap 'Sign in with Google' instead." }, 401, cors);
+    if (u && u.hash === "google") return json({ error: "This email uses Google. Tap 'Continue with Google' instead." }, 401, cors);
+    if (u && u.hash === "microsoft") return json({ error: "This email uses Microsoft. Tap 'Continue with Microsoft' instead." }, 401, cors);
     if (!u || !sameStr(await passHash(pass, u.salt), u.hash)) {
       await db.prepare("INSERT INTO tries (k, n, until) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = CASE WHEN until < ? THEN 1 ELSE n + 1 END, until = ?").bind(tk, now + 900000, now, now + 900000).run();
       return json({ error: "Wrong email or password" }, 401, cors);
@@ -253,15 +293,15 @@ async function handleAccount(req, url, env, cors) {
     await db.prepare("DELETE FROM tries WHERE k = ?").bind(tk).run();
     const token = await newSession(db, u.id);
     if (Math.random() < 0.05) await db.prepare("DELETE FROM sessions WHERE expires < ?").bind(now).run();
-    return json({ token, user: { email: u.email, name: u.name, role: await roleOf(u.email, env, db) } }, 200, cors);
+    return json({ token, user: { email: u.email, name: u.name, role: "user" } }, 200, cors);
   }
   const me = await sessionUser(req, db);
   if (!me) return json({ error: "Please log in again", code: "auth" }, 401, cors);
   if (path === "/auth/logout" && req.method === "POST") { await db.prepare("DELETE FROM sessions WHERE token = ?").bind(await sha((req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""))).run(); return json({ ok: true }, 200, cors); }
-  if (path === "/auth/me" && req.method === "GET") return json({ user: { email: me.email, name: me.name, role: await roleOf(me.email, env, db) } }, 200, cors);
+  if (path === "/auth/me" && req.method === "GET") return json({ user: { email: me.email, name: me.name, role: await roleFor(me, env, db) } }, 200, cors);
   // admin panel access: the owner can give it to (or take it from) other accounts
   if (path.startsWith("/admin/")) {
-    const role = await roleOf(me.email, env, db);
+    const role = await roleFor(me, env, db);
     if (role !== "owner" && role !== "admin") return json({ error: "Admins only" }, 403, cors);
     if (path === "/admin/list" && req.method === "GET") {
       const rows = (await db.prepare("SELECT email, added FROM admins ORDER BY added DESC").all()).results || [];
@@ -441,6 +481,23 @@ async function handleChat(req, env, cors, ctx) {
   return new Response(a, { status: res.status, headers: res.headers });
 }
 const resting = new Map(); // brains that just said no -> when to try them again
+const needsPaid = new Set(["@cf/deepseek-ai/deepseek-v4.1-flash-1214"]);
+// asks each brain in order until one answers
+async function think(env, models, messages, max, temp, thinking) {
+  let last;
+  for (const model of models) {
+    if ((resting.get(model) || 0) > Date.now() && model !== models[models.length - 1]) continue;
+    const opt = { messages, stream: true, temperature: temp };
+    if (/gemma-4|glm-/.test(model)) { opt.max_completion_tokens = max; opt.chat_template_kwargs = { enable_thinking: !!thinking }; } else opt.max_tokens = max;
+    try { return { st: await env.AI.run(model, opt), model }; }
+    catch (e) {
+      last = e; if (/4006|neurons/i.test(String(e && e.message))) throw e;
+      resting.set(model, Date.now() + 10 * 60e3);
+      if (!needsPaid.has(model)) try { const db = await dbReady(env); if (db) await bump(db, today(), { ["dead:" + model.split("/").pop()]: 1 }); } catch {}
+    }
+  }
+  throw last || new Error("no brain answered");
+}
 async function chatCore(body, env, cors) {
   // always keep Phobos's instructions (system), plus the last 40 chat messages
   // text messages, or (for photos) a list of text and image parts
@@ -453,49 +510,16 @@ async function chatCore(body, env, cors) {
   const messages = [...all.filter(m => m.role === "system"), ...all.filter(m => m.role !== "system").slice(-40)];
   if (!messages.length) return json({ error: "No messages" }, 400, cors);
   const mode = ["fast", "deep", "code", "vision", "pro", "lite"].includes(body.mode) ? body.mode : "fast";
-  if (mode === "lite") {
-    for (const m of messages) if (Array.isArray(m.content)) m.content = m.content.map(p => p.text || "").join("\n");
-    const st = await env.AI.run(BACKUP_CHAT_MODEL, { messages, stream: true, max_tokens: Math.min(1200, Math.max(64, parseInt(body.max_tokens || 900, 10))), temperature: 0.7 });
-    return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
-  }
-  const deep = mode === "deep";
   const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url"));
-  // pictures: the vision model; code: the coding model; everything else: Qwen3
-  if (hasImage || mode === "vision" || mode === "code") {
-    const vision = hasImage || mode === "vision";
-    const msgs = hasImage ? messages : messages.map(m => ({ ...m, content: Array.isArray(m.content) ? m.content.map(p => p.text || "").join("\n") : m.content }));
-    for (const model of vision ? [VISION_MODEL] : CODE_MODELS) {
-      try {
-        const st = await env.AI.run(model, { messages: msgs, stream: true, max_tokens: vision ? 2048 : Math.min(6000, Math.max(1000, parseInt(body.max_tokens || 4000, 10) || 4000)), temperature: vision ? 0.5 : 0.3 });
-        return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop() } });
-      } catch (e) {
-        if (/4006|neurons/i.test(String(e && e.message)) || hasImage) throw e;
-      }
-    }
-  }
-  for (const m of messages) if (Array.isArray(m.content)) m.content = m.content.map(p => p.text || "").join("\n");
-  if (mode === "pro") {
-    const want = Math.min(8192, Math.max(64, parseInt(body.max_tokens || 4000, 10)));
-    for (const model of PRO_MODELS) {
-      if ((resting.get(model) || 0) > Date.now()) continue; // said no a moment ago (needs a paid plan), so don't waste time asking again
-      try {
-        const st = await env.AI.run(model, { messages, stream: true, max_tokens: want, temperature: 0.6 });
-        return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop() } });
-      } catch (e) { if (/4006|neurons/i.test(String(e && e.message))) throw e; if (model !== PRO_MODELS[PRO_MODELS.length - 1]) resting.set(model, Date.now() + 30 * 60e3); }
-    }
-  }
-  const maxTokens = Math.min(deep ? 4096 : 2048, Math.max(64, parseInt(body.max_tokens || (deep ? 3000 : 1400), 10)));
-  // Qwen3 thinks before answering unless told /no_think (fast mode skips it for speed)
-  const last = messages[messages.length - 1];
-  if (!deep && last.role === "user" && typeof last.content === "string") last.content += " /no_think";
-  let stream;
-  try { stream = await env.AI.run(CHAT_MODEL, { messages, stream: true, max_tokens: maxTokens, temperature: deep ? 0.6 : 0.6 }); }
-  catch (e) {
-    if (/4006|neurons/i.test(String(e && e.message))) throw e;
-    if (!deep) last.content = last.content.replace(/ \/no_think$/, "");
-    stream = await env.AI.run(BACKUP_CHAT_MODEL, { messages, stream: true, max_tokens: Math.min(maxTokens, 2048), temperature: 0.7 });
-  }
-  return new Response(toOpenAIStream(stream), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+  if (!hasImage) for (const m of messages) if (Array.isArray(m.content)) m.content = m.content.map(p => p.text || "").join("\n");
+  const ask = parseInt(body.max_tokens, 10) || 0, cap = (d, top) => Math.min(top, Math.max(64, ask || d));
+  const { st, model } = hasImage || mode === "vision" ? await think(env, VISION_MODELS, messages, 2048, 0.5, false)
+    : mode === "lite" ? await think(env, [BACKUP_CHAT_MODEL, GEMMA], messages, cap(900, 1200), 0.7, false)
+    : mode === "code" ? await think(env, CODE_MODELS, messages, cap(4000, 8192), 0.3, true)
+    : mode === "pro" ? await think(env, PRO_MODELS, messages, cap(4000, 8192), 0.5, true)
+    : mode === "deep" ? await think(env, [...DEEP_MODELS, BACKUP_CHAT_MODEL], messages, cap(4000, 4096), 0.4, true)
+    : await think(env, [...FAST_MODELS, BACKUP_CHAT_MODEL], messages, cap(1400, 2048), 0.6, false);
+  return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop() } });
 }
 
 async function handleSpeak(url, env, cors) {
@@ -684,7 +708,7 @@ async function handleRead(url, env, cors) {
   if (!/^https?:$/.test(target.protocol) || isPrivate(target.hostname)) return json({ error: "That link can't be opened" }, 400, cors);
   if (ADULT.test(target.hostname)) return json({ error: "That site isn't allowed on Orthosie" }, 403, cors);
   try {
-    const r = await fetch(target.toString(), { headers: { "User-Agent": "Mozilla/5.0 (compatible; OrthosieAI/1.0; +https://fayyadhlaith-cloud.github.io/orthosie-ai/)", "Accept": "text/html,text/plain" }, redirect: "follow", cf: { cacheTtl: 900 }, signal: AbortSignal.timeout(9000) });
+    const r = await fetch(target.toString(), { headers: { "User-Agent": "Mozilla/5.0 (compatible; OrthosieAI/1.0; +https://orthosie.pages.dev/)", "Accept": "text/html,text/plain" }, redirect: "follow", cf: { cacheTtl: 900 }, signal: AbortSignal.timeout(9000) });
     const at = new URL(r.url || target.toString());
     if (isPrivate(at.hostname) || ADULT.test(at.hostname)) return json({ error: "That link can't be opened" }, 400, cors);
     if (!r.ok) return json({ error: `This site said no (${r.status})` }, 502, cors);

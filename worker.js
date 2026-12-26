@@ -536,19 +536,31 @@ function parseBingHtml(html) {
     return { title: unent(a && a[2]), url, snippet: unent(p && p[1]).replace(/^[A-Z][a-z]{2} \d{1,2}, \d{4} · /, "").slice(0, 400), site: url ? new URL(url).hostname.replace(/^www\./, "") : "" };
   }).filter(r => r.title && /^https?:/.test(r.url));
 }
+// words that matter in a question ("who won the 2026 World Cup" -> winner 2026 World Cup), because search feeds do badly with full sentences
+const STOP = new Set("the a an and or of to in on at for is are was were be been do does did how what when where which who whom whose why with from by it its this that these those about into than then there their they you your my me i can could would should will just tell find".split(" "));
+const keywordsOf = q => q.replace(/\bwon\b/gi, "winner").replace(/[^\p{L}\p{N}\s'.+#-]/gu, " ").split(/\s+/).filter(x => x && !STOP.has(x.toLowerCase())).join(" ").trim() || q;
+// how much of the question a result is really about (0 to 1)
+function relevance(r, words) {
+  if (!words.length) return 1;
+  const t = (r.title + " " + r.snippet + " " + r.url).toLowerCase();
+  return words.filter(x => t.includes(x === "winner" ? "w" + (t.includes("winner") ? "inner" : t.includes("won") ? "on" : "in") : x)).length / words.length;
+}
+const ADULT = /porn|xxx|xvideos|xnxx|xhamster|hentai|onlyfans|redtube|chaturbate|brazzers|rule34|nsfw|escort|casino|betting/i;
 async function handleSearch(url, env, cors) {
-  const q = (url.searchParams.get("q") || "").trim().slice(0, 200);
+  const q = keywordsOf((url.searchParams.get("q") || "").trim().slice(0, 200));
   const news = url.searchParams.get("type") === "news";
   if (!q) return json({ results: [] }, 200, cors);
   const get = (u, ms = 7000) => fetch(u, { headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9" }, cf: { cacheTtl: news ? 600 : 3600 }, signal: AbortSignal.timeout(ms) }).then(r => r.ok ? r.text() : "").catch(() => "");
-  let results = [];
-  if (news) {
-    results = parseRss(await get(`https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&setlang=en`));
-    if (results.length < 3) results = results.concat(parseRss(await get(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`)));
-  } else {
-    results = parseRss(await get(`https://www.bing.com/search?q=${encodeURIComponent(q)}&format=rss&setlang=en&count=10`));
-    if (results.length < 3) results = results.concat(parseBingHtml(await get(`https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=en&count=10`)));
-  }
+  const e = encodeURIComponent(q), words = q.toLowerCase().split(/\s+/).filter(x => x.length > 1);
+  // the web and the news are searched at the same time, then sorted by how well they match the question
+  const jobs = [get(`https://www.bing.com/news/search?q=${e}&format=rss&setlang=en&adlt=strict`)];
+  if (!news) jobs.push(get(`https://www.bing.com/search?q=${e}&format=rss&setlang=en&count=10&adlt=strict`));
+  const lists = await Promise.all(jobs);
+  let results = lists.flatMap((x, i) => parseRss(x).map(r => ({ ...r, news: i === 0 })));
+  const good = l => l.filter(r => relevance(r, words) >= 0.5);
+  if (good(results).length < 3) results = results.concat(parseRss(await get(`https://news.google.com/rss/search?q=${e}&hl=en-US&gl=US&ceid=US:en`)).map(r => ({ ...r, news: true })));
+  if (!news && good(results).length < 3) results = results.concat(parseBingHtml(await get(`https://www.bing.com/search?q=${e}&setlang=en&count=10&adlt=strict`)));
+  results = results.filter(r => !ADULT.test(r.url)).map(r => ({ ...r, score: Math.round(relevance(r, words) * 100) / 100 })).filter(r => r.score >= 0.4).sort((x, y) => y.score - x.score);
   const seen = new Set();
   results = results.filter(r => { const k = r.url.replace(/[#?].*$/, ""); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
   return new Response(JSON.stringify({ results }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": `public, max-age=${news ? 600 : 3600}` } });
@@ -582,22 +594,40 @@ async function handleYouTube(url, env, cors) {
   return json({ id, url: `https://www.youtube.com/watch?v=${id}`, title, channel, captions: !!text, lang, text: (text || desc).slice(0, 40000) }, 200, cors);
 }
 
-// Reads a public web page and returns its title and main text (for "summarize this link")
+// Reads a public web page: title, main text and (with &links=1) its links. Used by Phobos and by the Orthosie browser.
+const TAG = /<\/?[a-z!](?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+const unesc = s => s.replace(/&nbsp;|&#160;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&[rl]squo;/g, "'").replace(/&[rl]dquo;/g, '"').replace(/&[mn]dash;/g, "-").replace(/&#x([0-9a-f]{1,6});/gi, (m, n) => { try { return String.fromCodePoint(parseInt(n, 16)); } catch { return " "; } }).replace(/&#(\d{1,7});/g, (m, n) => { try { return String.fromCodePoint(+n); } catch { return " "; } }).replace(/&amp;/g, "&");
+const isPrivate = h => /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|\[)/i.test(h) || /\.(internal|local|localhost)$/i.test(h) || !h.includes(".");
 async function handleRead(url, env, cors) {
   let target;
   try { target = new URL(url.searchParams.get("url") || ""); } catch { return json({ error: "Bad link" }, 400, cors); }
-  if (!/^https?:$/.test(target.protocol) || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(target.hostname) || target.hostname.endsWith(".internal")) return json({ error: "That link can't be opened" }, 400, cors);
+  if (!/^https?:$/.test(target.protocol) || isPrivate(target.hostname)) return json({ error: "That link can't be opened" }, 400, cors);
+  if (ADULT.test(target.hostname)) return json({ error: "That site isn't allowed on Orthosie" }, 403, cors);
   try {
-    const r = await fetch(target.toString(), { headers: { "User-Agent": "Mozilla/5.0 (compatible; OrthosieAI/1.0; +https://fayyadhlaith-cloud.github.io/orthosie-ai/)", "Accept": "text/html,text/plain" }, redirect: "follow", cf: { cacheTtl: 900 } });
+    const r = await fetch(target.toString(), { headers: { "User-Agent": "Mozilla/5.0 (compatible; OrthosieAI/1.0; +https://fayyadhlaith-cloud.github.io/orthosie-ai/)", "Accept": "text/html,text/plain" }, redirect: "follow", cf: { cacheTtl: 900 }, signal: AbortSignal.timeout(9000) });
+    const at = new URL(r.url || target.toString());
+    if (isPrivate(at.hostname) || ADULT.test(at.hostname)) return json({ error: "That link can't be opened" }, 400, cors);
+    if (!r.ok) return json({ error: `This site said no (${r.status})` }, 502, cors);
     const type = r.headers.get("content-type") || "";
     if (!/text\/(html|plain)|xhtml/.test(type)) return json({ error: "That link isn't a web page" }, 415, cors);
-    const html = (await r.text()).slice(0, 800000);
-    const title = (html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || target.hostname;
-    const text = html.replace(/<(script|style|noscript|svg|nav|footer|header|form)[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr)>/gi, "\n").replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-      .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, 20000);
-    return json({ url: target.toString(), title: title.trim().slice(0, 200), text }, 200, cors);
+    const html = (await r.text()).slice(0, 600000);
+    const title = unesc((html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || at.hostname).replace(/\s+/g, " ").trim().slice(0, 200);
+    let body = html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(head|script|style|noscript|svg|nav|footer|form|template|iframe)\b[\s\S]*?<\/\1>/gi, " ");
+    const main = body.match(/<(article|main)\b[\s\S]*<\/\1>/i);
+    if (main && main[0].length > 1500) body = main[0];
+    const links = [];
+    if (url.searchParams.get("links") === "1") {
+      const seen = new Set();
+      for (const m of body.matchAll(/<a\b[^>]*?href=["']([^"'#][^"']*)["'][^>]*>([\s\S]{1,300}?)<\/a>/gi)) {
+        const text = unesc(m[2].replace(TAG, " ")).replace(/\s+/g, " ").trim();
+        if (text.length < 4 || text.length > 110) continue;
+        try { const u = new URL(unesc(m[1]), at); u.hash = ""; const k = u.toString(); if (/^https?:$/.test(u.protocol) && !seen.has(k)) { seen.add(k); links.push({ t: text, u: k }); } } catch {}
+        if (links.length >= 40) break;
+      }
+    }
+    const text = unesc(body.replace(/<h[1-4]\b[^>]*>/gi, "\n## ").replace(/<li\b[^>]*>/gi, "\n- ").replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|section|table)>/gi, "\n").replace(TAG, " "))
+      .replace(/[ \t\u00a0]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n(?:##|-)\s*(?=\n)/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 20000);
+    return new Response(JSON.stringify({ url: at.toString(), title, text, ...(links.length ? { links } : {}) }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=900" } });
   } catch { return json({ error: "Couldn't open that page" }, 502, cors); }
 }
 

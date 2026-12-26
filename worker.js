@@ -15,7 +15,8 @@ const CHAT_MODEL = "@cf/qwen/qwen3-30b-a3b-fp8";          // smart and cheap
 const BACKUP_CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 // Phobos 1.4's brain: the smartest models Cloudflare hosts, tried in order
 const PRO_MODELS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", "@cf/deepseek-ai/deepseek-v4-flash-0731", "@cf/openai/gpt-oss-120b"];
-const CODE_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";        // made for programming
+// Phobos Code: gpt-oss-120b is a smarter coder than qwen2.5-coder AND uses less power per word. The old one is the backup.
+const CODE_MODELS = ["@cf/openai/gpt-oss-120b", "@cf/qwen/qwen2.5-coder-32b-instruct"];
 const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";   // can look at pictures
 const ART_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"; // quick picture-prompt writer
 const VOICE_MODEL = "@cf/deepgram/aura-2-en";  // newer, much more natural voices
@@ -77,10 +78,75 @@ async function picGate(req, kind, env) {
   usage.all += cost; usage.users.set(who, mine + cost);
   if (db) try {
     await db.batch(["*", who].map(x => db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, x, cost)));
+    await bump(db, day, { pictures: 1, power: PIC_POWER[k] || 105 });
     if (Math.random() < 0.05) await db.prepare("DELETE FROM usage WHERE day < ?").bind(day).run();
   } catch {}
   return { kind: k };
 }
+
+// ---- fair use: one person can't use up everybody's daily power ----
+// Units are rough power costs. 120 units is about a third of the free day. The owner and admins have no limit.
+const CHAT_UNITS = { lite: 1, fast: 1, vision: 2, deep: 3, code: 5, pro: 6 };
+const CHAT_DAY_PER_USER = 120, CHAT_PER_MINUTE = 20;
+const minute = new Map();
+async function chatGate(req, mode, env, ctx, letters = 0) {
+  const who = "c:" + (req.headers.get("CF-Connecting-IP") || "anon"), now = Date.now(), day = new Date().toISOString().slice(0, 10);
+  if (minute.size > 5000) minute.clear();
+  const hits = (minute.get(who) || []).filter(t => now - t < 60000);
+  if (hits.length >= CHAT_PER_MINUTE) return { code: "slow_down", error: "That's a lot of messages at once. Retry after 20s" };
+  hits.push(now); minute.set(who, hits);
+  const db = await dbReady(env).catch(() => null);
+  if (!db) return null;
+  try {
+    const row = await db.prepare("SELECT units FROM usage WHERE day = ? AND who = ?").bind(day, who).first();
+    const cost = CHAT_UNITS[mode] || 1;
+    if ((row?.units || 0) + cost > CHAT_DAY_PER_USER) {
+      const me = await sessionUser(req, db).catch(() => null), role = me ? await roleOf(me.email, env, db) : "user";
+      if (role === "user") return { code: "chat_user_limit", error: "You've used your share of today's free AI power." };
+    }
+    const job = db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, who, cost).run().catch(() => {});
+    const pw = CHAT_POWER[mode] || CHAT_POWER.fast, note = bump(db, day, { answers: 1, power: letters * pw[0] / 1e6 + pw[1] }).catch(() => {});
+    if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
+    if (Math.random() < 0.02) await db.prepare("DELETE FROM usage WHERE day < ?").bind(day).run();
+    if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+  } catch {}
+  return null;
+}
+// ---- numbers for the admin panel: only daily totals, never who did what ----
+async function bump(db, day, adds) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS stats (day TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, k))").run();
+  await db.batch(Object.entries(adds).filter(x => x[1] > 0).map(([k, n]) => db.prepare("INSERT INTO stats (day, k, n) VALUES (?, ?, ?) ON CONFLICT(day, k) DO UPDATE SET n = n + excluded.n").bind(day, k, Math.round(n))));
+}
+// about how much power a chat answer uses: [per million letters in, usual cost of the answer], from Cloudflare's price list
+const CHAT_POWER = { lite: [1150, 8], fast: [1150, 12], deep: [1150, 45], vision: [6200, 35], code: [7950, 120], pro: [7950, 120] };
+const PIC_POWER = { fast: 105, hd: 1360, max: 3000, edit: 3000, edit_hd: 1700 };
+const today = () => new Date().toISOString().slice(0, 10);
+async function handleStat(req, env, cors) {
+  let b; try { b = JSON.parse((await req.text()).slice(0, 60000)); } catch { return json({ error: "Bad data" }, 400, cors); }
+  const db = await dbReady(env); if (!db) return json({ ok: false }, 200, cors);
+  const who = "s:" + (req.headers.get("CF-Connecting-IP") || "anon"), day = today();
+  const n = (await db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET units = units + 1 RETURNING units").bind(day, who).first())?.units || 1;
+  if (n > 60) return json({ ok: false }, 429, cors); // a whole family or class fits, a robot doesn't
+  if (b.e === "visit") { await bump(db, day, { visitors: 1, newbies: b.isNew ? 1 : 0 }); return json({ ok: true }, 200, cors); }
+  if (b.e === "down") {
+    await db.prepare("CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, q TEXT, a TEXT, why TEXT, model TEXT)").run();
+    const cut = (x, m) => String(x || "").slice(0, m);
+    await db.prepare("INSERT INTO feedback (t, q, a, why, model) VALUES (?, ?, ?, ?, ?)").bind(Date.now(), cut(b.q, 600), cut(b.a, 2000), cut(b.why, 40), cut(b.model, 40)).run();
+    await db.prepare("DELETE FROM feedback WHERE t < ? OR id NOT IN (SELECT id FROM feedback ORDER BY id DESC LIMIT 200)").bind(Date.now() - 30 * 864e5).run();
+    await bump(db, day, { downs: 1 }); return json({ ok: true }, 200, cors);
+  }
+  return json({ error: "Unknown" }, 400, cors);
+}
+// MDN, the official web coding docs
+async function handleDocs(url, env, cors) {
+  const q = (url.searchParams.get("q") || "").trim().slice(0, 100); if (!q) return json({ results: [] }, 200, cors);
+  try {
+    const j = await fetch(`https://developer.mozilla.org/api/v1/search?locale=en-US&q=${encodeURIComponent(q)}`, { headers: { "User-Agent": UA }, cf: { cacheTtl: 86400 }, signal: AbortSignal.timeout(5000) }).then(r => r.json());
+    return new Response(JSON.stringify({ results: (j.documents || []).slice(0, 3).map(d => ({ title: d.title, url: "https://developer.mozilla.org" + d.mdn_url, snippet: String(d.summary || "").replace(/\s+/g, " ").slice(0, 400), site: "MDN" })) }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" } });
+  } catch { return json({ results: [] }, 200, cors); }
+}
+// the AI parts only answer the Orthosie website, so other sites can't use your power
+const fromUs = req => { const o = req.headers.get("Origin") || ""; return ALLOWED_ORIGINS.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o); };
 
 // ---- accounts and sync (Cloudflare D1 database, binding "DB") ----
 let dbOk = null;
@@ -201,6 +267,15 @@ async function handleAccount(req, url, env, cors) {
       const rows = (await db.prepare("SELECT email, added FROM admins ORDER BY added DESC").all()).results || [];
       const users = (await db.prepare("SELECT COUNT(*) AS n FROM users").first())?.n || 0;
       return json({ admins: rows, users, you: role }, 200, cors);
+    }
+    if (path === "/admin/stats" && req.method === "GET") {
+      const since = new Date(Date.now() - 13 * 864e5).toISOString().slice(0, 10);
+      const rows = (await db.prepare("SELECT day, k, n FROM stats WHERE day >= ?").bind(since).all().catch(() => ({}))).results || [];
+      const fb = (await db.prepare("SELECT id, t, q, a, why, model FROM feedback ORDER BY id DESC LIMIT 50").all().catch(() => ({}))).results || [];
+      return json({ day: today(), rows, feedback: fb }, 200, cors);
+    }
+    if (path === "/admin/feedback/done" && req.method === "POST") {
+      const b = await req.json().catch(() => ({})); await db.prepare("DELETE FROM feedback WHERE id = ?").bind(parseInt(b.id, 10) || 0).run(); return json({ ok: true }, 200, cors);
     }
     if (role !== "owner") return json({ error: "Only the owner can change who is an admin" }, 403, cors);
     let b; try { b = await req.json(); } catch { b = {}; }
@@ -356,6 +431,7 @@ async function handleChat(req, env, cors, ctx) {
       if (hit && hit.body) return new Response(sseFromText(hit.body), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Cache": "hit" } });
     } catch { key = null; }
   }
+  const gate = await chatGate(req, body.mode, env, ctx, msgs.reduce((n, m) => n + (typeof m?.content === "string" ? m.content.length : 2000), 0)); if (gate) return json(gate, 429, cors); // saved answers above are free, so they don't count
   const res = await chatCore(body, env, cors);
   if (!key || !res.ok || !res.body || !/event-stream/.test(res.headers.get("Content-Type") || "")) return res;
   const [a, b] = res.body.tee();
@@ -364,6 +440,7 @@ async function handleChat(req, env, cors, ctx) {
   if (ctx && ctx.waitUntil) ctx.waitUntil(job);
   return new Response(a, { status: res.status, headers: res.headers });
 }
+const resting = new Map(); // brains that just said no -> when to try them again
 async function chatCore(body, env, cors) {
   // always keep Phobos's instructions (system), plus the last 40 chat messages
   // text messages, or (for photos) a list of text and image parts
@@ -385,23 +462,26 @@ async function chatCore(body, env, cors) {
   const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url"));
   // pictures: the vision model; code: the coding model; everything else: Qwen3
   if (hasImage || mode === "vision" || mode === "code") {
-    const model = hasImage || mode === "vision" ? VISION_MODEL : CODE_MODEL;
+    const vision = hasImage || mode === "vision";
     const msgs = hasImage ? messages : messages.map(m => ({ ...m, content: Array.isArray(m.content) ? m.content.map(p => p.text || "").join("\n") : m.content }));
-    try {
-      const st = await env.AI.run(model, { messages: msgs, stream: true, max_tokens: 2048, temperature: 0.5 });
-      return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
-    } catch (e) {
-      if (/4006|neurons/i.test(String(e && e.message)) || hasImage) throw e;
+    for (const model of vision ? [VISION_MODEL] : CODE_MODELS) {
+      try {
+        const st = await env.AI.run(model, { messages: msgs, stream: true, max_tokens: vision ? 2048 : Math.min(6000, Math.max(1000, parseInt(body.max_tokens || 4000, 10) || 4000)), temperature: vision ? 0.5 : 0.3 });
+        return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop() } });
+      } catch (e) {
+        if (/4006|neurons/i.test(String(e && e.message)) || hasImage) throw e;
+      }
     }
   }
   for (const m of messages) if (Array.isArray(m.content)) m.content = m.content.map(p => p.text || "").join("\n");
   if (mode === "pro") {
     const want = Math.min(8192, Math.max(64, parseInt(body.max_tokens || 4000, 10)));
     for (const model of PRO_MODELS) {
+      if ((resting.get(model) || 0) > Date.now()) continue; // said no a moment ago (needs a paid plan), so don't waste time asking again
       try {
         const st = await env.AI.run(model, { messages, stream: true, max_tokens: want, temperature: 0.6 });
         return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop() } });
-      } catch (e) { if (/4006|neurons/i.test(String(e && e.message))) throw e; }
+      } catch (e) { if (/4006|neurons/i.test(String(e && e.message))) throw e; if (model !== PRO_MODELS[PRO_MODELS.length - 1]) resting.set(model, Date.now() + 30 * 60e3); }
     }
   }
   const maxTokens = Math.min(deep ? 4096 : 2048, Math.max(64, parseInt(body.max_tokens || (deep ? 3000 : 1400), 10)));
@@ -637,6 +717,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
     try {
+      if (/^\/(chat|image|edit|listen|stat)$/.test(url.pathname) && !fromUs(req)) return json({ error: "Please use the Orthosie website" }, 403, cors);
       if (url.pathname === "/image" && req.method === "GET") return await handleImage(url, env, cors, req);
       if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors, ctx);
       if (url.pathname === "/speak" && req.method === "GET") return await handleSpeak(url, env, cors);
@@ -645,6 +726,8 @@ export default {
       if (url.pathname === "/search" && req.method === "GET") return await handleSearch(url, env, cors);
       if (url.pathname === "/edit" && req.method === "POST") return await handleEdit(req, url, env, cors);
       if (url.pathname === "/listen" && req.method === "POST") return await handleListen(req, url, env, cors);
+      if (url.pathname === "/stat" && req.method === "POST") return await handleStat(req, env, cors);
+      if (url.pathname === "/docs" && req.method === "GET") return await handleDocs(url, env, cors);
       if (url.pathname === "/news" && req.method === "GET") return await handleNews(url, env, cors);
       if (url.pathname === "/read" && req.method === "GET") return await handleRead(url, env, cors);
       if (url.pathname === "/") return json({ ok: true, name: "Orthosie AI server" }, 200, cors);

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy – Orthosie AI</title>
+<meta name="description" content="How Orthosie AI handles your chats and data.">
+<link rel="canonical" href="https://orthosie.pages.dev/privacy.html">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111113);--ink:light-dark(#18181b,#ececf1);--dim:light-dark(#52525b,#a1a1aa);--line:light-dark(#e4e4ea,#2a2a30);--acc:light-dark(#3d5afe,#8fa3ff)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Inter,system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:40px 22px 80px}
+a{color:var(--acc)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;text-decoration:none;color:var(--ink);margin-bottom:34px}
+.brand img{width:30px;height:30px;border-radius:8px}
+h1{font-size:clamp(28px,5vw,36px);line-height:1.15;letter-spacing:-.02em;margin:0 0 6px}
+h2{font-size:18px;margin:30px 0 6px}
+p,li{color:var(--dim)}
+.updated{font-size:14px}
+.box{border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<a class="brand" href="./"><img src="icon-192.png?v=3" alt="">Orthosie AI</a>
+<h1>Privacy</h1>
+<p class="updated">Last updated December 26, 2026</p>
+<div class="box"><p style="margin:0"><b>The short version:</b> Orthosie doesn't sell or share your data, and has no ads. Without an account, your chats stay in your own browser. With an account, your chats are saved to your account so they show up on your other devices, and you can delete it all any time.</p></div>
+
+<h2>What's saved</h2>
+<ul>
+<li><b>Without an account:</b> your chats, settings, pictures and credits are saved only in your browser on your device. Clearing your browser data or using <b>Settings → Delete chats</b> removes them.</li>
+<li><b>With an account:</b> your email, name, and a scrambled (hashed) version of your password are saved on Orthosie's server on Cloudflare. Your real password is never saved. Your chats, memory, workspace, agents and settings are saved to your account so they sync between your devices. Pictures you make or upload stay on your device and are not synced.</li>
+<li><b>Signing in with Google or Microsoft:</b> you type your password on their page, so Orthosie never sees it. They tell Orthosie your name and email, and Google also shares your profile picture.</li>
+<li><b>Delete your account:</b> go to <b>Settings → Delete account</b>. This deletes your account and everything synced to it from the server.</li>
+<li>To keep things fair, the server counts how many messages, pictures and reports are sent each day using your internet address. These counts are deleted when a new day starts.</li>
+<li><b>Visitor count:</b> once a day, your browser tells the server that someone visited. No name, ID or chat is sent with it, so only the total is saved.</li>
+<li><b>Reporting a bad answer:</b> if you press the thumbs down button and pick a reason, that question and answer are sent to the Orthosie team without your name. They are deleted after 30 days or sooner. Nothing is sent if you don't pick a reason.</li>
+</ul>
+
+<h2>How answers are made</h2>
+<ul>
+<li><b>Chat, pictures, voice and photo editing:</b> your messages, picture descriptions, photos you ask about, and voice recordings are sent to Orthosie's server and processed by <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare Workers AI</a> to make the answer, picture or speech. Voice recordings are turned into text and not kept.</li>
+<li><b>Web search:</b> when you ask Orthosie to search, your search words are sent to search services like Bing, Wikipedia and DuckDuckGo.</li>
+<li><b>Links and YouTube videos:</b> when you paste a link, Orthosie's server opens that page or video to read it.</li>
+<li><b>Your own AI keys:</b> if you add your own key for another AI service, it's saved only in your browser and your messages go straight to that service.</li>
+</ul>
+<p>These services have their own privacy policies for the part they handle.</p>
+
+<h2>Kids</h2>
+<p>If you're under 13, ask a parent or guardian before making an account.</p>
+
+<h2>Be safe</h2>
+<p>Don't share private things in chats, like your full name, address, school, passwords or phone number. AI can make mistakes, so double-check important information.</p>
+
+<h2>Questions</h2>
+<p>You can reach the Orthosie team through the project's <a href="https://github.com/fayyadhlaith-cloud/orthosie-ai" target="_blank" rel="noopener">GitHub page</a>.</p>
+<p><a href="./">← Back to Orthosie AI</a></p>
+</main>
+</body>
+</html>

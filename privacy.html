@@ -44,7 +44,8 @@ p,li{color:var(--dim)}
 <h2>How answers are made</h2>
 <ul>
 <li><b>Chat, pictures, voice and photo editing:</b> your messages, picture descriptions, photos you ask about, and voice recordings are sent to Orthosie's server and processed by <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare Workers AI</a> to make the answer, picture or speech. Voice recordings are turned into text and not kept.</li>
-<li><b>Web search:</b> when you ask Orthosie to search, your search words are sent to search services like Bing, Wikipedia and DuckDuckGo.</li>
+<li><b>Second AI service:</b> when it is turned on, some chat messages are answered by <a href="https://groq.com/privacy-policy/" target="_blank" rel="noopener">Groq</a> and not by Cloudflare. Your email and password are never sent with them. The chat itself is, and so are things you told Phobos to remember, so don't type private things like your address or passwords.</li>
+<li><b>Web search:</b> when you ask Orthosie to search, your search words are sent to search services like Bing, Wikipedia and DuckDuckGo. Questions about real places also use OpenStreetMap, and weather questions use Open-Meteo.</li>
 <li><b>Links and YouTube videos:</b> when you paste a link, Orthosie's server opens that page or video to read it.</li>
 <li><b>Your own AI keys:</b> if you add your own key for another AI service, it's saved only in your browser and your messages go straight to that service.</li>
 </ul>

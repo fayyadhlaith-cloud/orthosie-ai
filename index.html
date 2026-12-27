@@ -9,7 +9,7 @@
 <link rel="canonical" href="https://orthosie.pages.dev/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Orthosie AI – Free AI Assistant">
-<meta property="og:description" content="Your free AI buddy: homework help, Roblox scripts, pictures, videos and reading your files.">
+<meta property="og:description" content="Your free AI buddy: homework help, Roblox scripts, pictures and reading your files.">
 <meta property="og:site_name" content="Orthosie AI">
 <meta property="og:url" content="https://orthosie.pages.dev/">
 <meta property="og:image" content="https://orthosie.pages.dev/og-card.png">
@@ -507,17 +507,17 @@ figure.vid .btn{display:inline-block;margin-top:8px;text-decoration:none}
     <div class="sthero" id="stuffTop">
      <h1>What do you want to create?</h1>
      <form class="stbox" id="stForm">
-      <textarea id="stPrompt" rows="1" placeholder="Describe an image" aria-label="Describe an image"></textarea>
+      <textarea id="stPrompt" rows="1" placeholder="What should I draw?" aria-label="What should I draw?"></textarea>
       <div class="strow">
-       <div class="shps" id="stShape" role="group" aria-label="Shape"></div>
+       <div class="shps" id="stShape" style="display:none" role="group" aria-label="Shape"></div>
        <button type="button" class="ibtn" id="stIdea" title="Surprise me" aria-label="Surprise me"><svg><use href="#i-dice"/></svg></button>
-       <button type="button" class="hdbtn" id="stTwo" aria-pressed="false" title="Make 2 versions and pick your favorite">×2</button>
-       <button type="button" class="hdbtn" id="stHD" aria-pressed="false" title="HD: best quality, takes longer, 15 credits">HD</button>
+       <button type="button" class="hdbtn" id="stTwo" style="display:none" aria-pressed="false" title="Make 2 versions and pick your favorite">×2</button>
+       <button type="button" class="hdbtn" id="stHD" style="display:none" aria-pressed="false" title="HD: best quality, takes longer, 15 credits">HD</button>
        <span class="cmini" id="stCost"></span>
        <button class="send" id="stGo" type="submit" aria-label="Create image" disabled><svg><use href="#i-up"/></svg></button>
       </div>
      </form>
-     <div class="stiles" id="stStyles" role="group" aria-label="Style"></div>
+     <div class="stiles" id="stStyles" style="display:none" role="group" aria-label="Style"></div>
      <p class="sterr" id="stErr" hidden></p>
     </div>
     <div class="galhead" id="galHead" hidden>My images</div>
@@ -632,10 +632,6 @@ figure.vid .btn{display:inline-block;margin-top:8px;text-decoration:none}
    <form class="box" id="form">
     <div class="attach" id="attach" hidden></div>
     <textarea id="input" dir="auto" rows="1" placeholder="Ask Phobos anything" aria-label="Message"></textarea>
-    <div class="imgopts" id="imgOpts" hidden>
-     <div class="segs" id="styleSeg" role="group" aria-label="Picture style"></div>
-     <select id="imgSize" aria-label="Picture shape"><option value="square">Square</option><option value="wide">Wide</option><option value="tall">Tall</option></select>
-    </div>
     <div class="row">
      <button type="button" class="tool icon-only plusbtn" id="attachBtn" aria-label="Add photos, files and more" aria-haspopup="menu" title="Add"><svg><use href="#i-plus"/></svg></button>
      <input type="file" id="fileIn" multiple hidden accept="image/*,audio/*,video/*,.pdf,.docx,.xlsx,.pptx,.zip,.odt,.ods,.odp,.txt,.md,.csv,.tsv,.json,.js,.mjs,.ts,.tsx,.jsx,.lua,.luau,.py,.java,.c,.cpp,.h,.hpp,.cs,.go,.rs,.rb,.php,.html,.htm,.css,.scss,.xml,.yml,.yaml,.toml,.ini,.sql,.sh,.bat,.ps1,.log,.srt,text/*,application/pdf,application/json">
@@ -1111,10 +1107,6 @@ aside{transition:transform .3s cubic-bezier(.2,.8,.2,1)!important}
  <div class="mcard">
   <button class="icon mclose" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
   <h2 id="adminTitle">Admin</h2>
-  <form id="adminLock" class="authf" style="margin-top:12px">
-   <label>Admin code<input type="password" id="adminCode" autocomplete="off"></label>
-   <button class="btn pri" type="submit">Unlock</button>
-  </form>
   <div id="adminPanel" hidden>
    <div id="adminNums"></div>
    <h3 class="fbh">Phobos's report card</h3>
@@ -1307,6 +1299,7 @@ a.src.cit{display:inline-grid;place-items:center;min-width:17px;height:17px;padd
 #homeChips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:16px}.hchip{flex-direction:row;align-items:center;gap:9px;padding:9px 15px;border-radius:999px}.hchip small{display:none}.hchip b{font-weight:500;color:var(--dim)}.hchip svg{width:16px;height:16px}
 #gate{align-items:center}.gwrap{display:flex;flex-direction:column;gap:30px;max-width:420px;text-align:center}.gfeat{display:none!important}.glogo{margin:0 auto}#gate h1{font-size:clamp(38px,9vw,52px);margin:22px 0 10px}.gsub{margin:0 auto;font-size:17px}.gcard{width:100%;border:0;box-shadow:none;padding:0;background:none}.gcard h2{display:none}
 /* v88: Build Mode, report card */
+.teach{display:block;width:100%;margin:10px 0;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;background:var(--s1);color:var(--ink);resize:vertical}
 .bcard{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:16px;padding:14px 14px 14px 18px;margin:4px 0 14px}.bcard>div{flex:1;min-width:0}.bcard b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bcard small{color:var(--mute);font-size:13px}.bcard .btn{flex:none}
 .bstep{margin:8px 0}#runVer{display:flex;align-items:center;font-size:13.5px;color:var(--dim);white-space:nowrap}#runVer[hidden],#runAsk[hidden]{display:none}#runVer .icon:disabled{opacity:.3}
 #runAsk{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}#runWhat{flex:1;min-width:0;border:1px solid var(--line);border-radius:999px;padding:9px 15px;font:inherit;font-size:14px;background:var(--s1);color:var(--ink)}#runPick.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -1322,6 +1315,6 @@ a.src.cit{display:inline-grid;place-items:center;min-width:17px;height:17px;padd
  .sbtn{min-height:44px;font-size:15px}}
 @media (prefers-reduced-motion:reduce){.stp svg,.sp-logo{animation:none!important}}
 </style>
-<script src="app.js?v=88"></script>
+<script src="app.js?v=93"></script>
 </body>
 </html>

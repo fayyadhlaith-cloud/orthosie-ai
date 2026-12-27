@@ -59,10 +59,10 @@ function friendlyError(e) {
 
 // ---- picture budget: keeps chat working when lots of pictures are made ----
 // Counts in memory (resets each day at midnight UTC). Pictures cost far more than chat, so they get a share of the day.
-const PIC_UNITS = { fast: 1, hd: 6, max: 15, edit: 6, edit_hd: 6 }; // matches the real daily power: HD ~13x a fast picture, best ~30x
-const PIC_DAY_TOTAL = 40;      // all users together (~4,000 of the 10,000 daily power, so chat keeps working)
-const PIC_DAY_PER_USER = 15;   // one person (by network address)
-const PIC_DOWNGRADE_AT = 20;   // after this, best-quality pictures use the cheaper model
+const PIC_UNITS = { fast: 1, hd: 13, max: 28, edit: 28, edit_hd: 16 }; // matches the real daily power: HD ~13x a fast picture, best ~30x
+const PIC_DAY_TOTAL = 60;      // all users together (~4,000 of the 10,000 daily power, so chat keeps working)
+const PIC_DAY_PER_USER = 45;   // one person (by network address)
+const PIC_DOWNGRADE_AT = 25;   // after this, best-quality pictures use the cheaper model
 const usage = { day: "", all: 0, users: new Map() };
 async function picGate(req, kind, env) {
   const day = new Date().toISOString().slice(0, 10);
@@ -90,12 +90,12 @@ async function picGate(req, kind, env) {
 }
 
 // ---- fair use: one person can't use up everybody's daily power ----
-// Units are rough power costs. 120 units is about a third of the free day. The owner and admins have no limit.
-const CHAT_UNITS = { lite: 1, fast: 1, vision: 2, deep: 3, code: 5, pro: 6 };
-const CHAT_DAY_PER_USER = 120, CHAT_PER_MINUTE = 20;
+// Counted in real power. One person is only stopped when they used more than half of the day AND the whole site is nearly out.
+const CHAT_DAY_PER_USER = 5000, CHAT_ALMOST_OUT = 8000, CHAT_PER_MINUTE = 30;
 const minute = new Map();
-async function chatGate(req, mode, env, ctx, letters = 0) {
-  const who = "c:" + (req.headers.get("CF-Connecting-IP") || "anon"), now = Date.now(), day = new Date().toISOString().slice(0, 10);
+const chatCost = (mode, letters, low) => { const pw = CHAT_POWER[mode] || CHAT_POWER.fast; return Math.max(1, Math.round(letters * pw[0] / 1e6 + pw[1] * (low ? 0.35 : 1))); };
+async function chatGate(req, mode, env, ctx, letters = 0, low = false) {
+  const who = "p:" + (req.headers.get("CF-Connecting-IP") || "anon"), now = Date.now(), day = new Date().toISOString().slice(0, 10);
   if (minute.size > 5000) minute.clear();
   const hits = (minute.get(who) || []).filter(t => now - t < 60000);
   if (hits.length >= CHAT_PER_MINUTE) return { code: "slow_down", error: "That's a lot of messages at once. Retry after 20s" };
@@ -104,13 +104,13 @@ async function chatGate(req, mode, env, ctx, letters = 0) {
   if (!db) return null;
   try {
     const row = await db.prepare("SELECT units FROM usage WHERE day = ? AND who = ?").bind(day, who).first();
-    const cost = CHAT_UNITS[mode] || 1;
-    if ((row?.units || 0) + cost > CHAT_DAY_PER_USER) {
+    const cost = chatCost(mode, letters, low);
+    if ((row?.units || 0) + cost > CHAT_DAY_PER_USER && ((await db.prepare("SELECT n FROM stats WHERE day = ? AND k = 'power'").bind(day).first().catch(() => null))?.n || 0) > CHAT_ALMOST_OUT) {
       const me = await sessionUser(req, db).catch(() => null), role = me ? await roleFor(me, env, db) : "user";
       if (role === "user") return { code: "chat_user_limit", error: "You've used your share of today's free AI power." };
     }
     const job = db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, who, cost).run().catch(() => {});
-    const pw = CHAT_POWER[mode] || CHAT_POWER.fast, note = bump(db, day, { answers: 1, power: letters * pw[0] / 1e6 + pw[1] }).catch(() => {});
+    const note = bump(db, day, { answers: 1, power: cost }).catch(() => {});
     if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
     if (Math.random() < 0.02) await db.prepare("DELETE FROM usage WHERE day < ?").bind(day).run();
     if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
@@ -123,7 +123,7 @@ async function bump(db, day, adds) {
   await db.batch(Object.entries(adds).filter(x => x[1] > 0).map(([k, n]) => db.prepare("INSERT INTO stats (day, k, n) VALUES (?, ?, ?) ON CONFLICT(day, k) DO UPDATE SET n = n + excluded.n").bind(day, k, Math.round(n))));
 }
 // about how much power a chat answer uses: [per million letters in, usual cost of the answer], from Cloudflare's price list
-const CHAT_POWER = { lite: [1150, 8], fast: [2270, 10], deep: [7950, 45], vision: [2270, 16], code: [7950, 120], pro: [7950, 120] };
+const CHAT_POWER = { lite: [1150, 8], fast: [2270, 10], deep: [7950, 45], vision: [2270, 16], code: [7950, 180], pro: [7950, 180] };
 const PIC_POWER = { fast: 105, hd: 1360, max: 3000, edit: 3000, edit_hd: 1700 };
 const today = () => new Date().toISOString().slice(0, 10);
 async function handleStat(req, env, cors) {
@@ -165,6 +165,7 @@ async function dbReady(env) {
       env.DB.prepare("CREATE TABLE IF NOT EXISTS userdata (user_id INTEGER PRIMARY KEY, body TEXT, updated INTEGER)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, who TEXT NOT NULL, units INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, who))"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY AUTOINCREMENT, q TEXT NOT NULL, fix TEXT NOT NULL, t INTEGER)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS admins (email TEXT PRIMARY KEY, added_by TEXT, added INTEGER)"),
     ]);
     dbOk = true; return env.DB;
@@ -312,7 +313,17 @@ async function handleAccount(req, url, env, cors) {
       const since = new Date(Date.now() - 13 * 864e5).toISOString().slice(0, 10);
       const rows = (await db.prepare("SELECT day, k, n FROM stats WHERE day >= ?").bind(since).all().catch(() => ({}))).results || [];
       const fb = (await db.prepare("SELECT id, t, q, a, why, model FROM feedback ORDER BY id DESC LIMIT 50").all().catch(() => ({}))).results || [];
-      return json({ day: today(), rows, feedback: fb }, 200, cors);
+      const ls = (await db.prepare("SELECT id, q, fix FROM lessons ORDER BY id DESC LIMIT 200").all().catch(() => ({}))).results || [];
+      return json({ day: today(), rows, feedback: fb, lessons: ls, batteries: { groq: !!env.GROQ_KEY } }, 200, cors);
+    }
+    if (path === "/admin/lesson" && req.method === "POST") { // only admins get this far
+      const b = await req.json().catch(() => ({})); lessonBox.t = 0;
+      if (b.del) { await db.prepare("DELETE FROM lessons WHERE id = ?").bind(parseInt(b.del, 10) || 0).run(); return json({ ok: true }, 200, cors); }
+      const q = String(b.q || "").trim().slice(0, 300), fix = String(b.fix || "").trim().slice(0, 600);
+      if (q.length < 3 || fix.length < 2) return json({ error: "Write the right answer first" }, 400, cors);
+      await db.prepare("INSERT INTO lessons (q, fix, t) VALUES (?, ?, ?)").bind(q, fix, Date.now()).run();
+      if (b.id) await db.prepare("DELETE FROM feedback WHERE id = ?").bind(parseInt(b.id, 10) || 0).run();
+      return json({ ok: true }, 200, cors);
     }
     if (path === "/admin/feedback/done" && req.method === "POST") {
       const b = await req.json().catch(() => ({})); await db.prepare("DELETE FROM feedback WHERE id = ?").bind(parseInt(b.id, 10) || 0).run(); return json({ ok: true }, 200, cors);
@@ -460,19 +471,21 @@ async function handleChat(req, env, cors, ctx) {
   let body;
   try { body = await req.json(); } catch { return json({ error: "Bad JSON" }, 400, cors); }
   const msgs = Array.isArray(body.messages) ? body.messages : [];
-  const canCache = body.cache === 1 && msgs.filter(m => m && m.role !== "system").length === 1 && msgs.every(m => m && typeof m.content === "string") && String(msgs[msgs.length - 1]?.content || "").length <= 300 && body.mode !== "vision";
+  const canCache = body.cache === 1 && msgs.filter(m => m && m.role !== "system").length === 1 && msgs.every(m => m && typeof m.content === "string") && String(msgs[msgs.length - 1]?.content || "").length <= (body.fact === 1 ? 16000 : 300) && body.mode !== "vision";
   const db = canCache ? await dbReady(env).catch(() => null) : null;
   let key = null;
   if (db) {
     try {
       await db.prepare("CREATE TABLE IF NOT EXISTS answers (k TEXT PRIMARY KEY, body TEXT NOT NULL, t INTEGER NOT NULL)").run();
       key = await sha256hex(JSON.stringify([body.mode || "fast", body.max_tokens || 0, msgs.map(m => [m.role, m.content])]));
-      const hit = await db.prepare("SELECT body FROM answers WHERE k = ? AND t > ?").bind(key, Date.now() - 7 * 864e5).first();
+      const hit = await db.prepare("SELECT body FROM answers WHERE k = ? AND t > ?").bind(key, Date.now() - (body.fact === 1 ? 3 * 36e5 : 7 * 864e5)).first();
       if (hit && hit.body) return new Response(sseFromText(hit.body), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Cache": "hit" } });
     } catch { key = null; }
   }
-  const gate = await chatGate(req, body.mode, env, ctx, msgs.reduce((n, m) => n + (typeof m?.content === "string" ? m.content.length : 2000), 0)); if (gate) return json(gate, 429, cors); // saved answers above are free, so they don't count
+  const letters = msgs.reduce((n, m) => n + (typeof m?.content === "string" ? m.content.length : 2000), 0), gate = await chatGate(req, body.mode, env, ctx, letters, body.effort === "low"); if (gate) return json(gate, 429, cors); // saved answers above are free, so they don't count
+  await addLessons(body, env).catch(() => {});
   const res = await chatCore(body, env, cors);
+  if (res.headers.get("X-Phobos-Battery") === "groq") { const back = (async () => { const d = await dbReady(env); if (!d) return; await bump(d, today(), { groq: 1 }); await d.prepare("UPDATE stats SET n = MAX(0, n - ?) WHERE day = ? AND k = 'power'").bind(chatCost(body.mode, letters, body.effort === "low"), today()).run(); })().catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(back); else await back; }
   if (!key || !res.ok || !res.body || !/event-stream/.test(res.headers.get("Content-Type") || "")) return res;
   const [a, b] = res.body.tee();
   const job = collectSSE(b).then(text => text.length > 40 ? db.prepare("INSERT OR REPLACE INTO answers (k, body, t) VALUES (?, ?, ?)").bind(key, text.slice(0, 40000), Date.now()).run() : null)
@@ -480,15 +493,78 @@ async function handleChat(req, env, cors, ctx) {
   if (ctx && ctx.waitUntil) ctx.waitUntil(job);
   return new Response(a, { status: res.status, headers: res.headers });
 }
+// ---- lessons: when someone reports a bad answer, an admin can write the right one, and Phobos uses it from then on ----
+let lessonBox = { t: 0, l: [] };
+const lessonWords = s => [...new Set(String(s || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(x => x.length > 2 && !/^(the|and|for|are|was|what|who|how|when|where|which|why|does|did|can|you|with|that|this|many|much|there|have|has)$/.test(x)))];
+async function lessons(env) {
+  if (Date.now() - lessonBox.t < 120000) return lessonBox.l;
+  const db = await dbReady(env); if (!db) return [];
+  const r = await db.prepare("SELECT id, q, fix FROM lessons ORDER BY id DESC LIMIT 200").all().catch(() => ({}));
+  lessonBox = { t: Date.now(), l: (r.results || []).map(x => ({ ...x, w: lessonWords(x.q) })) };
+  return lessonBox.l;
+}
+async function addLessons(body, env) {
+  const q = lessonWords(String(body.q || "").slice(0, 400)); if (q.length < 1 || !Array.isArray(body.messages)) return;
+  const hit = (await lessons(env)).filter(x => x.w.length && x.w.filter(y => q.includes(y)).length / Math.max(x.w.length, q.length) >= 0.6).slice(0, 2);
+  const last = body.messages[body.messages.length - 1];
+  if (hit.length && last && typeof last.content === "string") last.content += "\n\n(Checked by the owner of Orthosie for this kind of question. Trust it: " + hit.map(x => x.fix).join(" | ") + ")";
+}
+// ---- what is happening right now: free public lists, collected at most every 4 hours, no AI power ----
+const NOT_FOR_KIDS = /\b(kill\w*|murder\w*|dead|death|dies|died|shoot\w*|shot|stab\w*|rap(e|ist|ed)|sex\w*|porn\w*|nude\w*|onlyfans|nsfw|suicid\w*|overdose|drugs?|cocaine|terror\w*|massacre|abus\w*|epstein|assault\w*|hentai|xxx|erotic\w*)\b/i;
+async function handleNow(env, cors) {
+  const db = await dbReady(env).catch(() => null); let old = null;
+  if (db) try {
+    await db.prepare("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)").run();
+    old = await db.prepare("SELECT v, t FROM kv WHERE k = 'now'").first();
+    if (old && Date.now() - old.t < 4 * 36e5) return json({ items: JSON.parse(old.v) }, 200, cors);
+  } catch {}
+  const text = async u => { const r = await fetch(u, { headers: { "User-Agent": "Orthosie/1.0 (https://orthosie.pages.dev)" }, signal: AbortSignal.timeout(7000) }); return r.ok ? r.text() : ""; };
+  const un = s => String(s || "").replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]+>/g, " ").replace(/&lt;[\s\S]*?&gt;/g, " ").replace(/&amp;/g, "&").replace(/&(quot|#34);/g, '"').replace(/&(apos|#39|#x27);/g, "'").replace(/&\w+;|&#\d+;/g, " ").replace(/\s+/g, " ").trim();
+  const tag = (x, n) => un((x.match(new RegExp("<" + n + "[^>]*>([\\s\\S]*?)</" + n + ">", "i")) || [])[1]);
+  const rss = x => (x.match(/<item[\s>][\s\S]*?<\/item>/gi) || []);
+  const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10).replace(/-/g, "/");
+  const got = await Promise.allSettled([
+    text("https://trends.google.com/trending/rss?geo=US").then(x => rss(x).slice(0, 25).map(i => ({ t: tag(i, "title"), a: tag(i, "ht:news_item_title"), k: "search" }))),
+    text("https://knowyourmeme.com/newsfeed.rss").then(x => rss(x).slice(0, 30).map(i => ({ t: tag(i, "title"), a: tag(i, "description").slice(0, 400), k: "meme" }))),
+    text("https://api.wikimedia.org/feed/v1/wikipedia/en/featured/" + day).then(x => (JSON.parse(x).mostread?.articles || []).slice(0, 30).map(a => ({ t: a.titles?.normalized || a.title, a: String(a.extract || "").slice(0, 300), k: "topic" }))),
+  ]);
+  const items = got.flatMap(r => r.status === "fulfilled" ? r.value : []).filter(x => x.t && x.t.length < 120 && !NOT_FOR_KIDS.test(x.t + " " + x.a)).slice(0, 80);
+  if (!items.length) return json({ items: old ? JSON.parse(old.v) : [] }, 200, cors);
+  if (db) await db.prepare("INSERT OR REPLACE INTO kv (k, v, t) VALUES ('now', ?, ?)").bind(JSON.stringify(items), Date.now()).run().catch(() => {});
+  return json({ items }, 200, cors);
+}
+// ===== second battery: Groq (free, another company). Off until a parent adds the secret GROQ_KEY in Cloudflare =====
+// Each Groq model has its own daily limit, so there are really three small batteries.
+const GROQ = { think: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"], chat: ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-120b"] };
+const GROQ_MINUTE = 7600; // words-pieces (tokens) one request may use, just under Groq's limit per minute
+async function askGroq(env, kind, messages, max, temp, effort) {
+  if (!env.GROQ_KEY || messages.some(m => typeof m.content !== "string")) return null;
+  const need = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 3.6), room = GROQ_MINUTE - need;
+  if (room < Math.min(max, 900)) return null; // too long for the free plan: Cloudflare takes it
+  for (const model of GROQ[kind]) {
+    if ((resting.get("groq:" + model) || 0) > Date.now()) continue;
+    try {
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", signal: AbortSignal.timeout(60000), headers: { Authorization: "Bearer " + env.GROQ_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, messages, stream: true, temperature: temp, max_completion_tokens: Math.min(max, room), ...(/gpt-oss/.test(model) ? { reasoning_effort: effort || (kind === "chat" ? "low" : "medium") } : { reasoning_format: "parsed" }) }) });
+      if (r.ok && r.body) return { st: r.body, model: "groq/" + model.split("/").pop(), groq: true };
+      const wait = parseFloat(r.headers.get("retry-after")) || (r.status === 429 ? 60 : 600);
+      resting.set("groq:" + model, Date.now() + Math.min(6 * 3600, Math.max(5, wait)) * 1000);
+      if (r.status === 401 || r.status === 403) { for (const m of [...GROQ.think]) resting.set("groq:" + m, Date.now() + 1800e3); try { const db = await dbReady(env); if (db) await bump(db, today(), { "dead:groq-key": 1 }); } catch {} return null; }
+    } catch { resting.set("groq:" + model, Date.now() + 60000); }
+  }
+  return null;
+}
+const outOfPower = e => /4006|daily free allocation|neurons/i.test(String(e && e.message || e));
 const resting = new Map(); // brains that just said no -> when to try them again
 const needsPaid = new Set(["@cf/deepseek-ai/deepseek-v4.1-flash-1214"]);
 // asks each brain in order until one answers
-async function think(env, models, messages, max, temp, thinking) {
+async function think(env, models, messages, max, temp, thinking, effort) {
   let last;
   for (const model of models) {
     if ((resting.get(model) || 0) > Date.now() && model !== models[models.length - 1]) continue;
     const opt = { messages, stream: true, temperature: temp };
     if (/gemma-4|glm-/.test(model)) { opt.max_completion_tokens = max; opt.chat_template_kwargs = { enable_thinking: !!thinking }; } else opt.max_tokens = max;
+    if (effort && /gpt-oss/.test(model)) try { return { st: await env.AI.run(model, { ...opt, reasoning_effort: effort }), model }; } catch (e) { if (/4006|neurons/i.test(String(e && e.message))) throw e; }
     try { return { st: await env.AI.run(model, opt), model }; }
     catch (e) {
       last = e; if (/4006|neurons/i.test(String(e && e.message))) throw e;
@@ -513,13 +589,23 @@ async function chatCore(body, env, cors) {
   const hasImage = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === "image_url"));
   if (!hasImage) for (const m of messages) if (Array.isArray(m.content)) m.content = m.content.map(p => p.text || "").join("\n");
   const ask = parseInt(body.max_tokens, 10) || 0, cap = (d, top) => Math.min(top, Math.max(64, ask || d));
-  const { st, model } = hasImage || mode === "vision" ? await think(env, VISION_MODELS, messages, 2048, 0.5, false)
-    : mode === "lite" ? await think(env, [BACKUP_CHAT_MODEL, GEMMA], messages, cap(900, 1200), 0.7, false)
-    : mode === "code" ? await think(env, CODE_MODELS, messages, cap(4000, 8192), 0.3, true)
-    : mode === "pro" ? await think(env, PRO_MODELS, messages, cap(4000, 8192), 0.5, true)
-    : mode === "deep" ? await think(env, [...DEEP_MODELS, BACKUP_CHAT_MODEL], messages, cap(4000, 4096), 0.4, true)
-    : await think(env, [...FAST_MODELS, BACKUP_CHAT_MODEL], messages, cap(1400, 2048), 0.6, false);
-  return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop() } });
+  const effort = body.effort === "low" ? "low" : "";
+  // thinking questions use Groq first when it's on, so Cloudflare's power is left for chats and pictures
+  const hard = mode === "deep" || mode === "pro" || mode === "code", max = hard ? cap(4000, 8192) : mode === "lite" ? cap(900, 1200) : cap(1400, 2048);
+  let out = hard && !hasImage ? await askGroq(env, "think", messages, max, 0.4, effort) : null;
+  if (!out) try {
+    out = hasImage || mode === "vision" ? await think(env, VISION_MODELS, messages, 2048, 0.5, false)
+      : mode === "lite" ? await think(env, [BACKUP_CHAT_MODEL, GEMMA], messages, max, 0.7, false)
+      : mode === "code" ? await think(env, CODE_MODELS, messages, max, 0.3, true, effort)
+      : mode === "pro" ? await think(env, PRO_MODELS, messages, max, 0.5, true, effort)
+      : mode === "deep" ? await think(env, [...DEEP_MODELS, BACKUP_CHAT_MODEL], messages, Math.min(max, 4096), 0.4, true, effort)
+      : await think(env, [...FAST_MODELS, BACKUP_CHAT_MODEL], messages, max, 0.6, false);
+  } catch (e) { // Cloudflare is empty: keep chatting on the second battery
+    out = outOfPower(e) && !hasImage ? await askGroq(env, "chat", messages, max, 0.6, effort) : null;
+    if (!out) throw e;
+  }
+  const { st, model } = out;
+  return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop(), ...(out.groq ? { "X-Phobos-Battery": "groq" } : {}) } });
 }
 
 async function handleSpeak(url, env, cors) {
@@ -647,13 +733,15 @@ const keywordsOf = q => q.replace(/\bwon\b/gi, "winner").replace(/[^\p{L}\p{N}\s
 function relevance(r, words) {
   if (!words.length) return 1;
   const t = (r.title + " " + r.snippet + " " + r.url).toLowerCase();
-  return words.filter(x => t.includes(x === "winner" ? "w" + (t.includes("winner") ? "inner" : t.includes("won") ? "on" : "in") : x)).length / words.length;
+  const has = x => new RegExp("(^|[^\\p{L}\\p{N}])" + x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(s|es)?($|[^\\p{L}\\p{N}])", "iu").test(t) || (x.length > 4 && r.url.toLowerCase().includes(x));
+  return words.filter(x => has(x === "winner" ? "w" + (t.includes("winner") ? "inner" : t.includes("won") ? "on" : "in") : x)).length / words.length;
 }
 const ADULT = /porn|xxx|xvideos|xnxx|xhamster|hentai|onlyfans|redtube|chaturbate|brazzers|rule34|nsfw|escort|casino|betting/i;
 async function handleSearch(url, env, cors) {
   const q = keywordsOf((url.searchParams.get("q") || "").trim().slice(0, 200));
   const news = url.searchParams.get("type") === "news";
   if (!q) return json({ results: [] }, 200, cors);
+  const newsy = news || /\b(news|latest|today|yesterday|this week|score|won|winner|happened|breaking)\b/i.test(url.searchParams.get("q") || "");
   const get = (u, ms = 7000) => fetch(u, { headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9" }, cf: { cacheTtl: news ? 600 : 3600 }, signal: AbortSignal.timeout(ms) }).then(r => r.ok ? r.text() : "").catch(() => "");
   const e = encodeURIComponent(q), words = q.toLowerCase().split(/\s+/).filter(x => x.length > 1);
   // the web and the news are searched at the same time, then sorted by how well they match the question
@@ -664,9 +752,11 @@ async function handleSearch(url, env, cors) {
   const good = l => l.filter(r => relevance(r, words) >= 0.5);
   if (good(results).length < 3) results = results.concat(parseRss(await get(`https://news.google.com/rss/search?q=${e}&hl=en-US&gl=US&ceid=US:en`)).map(r => ({ ...r, news: true })));
   if (!news && good(results).length < 3) results = results.concat(parseBingHtml(await get(`https://www.bing.com/search?q=${e}&setlang=en&count=10&adlt=strict`)));
-  results = results.filter(r => !ADULT.test(r.url)).map(r => ({ ...r, score: Math.round(relevance(r, words) * 100) / 100 })).filter(r => r.score >= 0.4).sort((x, y) => y.score - x.score);
+  results = results.filter(r => !ADULT.test(r.url)).map(r => ({ ...r, score: Math.round(relevance(r, words) * 100) / 100 })).filter(r => r.score >= 0.4).sort((x, y) => (newsy ? 0 : (x.news ? 1 : 0) - (y.news ? 1 : 0)) || y.score - x.score);
   const seen = new Set();
-  results = results.filter(r => { const k = r.url.replace(/[#?].*$/, ""); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
+  results = results.filter(r => { const k = r.url.replace(/[#?].*$/, ""); if (seen.has(k)) return false; seen.add(k); return true; });
+  if (!newsy) { let n = 0; const web = results.filter(r => !r.news).length; results = results.filter(r => !r.news || ++n <= Math.max(3, 8 - web)); }
+  results = results.slice(0, 10);
   return new Response(JSON.stringify({ results }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": `public, max-age=${news ? 600 : 3600}` } });
 }
 
@@ -741,7 +831,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
     try {
-      if (/^\/(chat|image|edit|listen|stat)$/.test(url.pathname) && !fromUs(req)) return json({ error: "Please use the Orthosie website" }, 403, cors);
+      if (/^\/(chat|image|edit|listen|stat|speak|search|read|news|docs|yt|now)$/.test(url.pathname) && !fromUs(req)) return json({ error: "Please use the Orthosie website" }, 403, cors);
       if (url.pathname === "/image" && req.method === "GET") return await handleImage(url, env, cors, req);
       if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors, ctx);
       if (url.pathname === "/speak" && req.method === "GET") return await handleSpeak(url, env, cors);
@@ -751,6 +841,7 @@ export default {
       if (url.pathname === "/edit" && req.method === "POST") return await handleEdit(req, url, env, cors);
       if (url.pathname === "/listen" && req.method === "POST") return await handleListen(req, url, env, cors);
       if (url.pathname === "/stat" && req.method === "POST") return await handleStat(req, env, cors);
+      if (url.pathname === "/now" && req.method === "GET") return await handleNow(env, cors);
       if (url.pathname === "/docs" && req.method === "GET") return await handleDocs(url, env, cors);
       if (url.pathname === "/news" && req.method === "GET") return await handleNews(url, env, cors);
       if (url.pathname === "/read" && req.method === "GET") return await handleRead(url, env, cors);

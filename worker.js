@@ -64,6 +64,11 @@ const PIC_DAY_TOTAL = 60;      // all users together (~4,000 of the 10,000 daily
 const PIC_DAY_PER_USER = 45;   // one person (by network address)
 const PIC_DOWNGRADE_AT = 25;   // after this, best-quality pictures use the cheaper model
 const usage = { day: "", all: 0, users: new Map() };
+// The last 30% of every day is kept for the owner, so the person who made Orthosie can always use it.
+// "Owner" comes from the server's own check of the Google sign-in, never from what the browser says.
+const OWNER_SAVED_AFTER = 7000;
+const powerUsed = async (db, day) => (await db.prepare("SELECT n FROM stats WHERE day = ? AND k = 'power'").bind(day).first().catch(() => null))?.n || 0;
+async function isTheOwner(req, env, db) { const me = await sessionUser(req, db).catch(() => null); return !!me && (await roleFor(me, env, db).catch(() => "user")) === "owner"; }
 async function picGate(req, kind, env) {
   const day = new Date().toISOString().slice(0, 10);
   if (usage.day !== day) { usage.day = day; usage.all = 0; usage.users.clear(); }
@@ -75,6 +80,11 @@ async function picGate(req, kind, env) {
     const rows = (await db.prepare("SELECT who, units FROM usage WHERE day = ? AND who IN ('*', ?)").bind(day, who).all()).results || [];
     for (const r of rows) { if (r.who === "*") usage.all = Math.max(usage.all, r.units); else mine = Math.max(mine, r.units); }
   } catch {}
+  if (db) { const p = await powerUsed(db, day);
+    if (p >= OWNER_SAVED_AFTER || mine + 30 > PIC_DAY_PER_USER || usage.all + 30 > PIC_DAY_TOTAL) {
+      if (await isTheOwner(req, env, db)) { const k = kind === "max" || kind === "edit" ? "hd" : kind; await bump(db, day, { pictures: 1, power: PIC_POWER[kind === "edit" ? "edit_hd" : k] || 105, "p:pic": PIC_POWER[kind === "edit" ? "edit_hd" : k] || 105 }).catch(() => {}); return { kind: kind === "edit" ? "edit_hd" : k }; }
+      if (p >= OWNER_SAVED_AFTER) return { block: { code: "pic_paused", status: 429, error: "Today's power for pictures is used up. It comes back at 6 PM Central." } };
+    } }
   let k = kind;
   if ((k === "max" || k === "edit") && (usage.all >= PIC_DOWNGRADE_AT || mine >= PIC_DAY_PER_USER - 5)) k = k === "edit" ? "edit_hd" : "hd";
   const cost = PIC_UNITS[k] || 2;
@@ -83,7 +93,7 @@ async function picGate(req, kind, env) {
   usage.all += cost; usage.users.set(who, mine + cost);
   if (db) try {
     await db.batch(["*", who].map(x => db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, x, cost)));
-    await bump(db, day, { pictures: 1, power: PIC_POWER[k] || 105 });
+    await bump(db, day, { pictures: 1, power: PIC_POWER[k] || 105, "p:pic": PIC_POWER[k] || 105 });
     if (Math.random() < 0.05) await db.prepare("DELETE FROM usage WHERE day < ?").bind(day).run();
   } catch {}
   return { kind: k };
@@ -105,12 +115,11 @@ async function chatGate(req, mode, env, ctx, letters = 0, low = false) {
   try {
     const row = await db.prepare("SELECT units FROM usage WHERE day = ? AND who = ?").bind(day, who).first();
     const cost = chatCost(mode, letters, low);
-    if ((row?.units || 0) + cost > CHAT_DAY_PER_USER && ((await db.prepare("SELECT n FROM stats WHERE day = ? AND k = 'power'").bind(day).first().catch(() => null))?.n || 0) > CHAT_ALMOST_OUT) {
-      const me = await sessionUser(req, db).catch(() => null), role = me ? await roleFor(me, env, db) : "user";
-      if (role === "user") return { code: "chat_user_limit", error: "You've used your share of today's free AI power." };
-    }
+    const used = await powerUsed(db, day);
+    if (used >= OWNER_SAVED_AFTER && !(await isTheOwner(req, env, db))) return { code: "daily_limit", error: "Orthosie's free power for today is used up. It resets at 6 PM Central." };
+    if ((row?.units || 0) + cost > CHAT_DAY_PER_USER && used > CHAT_ALMOST_OUT - 2000 && !(await isTheOwner(req, env, db))) return { code: "chat_user_limit", error: "You've used your share of today's free AI power." };
     const job = db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, who, cost).run().catch(() => {});
-    const note = bump(db, day, { answers: 1, power: cost }).catch(() => {});
+    const note = bump(db, day, { answers: 1, power: cost, ["p:" + (CHAT_POWER[mode] ? mode : "fast")]: cost }).catch(() => {});
     if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
     if (Math.random() < 0.02) await db.prepare("DELETE FROM usage WHERE day < ?").bind(day).run();
     if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
@@ -485,7 +494,7 @@ async function handleChat(req, env, cors, ctx) {
   const letters = msgs.reduce((n, m) => n + (typeof m?.content === "string" ? m.content.length : 2000), 0), gate = await chatGate(req, body.mode, env, ctx, letters, body.effort === "low"); if (gate) return json(gate, 429, cors); // saved answers above are free, so they don't count
   await addLessons(body, env).catch(() => {});
   const res = await chatCore(body, env, cors);
-  if (res.headers.get("X-Phobos-Battery") === "groq") { const back = (async () => { const d = await dbReady(env); if (!d) return; await bump(d, today(), { groq: 1 }); await d.prepare("UPDATE stats SET n = MAX(0, n - ?) WHERE day = ? AND k = 'power'").bind(chatCost(body.mode, letters, body.effort === "low"), today()).run(); })().catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(back); else await back; }
+  if (res.headers.get("X-Phobos-Battery") === "groq") { const back = (async () => { const d = await dbReady(env); if (!d) return; await bump(d, today(), { groq: 1 }); await d.prepare("UPDATE stats SET n = MAX(0, n - ?) WHERE day = ? AND k IN ('power', ?)").bind(chatCost(body.mode, letters, body.effort === "low"), today(), "p:" + (CHAT_POWER[body.mode] ? body.mode : "fast")).run(); })().catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(back); else await back; }
   if (!key || !res.ok || !res.body || !/event-stream/.test(res.headers.get("Content-Type") || "")) return res;
   const [a, b] = res.body.tee();
   const job = collectSSE(b).then(text => text.length > 40 ? db.prepare("INSERT OR REPLACE INTO answers (k, body, t) VALUES (?, ?, ?)").bind(key, text.slice(0, 40000), Date.now()).run() : null)

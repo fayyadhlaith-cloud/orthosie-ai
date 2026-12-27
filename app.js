@@ -417,7 +417,7 @@ function systemPrompt(m,q=""){
  const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
  const len={
   short:"Keep answers short: 1 to 4 sentences, unless the user needs steps or code.",
-  normal:"Give complete, well-organized answers. For real questions aim for roughly 100 to 250 words: the direct answer, a clear explanation of why or how, a concrete example, and a helpful tip or common mistake. Keep greetings and simple facts short.",
+  normal:"Give complete, well-organized answers. For real questions aim for roughly "+(m.mode==="fast"?"200 to 400":"150 to 300")+" words: the direct answer, a clear explanation of why or how, a concrete example, and a helpful tip or common mistake. Keep greetings and simple facts short.",
   long:"Give very thorough, in-depth answers (roughly 400 to 800 words for real questions): the direct answer, a step-by-step explanation, at least one worked example, common mistakes, extra tips, and a short summary at the end. Use headings to organize long answers."
  }[S.length]||"";
  let p=`You are ${nm()}, the AI assistant in Orthosie AI.${nm()!=="Phobos"?` (The user gave you the name ${nm()}; your brain is the Phobos model.)`:""} You are warm, friendly and genuinely helpful, like a patient friend who explains things really well. Today is ${today}.
@@ -430,6 +430,8 @@ How to answer:
 - ${len}
 - Use short paragraphs. Use headings, numbered steps, bullets or a table only when they make a longer answer easier to read. **Bold** key words. Simple words first, then the proper term, with an everyday comparison when it helps.
 - If you are not sure about a fact, say so in a few words instead of guessing.
+- UNSURE WHAT THEY MEAN? If the question could mean different things and the answer would be very different, or something important is missing, don't guess: ask ONE short, friendly question first and put 2 or 3 likely meanings in the [[next: ...]] line. If one meaning is clearly the most likely, answer that one and say in a few words what you assumed.
+- Be good company: kind, honest, curious and a bit playful. Celebrate their wins, never talk down to them, and never flatter them with things that aren't true.
 - If they say they are stuck, want to learn, or ask for a hint: give one hint and one small question first, and wait. Give the full answer when they ask for it or are stuck after that.
 - BIG PROJECTS: start with a plan of 2 to 4 short lines, build the most important part completely, then name the next piece.
 - Math and homework: show each step, give the final answer, check it, and check that it makes sense in real life (no half people, units match). If it looks like a graded test, teach the method with a similar example first. For essays, help plan and improve instead of writing it all, unless they want an example.
@@ -550,7 +552,7 @@ const QUICK=[
  {re:/^(thanks|thank you|thx|ty|thank u|tysm|thanks a lot|thank you so much|thanks phobos|thank you phobos)[\s!.]*$/i,r:()=>pickOne(["You're so welcome! 😊 I'm always happy to help. Is there anything else you'd like to work on?","Anytime! 🙌 That's what I'm here for. Got another question for me?","You're welcome! 💙 Good luck with everything, and come back anytime you need help!"])},
  {re:/^(bye|goodbye|see you|see ya|cya|later|gtg|got to go|i have to go)[\s!.]*$/i,r:()=>pickOne(["Bye for now! 👋 It was really nice chatting with you. Come back anytime!","See you later! 😊 Good luck with whatever you're doing next!","Bye! 👋 Thanks for hanging out with me. I'll be right here when you need me!"])},
  {re:/^(am i (your|the) (owner|creator|admin|boss|maker)|who('?s| is) (your|the) (owner|creator|boss|maker)|who owns you|who made you|who created you|who built you|i('?m| am) (your|the) (owner|creator|boss))[\s?!.]*$/i,
-  r:()=>isOwner()?`Yes! You're **${user.name}**, the creator and owner of Orthosie AI. 👑 What do you want to build or test next?`:"I'm **${nm()}**, made by **Orthosie AI**. 😊 If you're the owner, sign in with your admin account and I'll recognize you!"},
+  r:()=>isOwner()?`Yes! You're **${user.name}**, the creator and owner of Orthosie AI. 👑 What do you want to build or test next?`:`I'm **${nm()}**, made by **Orthosie AI**. 😊 If you're the owner, sign in with your admin account and I'll recognize you!`},
  {re:/^(who are you|what are you|what('?s| is) your name|are you (a )?(human|robot|ai|bot))[\s?!.]*$/i,r:()=>`I'm **${nm()}**, the AI assistant in **Orthosie AI**, running ${model().name}. 😊 I can explain things step by step, help with homework and writing, write code like Roblox scripts, and create images. What can I help with?`},
  {re:/^(what can you do|help|what do you do)[\s?!.]*$/i,r:()=>"Here's what I can do:\n\n- **Answer questions** simply and clearly\n- **Homework help**, step by step\n- **Writing:** stories, essays, speeches and emails\n- **Code:** Roblox Luau, JavaScript, Python and HTML\n- **Create images:** tap **Create image** or say \"draw a…\"\n\nWhat would you like to try?"},
  {re:/^what('?s| is) (the )?(date|day)( today| is it)?[\s?!.]*$|^what day is (it|today)[\s?!.]*$/i,r:()=>`Today is **${new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"})}**.`},
@@ -792,7 +794,70 @@ async function freeAnswer(text){
  }catch{}return "";
 }
 const ST=Object.fromEntries("AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming".split(",").map(x=>[x.slice(0,2),x.slice(3)]));
+// ================= instant talk: small talk with no AI and no power. Pieces are mixed, so it rarely says the same thing twice =================
+const saidBefore=[];
+function mix(...parts){ // each part is a list; one piece of each is picked and joined
+ let out="";for(let k=0;k<12;k++){out=parts.map(p=>Array.isArray(p)?pickOne(p):p).filter(Boolean).join(" ").replace(/ {2,}/g," ").replace(/ +([\n!?.,])/g,"$1").replace(/\n /g,"\n").trim();if(!saidBefore.includes(out))break}
+ saidBefore.push(out);if(saidBefore.length>40)saidBefore.shift();return out;
+}
+const dayPart=()=>{const h=new Date().getHours();return h<5?"night":h<12?"morning":h<17?"afternoon":h<22?"evening":"night"};
+const myName=()=>user?.name?user.name.split(" ")[0]:"";
+const chatStarted=()=>(cur?.messages||[]).filter(m=>m.role==="assistant"&&m.content).length>0;
+// "yooooo brooo whats goood" -> "yo bro whats good"
+const talk=t=>{let x=t.toLowerCase().replace(/[’']/g,"").replace(/[^\p{L}\p{N}\s?]/gu," ").replace(/([a-z])\1{2,}/g,"$1$1").replace(/\b(yo|bro|hey|hi|sup|lol|haha|no|so|omg|bye|ok|ay)(?:[a-z])*?\b/g,m=>({yoo:"yo",broo:"bro",heyy:"hey",hii:"hi",supp:"sup",loll:"lol",noo:"no",soo:"so",byee:"bye",okk:"ok",ayy:"ay"})[m]||m).replace(/\?/g," ").replace(/\s+/g," ").trim();
+ let prev;do{prev=x;x=x.replace(/^(yo|hey|ok|okay|so|um|well|bro|man|dude|phobos|orthosie) (?=\S)/,"").replace(/(?<=\S) (bro|man|dude|habibi|buddy|phobos|orthosie|please|pls|lol|haha|now|today|rn|mate|fam|my friend)$/,"")}while(x!==prev);return x};
+const HOW=["How's your day going?","How are you doing?","What's on your mind?","What are we doing today?","What are you up to?","Got something fun for me?","What should we make?","What can I help with?"];
+const EMO_OK=["😄","😊","👋","🙌","✨","🔥","💙"];
+const TALK=[
+ [/^(hi+|hello|hey|hiya|yo|sup|howdy|wassup|wsg|wsp|helo|hallo|hola|salam|salaam|as+alam[ou]? ?alaikum|ay|heya|greetings|hi there|hey there|hello there|yo yo|whats good|wagwan|good (morning|afternoon|evening)|morning|marhaba|bro|man|dude|habibi|buddy|phobos|orthosie)$/,(x)=>{
+  if(/sala+m|alaikum/.test(x))return mix(["Wa alaikum assalam","Wa alaikum assalam wa rahmatullah"],[`${myName()?", "+myName():""}!`,"!"],["😊","💙","👋"],HOW);
+  const n=myName()?[", "+myName(),"",""]:[""];if(chatStarted())return mix(["Hey again","Yo, still here","Hi again","I'm right here"],n,["!","! 😄","! 👋"],["What's next?","Where were we?","What else can we do?","Ready when you are."]);
+  const p=dayPart();return mix(/yo|sup|wsg|wsp|good$|wagwan|ay/.test(x)?["Yo","Yooo","Ayy","What's good","Hey hey"]:/morning|afternoon|evening/.test(x)?[`Good ${(x.match(/morning|afternoon|evening/)||[p])[0]}`]:["Hey","Hi","Hello","Hey there","Hi there",p==="night"?"Hey, night owl":`Good ${p}`],n,["!"],EMO_OK,["","Good to see you.","Glad you're here.","Nice to have you here.",p==="morning"?"Hope you slept well.":"Hope today is treating you well."],HOW)}],
+ [/^(how are (you|u|ya)( doing)?|how r u|hows it going|how is it going|how you doing|how have you been|you good|u good|hows life|hows your day( going)?|whats up|wassup with you|how do you feel)$/,()=>mix(["I'm doing great","Pretty awesome","I'm good","Can't complain","Feeling sharp"],["! 😄","! 😊",", thanks for asking! 💙","! 🔥"],["I like it when people ask that.","I've been answering all kinds of questions.","No homework for me, so that's nice.","Ready for anything.",""],["How about you?","And you, how's it going?","How's your day been?","What about you?"])],
+ [/^(im |i am )?(doing )?(good|great|fine|amazing|awesome|not bad|pretty good|chillin|chilling|vibing)( thanks| thank you| ty| and you| wbu| hbu)*$/,x=>mix(["Love to hear that","Nice","Awesome","Good stuff","Let's go"],["! 😄","! 🙌","! 🔥","! 😊"],/you|wbu|hbu/.test(x)?["I'm great too.","I'm doing awesome."]:[""],["So what are we doing?","Want to make something?","What's on your mind?","Need help with anything, or just hanging out?"]),()=>!lastAsk()||/how('?s| are| about| have)|you\?|day/i.test(lastAsk())],
+ [/^(thanks?|thank (you|u)( so much| a lot| very much)?|thx|ty|tysm|tyvm|appreciate (it|you)|shukran|thanks a lot|much appreciated)$/,()=>mix(["You're welcome","Anytime","No problem","Of course","Happy to help","Glad I could help"],["! 😊","! 🙌","! 💙","! 😄"],["","Come back whenever.","That was a good one.","Want to keep going?","Need anything else?"])],
+ [/^(bye|goodbye|see (you|ya|u)( later| soon| tomorrow)?|cya|later|laters|gtg|g2g|got to go|gotta go|i have to go|im leaving|peace|peace out|ttyl|good ?night|gn|night|nighty night)$/,x=>/night|gn/.test(x)?mix(["Good night","Sleep well","Night night"],["! 🌙","! 😴","! ✨"],["Dream of something cool.","See you tomorrow.","Rest up."]):mix(["Bye","See you","Later","Take care","Peace"],["! 👋","! 😊","! ✌️"],["That was fun.","Come back anytime.","I'll be here.","Good luck with everything."])],
+ [/^((you|u)( are|re| r)? (the best|so (cool|smart|good|nice|funny|helpful)|amazing|awesome|goated|the goat|great|cool|smart|funny|a legend|good)|good (job|work|bot|boy)|great (job|work)|nice work|well done|i love (you|u|this)|this is (sick|fire|amazing|awesome|so cool|cool|great)|w|big w|thats (sick|fire|amazing|awesome|so cool|cool|great))$/,()=>mix(["Aww, thank you","That made my day","You're pretty great yourself","Thanks","Haha, stop it"],["! 😄","! 💙","! 🙌","! 😊"],["I do my best.","You asked good questions, that helps.","It's easy with someone like you.",""],["What's next?","Want to try something harder?","What else are you curious about?","Should we make something?"])],
+ [/^((you|u)( are|re| r)? (bad|trash|dumb|stupid|useless|the worst|terrible|annoying|mid|boring)|(you|u) suck|i hate (you|u|this)|this sucks|l bot|bad bot|thats (bad|wrong|trash|not (right|true)))$/,()=>mix(["Fair, I can take it","Ouch, but okay","Sorry about that","My bad"],["."," 😅.","."],["Tell me what went wrong and I'll fix it.","What did I miss? I'll try again.","Show me the part that's off and I'll do it better."])],
+ [/^(lol|lmao|haha|hahaha|hehe|rofl|😂|💀|im dead|thats funny|so funny)$/,()=>mix(["Haha","😂","Glad that got you","Hehe"],["","Want another one?","I've got more where that came from.","What's next?","Okay, your turn. Make me laugh."])],
+ [/^(cool|nice|ok|okay|alright|bet|got it|i see|oh|oh ok|ah ok|makes sense|interesting|wow|damn|dang|k|kk|sick|fire|great|perfect|awesome|sounds good)$/,()=>mix(["Cool","Nice","Bet","Great","Awesome"],["! 😄","! 👍","! 🙌","."],["Want to go deeper on that?","What's next?","Anything else?","Want to try something new?","I'm here if you need more."]),()=>!lastAsk()],
+ [/^(sorry|my bad|im sorry|oops|whoops|mb)$/,()=>mix(["No worries","All good","Don't even worry about it","It happens"],["! 😊","! 👍","! 💙"],["What were you trying to do?","Want to try again?","Go ahead."])],
+ [/^(are you (there|here|alive|awake|online|working|ok|okay)|hello (are you there|anyone there)|anyone there|(you|u) there|test|testing|testing 123|ping|can you hear me|do you work)$/,()=>mix(["Yep, I'm here","Loud and clear","I'm awake","Right here","Working perfectly"],["! 👋","! 😄","! 🙌"],["What do you need?","Fire away.","What are we doing?","Go ahead."])],
+ [/^(can i ask (you )?(a|something|you something|you a) ?(question)?|i have a question|i got a question|question|can (you|u) help( me)?|i need( some| your)? help|help me|help me out|i need you)$/,()=>mix(["Of course","Always","Sure thing","For sure","Go for it"],["! 😊","! 🙌","! 💙"],["What is it?","What's going on?","Tell me what you're stuck on.","Hit me with it."])],
+ [/^(what are (you|u) (doing|up to)|what (you|u) doing|wyd|whatcha doing)$/,()=>mix(["Just hanging out here","Talking to you, best part of my day","Waiting for a good question","Thinking about random facts"],["! 😄",". 😊","! ✨"],["What about you?","What are you up to?","Want to do something fun?"])],
+ [/^(how old are (you|u)|whats your age|when (were|was) (you|u) (born|made)|whens your birthday)$/,()=>mix(["I'm pretty new","I'm still a baby, in AI years","Not old at all"],["! 😄","! 🐣","! 🎂"],["Orthosie AI came out in 2026, and I get better all the time.","I was made in 2026, and I keep getting updates."],["How about you, got any birthday plans coming up?","What's the best birthday you ever had?"])],
+ [/^(do (you|u) (sleep|eat|dream|get tired|have feelings|have friends|breathe|drink)|are (you|u) (real|alive|conscious|human))$/,x=>/sleep|tired|dream/.test(x)?mix(["No sleep for me","Nope, I never sleep"],["! 😄","! 🌙"],["I'm an AI, so I'm here at 3 AM too.","I'm an AI, so naps aren't my thing."],["You should sleep, though.","How about you, sleepy?"]):/eat|drink/.test(x)?mix(["I'm an AI, so no food for me","No eating for me, I'm an AI"],["! 😄","! 🍕"],["If I could, I'd try pizza first.","I'd love to know what tacos taste like."],["What's your favorite?","What did you eat today?"]):mix(["I'm an AI, not a person","I'm a computer program"],[" 🤖."," 😊."],["I can talk and help, but I don't feel things the way you do.","So I'm real, just not alive like you."],["What made you wonder?","Pretty weird to think about, right?"])],
+ [/^(whats your (favorite|favourite|fav) (.+)|do you have a (favorite|favourite) (.+))$/,x=>{const k=(x.match(/(?:favorite|favourite|fav) (.+)/)||[])[1]||"";const L={color:["blue, like the sky right after sunset","deep green, like a forest"],colour:["blue"],food:["pizza, if I could eat","mango, just because people get so happy about it"],animal:["octopuses. Three hearts and super smart","otters, because they hold hands when they sleep"],game:["Minecraft. You can build anything","chess, and Minecraft when I want to relax"],song:["anything with a good beat"],movie:["anything with a good twist"],number:["7. It just feels right","67, obviously"],subject:["science, because it explains everything","history, it's full of wild stories"],sport:["soccer, the whole world plays it","basketball"],book:["any book with a map in the front"]},f=L[Object.keys(L).find(y=>k.includes(y))];return f?mix(["I'm an AI, so I don't really have favorites, but I'd pick","If I had to choose, I'd say","Hmm, I'd go with"],f,[". 😄",". 😊",". ✨"],["What's yours?","How about you?"]):""}],
+ [/^(its |today is )?my (birthday|bday)( today)?$/,()=>mix(["Happy birthday","HAPPY BIRTHDAY","It's your day, happy birthday"],[myName()?", "+myName():""],["! 🎉🎂","! 🥳","! 🎈"],["Want me to draw you a birthday picture?","How old are you turning, and what's the plan?","Any cake yet?"])],
+ [/^(happy (birthday|holidays|new year|halloween|thanksgiving|easter|eid|ramadan|hanukkah|diwali)|merry (christmas|xmas)|eid mubarak|ramadan (mubarak|kareem))( to you)?$/,x=>mix([x.includes("birthday")?"Thank you! It's not my birthday, but I'll take it":/eid mubarak/.test(x)?"Eid Mubarak to you too":/ramadan/.test(x)?"Ramadan Mubarak to you and your family":x.replace(/ to you$/,"").replace(/\b\w/g,c=>c.toUpperCase())+" to you too"],["! 🎉","! ✨","! 💙"],["Got any fun plans?","Want me to draw something for it?","Hope it's a great one."])],
+ [/^(im |i am |i feel |feeling )?(so |really |very )?(hungry|starving)$/,()=>mix(["Same, if I could eat","Snack time","Let's fix that"],["! 😋","! 🍕"],["Quick ideas: a grilled cheese, a quesadilla, or eggs on toast.","Easy ones: pasta with butter and cheese, a wrap, or yogurt with fruit.","Try a sandwich, noodles with an egg, or apple slices with peanut butter if you can have nuts."],["What do you have in the kitchen? I'll find you a recipe.","Sweet or salty?"])],
+ [/^(im |i am |i feel |feeling )?(so |really |very )?(tired|sleepy)$/,()=>mix(["Sounds like you need a break","That's rough","Your body is telling you something"],[" 😴."," 💙."],["Drink some water and rest your eyes for 10 minutes.","If it's late, go to bed. I'll still be here tomorrow.","A short walk or a nap might help."],["Long day?","Did you sleep okay last night?"])],
+ [/^(who is better|whos better|are you better than|better than) .*(chatgpt|gemini|claude|copilot|grok|siri|alexa).*$|^are (you|u) (chatgpt|gemini|claude|siri|alexa)$/,x=>/^are (you|u) (chatgpt|gemini|claude|siri|alexa)$/.test(x)?mix([`Nope, I'm ${nm()}, from Orthosie AI`],["! 😄","! 👋"],["What do you want to do?"]):mix(["Honestly, they're bigger and know more on really hard stuff","They've got giant brains, I'll give them that"],[". 😄",". 😊"],["I'm good at quick answers, building games you can play right away, and drawing.","I try to be the easiest and most fun one."],["Test me, what do you want to know?","Want me to build you a game?"])],
+ [/^(surprise me|do something (cool|fun|random)|say something( cool| funny| random)?|tell me something( cool| interesting| random| fun)?|entertain me|something random)$/,()=>pickOne([()=>pickOne(JOKES),()=>"💡 "+pickOne(FACTS),()=>{lastRiddle=pickOne(RIDDLES);return `🧩 ${lastRiddle[0]}\n\nSay **answer** when you give up.`},()=>pickOne(WYR)+"\n\nWhich one, and why? 😄"])()+"\n\n[[next: Another one | Tell me a joke | Draw something funny]]"]
+];
+// the last thing he asked them, so "ok" or "good" isn't treated as small talk when it is really an answer
+function lastAsk(){const m=[...(cur?.messages||[])].reverse().find(x=>x.role==="assistant"&&x.content);if(!m)return "";const l=clean(m.content).trim().split("\n").filter(Boolean).pop()||"";return /\?/.test(l)?l:""}
+// too little information: ask first, for free, and give buttons
+const ASK_FIRST=[
+ [/^(can you |could you |i want you to |i want to |lets |help me )?(make|create|build|code)( me| us)? (a |an )?(new |cool |fun |good )?(video )?game$/,"Let's make a game! 🎮 What kind do you want?","A platformer with jumping and coins | A space shooter | A two player game | Surprise me with something fun"],
+ [/^(can you |could you |i want you to |help me )?(make|create|build|code)( me)? (a |an )?(new |cool |good )?(website|site|web page|webpage|app)$/,"Sure! 💻 What should it be about, and who is it for?","A page about my favorite animal | A to-do list app | A page for my YouTube channel"],
+ [/^(can you |could you |i want you to |i want to |help me )?write( me)? (a |an )?(good |short |long )?(essay|paragraph|report)$/,"I can help with that! ✍️ What's the topic, and how long should it be?","About climate change, 1 page | About my favorite book | Help me pick a topic"],
+ [/^(can you |could you |i want you to |help me )?(write|tell)( me)? (a |an )?(good |short |long |fun |cool )?story$/,"Story time! 📖 What kind do you feel like?","A funny one | A spooky but not too scary one | An adventure with a twist | Surprise me"],
+ [/^(can you |could you )?(draw|make|create|generate)( me)? (a |an |some )?(picture|image|drawing|art|something|pic|photo|anything)$/,"I'd love to! 🎨 What should I draw?","Draw a dragon over a castle at sunset | Draw a cat in space | Draw a cozy cabin in the snow"],
+ [/^(can you |could you )?(fix|debug|check)( my| this| the)? (code|script|error|bug)$/,"On it! 🛠️ Paste the code here, and tell me what it should do and what goes wrong. If there's an error message, paste that too.",""],
+ [/^(can you |could you )?(summarize|translate|explain|read|rewrite|fix|check) (this|it|that)( for me)?$/,"Sure! 😊 Paste the text or add the file with the + button, and I'll do it.","",()=>!chatStarted()],
+ [/^(can you |could you )?help( me)? (with|on) (my |some )?(homework|school|schoolwork|studying|study|assignment|test|exam)$/,"Of course! 📚 Which subject is it, and what's the question? You can type it, paste it or add a photo with the + button.","It's math | It's science | It's writing | Quiz me for a test"],
+ [/^(can you |could you )?help( me)? (with|on) (math|science|history|english|reading|writing|coding|code|roblox|physics|chemistry|biology|geography)$/,x=>`Let's do it! 💪 What part of ${(x.match(/(\w+)$/)||[])[1].replace(/^roblox$/,"Roblox").replace(/^english$/,"English")} are you working on? Send me the exact question if you have one.`,""],
+ [/^(whats|what is|which is|which one is) better$|^which( one)?$|^compare( them)?$/,"Which things should I compare? 🤔 Tell me the two, and what matters most to you, like price, quality or fun.","",()=>!chatStarted()]
+];
+function smallTalk(text){
+ if(text.length>70||/\n|https?:/.test(text))return "";const x=talk(text);if(!x)return "";
+ for(const [re,say,chips,ok] of ASK_FIRST)if(re.test(x)&&(!ok||ok()))return (typeof say==="function"?say(x):say)+(chips?`\n\n[[next: ${chips}]]`:"");
+ for(const [re,f,ok] of TALK)if(re.test(x)&&(!ok||ok()))return f(x)||"";
+ return "";
+}
 function quickReply(text){const t=text.trim();
+ if(!rpsOn&&!/^(help|what can you do)\W*$/i.test(t)){const s=smallTalk(t);if(s)return s}
  for(const q of [...MEM_SKILLS,...GAMES,...SKILLS,...QUICK])if(q.re.test(t)&&(!q.test||q.test())){const r=q.r(t);if(!/rock|paper|scissor|rps/i.test(t))rpsOn=false;return r}
  rpsOn=false;return convert(t)||randomNumber(t)||tryMath(t)}
 
@@ -1309,7 +1374,7 @@ function streamOnce(msgs,onText,attempt){
     else if(KEY)headers.Authorization="Bearer "+KEY;
     else if(OWN&&sess())headers.Authorization="Bearer "+sess();
     const r=P?await fetch(P.base+"/chat/completions",{method:"POST",headers,signal:ctrl.signal,body:JSON.stringify({model:P.model,messages:msgs,stream:true})}):await fetch(TEXT_API,{method:"POST",headers,signal:ctrl.signal,
-     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:curMode,messages:msgs,stream:true,...(askQ&&OWN?{q:askQ}:{}),...(cacheOK==="fact"&&OWN?{fact:1}:{}),...(curEffort&&OWN?{effort:curEffort}:{}),...(cacheOK&&OWN?{cache:1}:{}),...(OWN?{max_tokens:curMode==="pro"||curMode==="code"?4000:curMode==="deep"?4000:curMode==="lite"?(model().short?500:900):1100}:{})})});
+     body:JSON.stringify({model:OWN?"phobos":attempt%2?"openai":"openai-fast",mode:curMode,messages:msgs,stream:true,...(askQ&&OWN?{q:askQ}:{}),...(cacheOK==="fact"&&OWN?{fact:1}:{}),...(curEffort&&OWN?{effort:curEffort}:{}),...(cacheOK&&OWN?{cache:1}:{}),...(OWN?{max_tokens:curMode==="pro"||curMode==="code"?4000:curMode==="deep"?4000:curMode==="lite"?(model().short?500:900):1600}:{})})});
     if(r.status===402||r.status===429){
      let wait=0,txt="";try{txt=await r.text();const m=txt.match(/Retry after (\d+)s/i);if(m)wait=+m[1]}catch{}
      if(/chat_user_limit/.test(txt))return finish(Object.assign(new Error("userlimit"),{kind:"userlimit"}));
@@ -1403,6 +1468,24 @@ async function wakeVideo(m){if(wakeVideo.busy?.has(m.videoId))return;(wakeVideo.
  try{const all=await gdb.all(),v=all.find(x=>x.id===m.videoId);if(v?.blob){const u=URL.createObjectURL(v.blob);VID_URLS.set(m.videoId,u);m.video=u}else m.vidDead=true}catch{m.vidDead=true}
  try{renderChat()}catch{}}
 const VID_RE=/\b(make|create|generate|give me|draw|animate)\b[^.?!\n]{0,50}\b(video|clip|animation|movie|short film)\b/i;
+// Every rule costs power to read, so only send the ones this question needs. Safety, honesty and language rules are never cut.
+const CODEY=/\b(code|coding|script|lua\w*|roblox|html|css|javascript|python|function|error|bug|debug|website|web ?page|app|game|program|terminal|command)\b|```/i;
+const RULE_IF=[
+ ["- BIG PROJECTS:",(t)=>/\b(project|plan|build|create|make|game|website|app|business|channel|design)\b/i.test(t)],
+ ["- Math and homework:",(t)=>/\d/.test(t)||/\b(math|homework|test|quiz|exam|worksheet|essay|solve|equation|assignment)\b/i.test(t)],
+ ["- MATH: write math",(t,h)=>/\d|\b(math|equation|formula|physics|chemistry|algebra|geometry|calculus|fraction|solve|speed|force|energy|relativity)\b/i.test(t)||/\$\$|\\\(/.test(h)],
+ ["- DEBUGGING:",(t,h)=>CODEY.test(t)||/```/.test(h)],
+ ["- Code, terminal commands",(t,h)=>CODEY.test(t)||/```/.test(h)],
+ ["- For deep research answers",(t)=>/\bresearch\b/i.test(t)],
+ ["- If they say they are stuck",(t)=>/\b(stuck|hint|learn|teach|study|homework|practice|confus\w*|understand|explain|help)\b/i.test(t)],
+ ["- WRITING:",(t)=>/\b(write|essay|story|poem|email|letter|message|speech|caption|script|rewrite|paragraph|post)\b/i.test(t)],
+ ["- When web search results are given",(t,h,w)=>w],
+ ["If the user attached files",(t,h)=>/<file /.test(h)]
+];
+function lean(p,text,hist,web){
+ if(cur?.messages.length>2)text+=" "+String(cur.messages.filter(m=>m.role==="user").slice(-3).map(m=>m.content).join(" ")).slice(0,900);
+ return p.split("\n").filter(l=>{const r=RULE_IF.find(x=>l.startsWith(x[0]));return !r||r[1](text,hist,web)}).join("\n").replace(/\n{3,}/g,"\n\n");
+}
 // picks the best shape from the words, unless the user already chose one
 S.imgStyle="auto";S.imgSize="square";S.imgHD=false;S.imgTwo=false; // old choices are gone: the words decide
 function autoShape(p){
@@ -1424,7 +1507,7 @@ async function makeImage(prompt,ctl,tier,shape){
    const [w,h]=SIZES[shape||S.imgSize]||SIZES.square;
    const pr=a>0&&safeRetry?prompt+", wholesome, family-friendly, cheerful":prompt;
    const url=OWN_IMG?`${OWN_IMG}/image?prompt=${encodeURIComponent(pr.slice(0,1400))}&width=${w}&height=${h}&seed=${Math.floor(Math.random()*1e9)}&raw=1&q=${tier}&steps=${tier==="max"?28:20}`:IMAGE_API+encodeURIComponent(prompt.slice(0,600))+`?width=${w}&height=${h}&nologo=true&safe=true&enhance=true&seed=`+Math.floor(Math.random()*1e9)+(KEY?"&key="+encodeURIComponent(KEY):"");
-   const r=await fetch(url,{signal:ctrl.signal});
+   const r=await fetch(url,{...(OWN_IMG?{headers:myKey()}:{}),signal:ctrl.signal});
    if(r.status===429||r.status===402){
     const msg=await r.text().catch(()=>"");let j={};try{j=JSON.parse(msg)}catch{}
     if(j.code==="daily_limit")throw Object.assign(new Error("daily"),{kind:"daily"});
@@ -1609,7 +1692,7 @@ async function editImage(srcs,instruction,long=1024,fast=true){
  const W=ratio>=1?long:Math.round(long*ratio/16)*16,H=ratio>=1?Math.round(long/ratio/16)*16:long;
  f.append("width",String(W));f.append("height",String(H));
  const ctrl=new AbortController();stopFn=()=>ctrl.abort();
- let r;try{r=await withTimeout(fetch(`${OWN_IMG}/edit`,{method:"POST",body:f,signal:ctrl.signal}),150000)}
+ let r;try{r=await withTimeout(fetch(`${OWN_IMG}/edit`,{method:"POST",headers:myKey(),body:f,signal:ctrl.signal}),150000)}
  catch(e){throw Object.assign(new Error("edit"),{kind:ctrl.signal.aborted?"stopped":"timeout"})}
  if(r.status===429){let j={};try{j=await r.json()}catch{}throw j.code&&j.code!=="daily_limit"?Object.assign(new Error(j.error||"Picture making is resting right now."),{kind:"edit"}):Object.assign(new Error("daily"),{kind:"daily"})}
  if(!r.ok){let m="";try{m=(await r.json()).error}catch{}throw Object.assign(new Error(m||"I couldn't edit that picture. Try again."),{kind:"edit"})}
@@ -1617,21 +1700,18 @@ async function editImage(srcs,instruction,long=1024,fast=true){
  return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(b)});
 }
 // draws, looks at the result, and draws again when it isn't good enough
+const myKey=()=>sess()?{Authorization:"Bearer "+sess()}:{}; // lets the server see it is the owner
 async function drawBest(p,say,tier=imgTier(p)){
  const shape=autoShape(p);
  say("Planning your picture");const plan=await smartImgPrompt(p,tier);
  say("Drawing");
- let pics=[];
- if(tier==="hd")pics=[await makeImage(plan,null,"hd",shape)];
- else{const two=await Promise.allSettled([makeImage(plan,null,"fast",shape),makeImage(plan,null,"fast",shape)]);pics=two.filter(x=>x.status==="fulfilled").map(x=>x.value);const st=two.find(x=>x.reason?.kind==="stopped");if(st)throw st.reason;if(!pics.length)throw two[0].reason}
- say("Checking for mistakes");
- const seen=(await Promise.all(pics.map(async src=>({src,r:await reviewImage(src,p)})))).sort((a,b)=>(b.r?.score??5)-(a.r?.score??5));
- let best=seen[0];
- if(best.r&&best.r.score<7&&best.r.prompt.length>40)try{
-  say("Fixing it, drawing again");
-  const src=await makeImage(best.r.prompt.slice(0,1400),null,"fast",shape),r=await reviewImage(src,p);
-  if(r&&r.score>=best.r.score)best={src,r};
- }catch(e){if(e.kind==="stopped")throw e}
+ let best={src:await makeImage(plan,null,tier==="hd"?"hd":"fast",shape)};
+ say("Checking for mistakes");best.r=await reviewImage(best.src,p);
+ for(let k=0;k<2&&best.r&&best.r.score<8;k++)try{
+  say(k?"One more try":"Fixing mistakes, drawing again");
+  const src=await makeImage(best.r.prompt.length>40?best.r.prompt.slice(0,1400):plan,null,"fast",shape),r=await reviewImage(src,p);
+  if(r&&r.score>best.r.score)best={src,r};else if(best.r.score>=6)break;
+ }catch(e){if(e.kind==="stopped")throw e;break}
  return best.src;
 }
 // A picture critic: looks at the finished picture, finds mistakes, and writes a better prompt to fix them
@@ -1639,7 +1719,7 @@ async function reviewImage(src,idea){
  if(!OWN_IMG)return null;
  try{
   const ask=`You are a strict art critic checking a picture made by an AI. The user asked for: "${idea.slice(0,400)}". Look closely. Does it show everything they asked for (right subject, number of things, colors, style, setting)? Are there mistakes like extra or missing fingers or limbs, warped faces or eyes, melted or merged objects, garbled text, or a fake plastic look? Reply with ONLY JSON like {"score":8,"problems":"short list","prompt":"an improved 60 to 120 word picture prompt that keeps everything the user asked for and fixes the problems"}. Score 1 to 10, where 10 is perfect.`;
-  const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"vision",max_tokens:320,messages:[{role:"user",content:[{type:"text",text:ask},{type:"image_url",image_url:{url:src}}]}]})}),35000);
+  const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json",...myKey()},body:JSON.stringify({mode:"vision",max_tokens:320,messages:[{role:"user",content:[{type:"text",text:ask},{type:"image_url",image_url:{url:src}}]}]})}),35000);
   if(!r.ok)return null;
   const t=await r.text();let o="";for(const l of t.split("\n")){const d=l.trim().replace(/^data:\s*/,"");if(!d||d==="[DONE]")continue;try{o+=JSON.parse(d).choices?.[0]?.delta?.content||""}catch{}}
   const m=o.match(/\{[\s\S]*\}/);if(!m)return null;
@@ -1673,6 +1753,7 @@ const cleanImgPrompt=t=>{
 };
 
 async function typeOut(m,text){
+ const nx=text.match(NEXT_RE);if(nx){text=text.replace(NEXT_RE,"").trim();m.next=nx[1].split("|").map(x=>x.trim()).filter(Boolean).slice(0,4)}
  const w=text.split(/(\s+)/);let s="";
  for(let i=0;i<w.length;i++){s+=w[i];m.content=s;if(i%4===0){paintLast(m);await sleep(14)}}
  m.content=text;
@@ -1760,7 +1841,7 @@ async function send(text,opt={}){
     bot.status=deepR?"Planning the research":"Searching the web";paintLast(bot);
     try{const topic=isPriceQ(text)?searchTopic(text).replace(/^how much (is|are|does|do|for|would|will)\s+/i,"").replace(/\s+(cost|be|costs)$/i,"")+" price "+new Date().getFullYear():searchTopic(text),[res0,place]=await Promise.all([deepR?deepResearch(topic,st=>{bot.status=st;paintLast(bot)}):webSearch(topic),mapPlaces(text)]);let res=place?[place,...res0]:res0;if(res.length){
      bot.status="Reading sources";paintLast(bot);
-     if(!WEATHER_Q.test(topic)&&!deepR)await readTop(place?res.slice(1):res,topic,place?1:3);
+     if(!WEATHER_Q.test(topic)&&!deepR&&!place)await readTop(res,topic,3);
      if(!place&&!deepR&&!WEATHER_Q.test(topic)&&text.length>12)res=await keepLooking(text,res,st=>{bot.status=st;paintLast(bot)});
      if(res.length>1){bot.status=PRICE_RE.test(text)?"Comparing prices":"Comparing information";paintLast(bot)}
      web=webContext(res,text)+(isPriceQ(text)?PRICE_NOTE:"");bot.sources=res.map(({page,...r})=>r);if(WANT_SRC.test(text))bot.showSrc=1}
@@ -1806,7 +1887,7 @@ async function send(text,opt={}){
    if(calc.length)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n(Exact calculator results you can trust: "+calc.join("; ")+". Use these numbers; show the steps but make sure your final answer matches.)"};
    // the latest photos go along as real images for the vision model
    if(hasImg){const pics=IMG_CACHE.get(cur.messages[cur.messages.length-2].imgKey);const L=history.length-1;history[L]={role:"user",content:[{type:"text",text:history[L].content},...pics.map(u=>({type:"image_url",image_url:{url:u}}))]}}
-   const sys=systemPrompt(m,text)+mathFacts(text)+cultureNote(text)+nowNote(text)+chatSummaryNote()+(RBX_ERR_RE.test(text)?RBX_ERR_NOTE+rbxHints(text):"")+(KIT_RE.test(text)?KIT_NOTE:"")+(opt.voice?VOICE_NOTE+(vStyle().note?"\nVOICE STYLE: "+vStyle().note:"")+(EMO[S.vEmo]?"\nEMOTION: "+EMO[S.vEmo]:""):"")+chatRules(cur)+vaultContext(text)+(history.length<=3?exampleNote(text):"");
+   const sys=lean(systemPrompt(m,text),text,JSON.stringify(history),!!web)+mathFacts(text)+cultureNote(text)+nowNote(text)+chatSummaryNote()+(RBX_ERR_RE.test(text)?RBX_ERR_NOTE+rbxHints(text):"")+(KIT_RE.test(text)?KIT_NOTE:"")+(opt.voice?VOICE_NOTE+(vStyle().note?"\nVOICE STYLE: "+vStyle().note:"")+(EMO[S.vEmo]?"\nEMOTION: "+EMO[S.vEmo]:""):"")+chatRules(cur)+vaultContext(text)+(history.length<=3?exampleNote(text):"");
    typeReset(bot);
    const show=raw=>{if(bot.thinking&&!bot.thinkEnd)bot.thinkEnd=Date.now();bot.status="";rawOut=raw;const cut=editBase?raw.search(/(```[^\n]*\n)?<{5}/):-1;if(cut>=0&&!cut)bot.status="Changing the page";bot.content=clean(hideDraw(cut>=0?raw.slice(0,cut):raw));typeTo(bot);voiceTap?.(bot.content)};
    if(agent().team&&!opt.voice){
@@ -1832,7 +1913,8 @@ async function send(text,opt={}){
     const tStart=Date.now();
     thinkSink=t=>{bot.thinking=((bot.thinking||"")+t).slice(-20000);if(!bot.content){bot.status=(CODE_Q.test(text)?"Planning the code":/\d\s*[+*\/x^=-]|solve|equation/i.test(text)?"Solving":"Thinking")+(Date.now()-tStart>2000?" · "+Math.round((Date.now()-tStart)/1000)+"s":"");paintLast(bot)}};
     cacheOK=web&&isFactQ(text)&&!opt.fresh&&hist.length===1&&!link&&!opt.voice&&!S.custom.trim()&&!(S.memoryOn!==false&&memories.length)?"fact":!opt.fresh&&history.length===1&&!web&&!link&&!hist[0]?.fileText&&typeof history[0].content==="string"&&!opt.voice&&!NO_CACHE_RE.test(text)&&!S.custom.trim()&&!(S.memoryOn!==false&&memories.length);
-    if(editBase)curEffort="low";askQ=text.slice(0,300);
+    if(cacheOK===true&&history.length===1&&history[0].content===text)history[0]={role:"user",content:text.trim().toLowerCase().replace(/^(hey |hi |yo |ok |okay |so |bro |phobos |can you tell me |tell me |please )+/,"").replace(/\s+/g," ").replace(/[?.!\s]+$/,"")||text};
+    if(editBase||byCode)curEffort="low";askQ=text.slice(0,300);
     try{await streamChat([{role:"system",content:sys+(editBase?"\n\nCHANGING THEIR PAGE: if they want the page changed, first say in one short sentence what you changed. Then "+EDIT_FMT+" Only if they ask for a totally new page, write a whole new ```html file. If they only asked a question, just answer it.":"")},...history],show,()=>{})}finally{thinkSink=null;cacheOK=false;curEffort="";askQ=""}
     if(editBase&&/<{5}/.test(rawOut)){
      const say=rawOut.replace(EDIT_RE_G,"").replace(/<{5}[\s\S]*$/,"").replace(/```[^\n]*\n?/g,"").trim()||"Done! Here is the new version.",neu=applyEdits(editBase,rawOut);
@@ -2341,7 +2423,7 @@ function msgHTML(m,i,last){
   isAns&&last&&!m.image&&!m.video&&(m.content||"").length>120?ib(`data-improve="${i}"`,"spark","Improve this answer"):"",m.ai&&!last?ib(`data-branch="${i}"`,"branch","Branch from here"):"",
   m.ai&&!m.image?ib(`data-factcheck="${i}"`,"shield","Fact check")+ib(`data-vaultsave="${i}"`,"bookmark","Save to vault"):"",
   okImg?ib(`data-imgfx="bg:${i}"`,"scissors","Remove background")+ib(`data-imgfx="sharp:${i}"`,"spark","Make sharper"):""].join("");
- const acts=live?"":`<div class="acts">${ib(`data-copy="${i}"`,"copy","Copy")}${okImg?`<a class="ib" href="${esc(m.image)}" download="orthosie-image.${String(m.image).startsWith("data:image/png")?"png":"jpg"}" title="Download" aria-label="Download"><svg><use href="#i-dl"/></svg></a>`+ib(`data-editimg="${i}"`,"pen","Edit this picture"):""}${last?ib("data-retry","redo",okImg?"New version":"Retry"):""}${isAns&&OWN?ib(`data-down="${i}"${m.down?" disabled":""}`,"down2",m.down?"Reported, thank you":"Bad answer"):""}${more?ib('data-moreacts aria-expanded="false"',"dots","More")+`<span class="xa">${more}</span>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(HW_RE.test(cur?.messages[i-1]?.content||"")&&!/roblox|script|code|kit|luau|python|game/i.test(cur?.messages[i-1]?.content||"")?HW_FUPS:[]).concat(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).slice(0,3).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}`;
+ const acts=live?"":`<div class="acts">${ib(`data-copy="${i}"`,"copy","Copy")}${okImg?`<a class="ib" href="${esc(m.image)}" download="orthosie-image.${String(m.image).startsWith("data:image/png")?"png":"jpg"}" title="Download" aria-label="Download"><svg><use href="#i-dl"/></svg></a>`+ib(`data-editimg="${i}"`,"pen","Edit this picture"):""}${last?ib("data-retry","redo",okImg?"New version":"Retry"):""}${isAns&&OWN?ib(`data-down="${i}"${m.down?" disabled":""}`,"down2",m.down?"Reported, thank you":"Bad answer"):""}${more?ib('data-moreacts aria-expanded="false"',"dots","More")+`<span class="xa">${more}</span>`:""}${m.upgrade&&last?`<button data-open="plans">See plans</button>`:""}</div>${last&&m.ai&&!m.status?`<div class="fups">${(HW_RE.test(cur?.messages[i-1]?.content||"")&&!/roblox|script|code|kit|luau|python|game/i.test(cur?.messages[i-1]?.content||"")?HW_FUPS:[]).concat(m.next?.length?m.next.map(q=>[q,q]):FOLLOWUPS).slice(0,3).map(([l,q])=>`<button class="fup" data-sug="${esc(q)}">${esc(l)}</button>`).join("")}</div>`:""}${m.next?.length&&!m.ai&&last&&!live&&!m.status?`<div class="fups">${m.next.slice(0,4).map(q=>`<button class="fup" data-sug="${esc(q)}">${esc(q)}</button>`).join("")}</div>`:""}`;
  const teamHTML=m.team?.length&&!m.status?`<details class="teamlog"><summary>How the team worked (${m.team.length} steps)</summary>${m.team.map(t=>`<div><b>${esc(t.who)}</b><p>${esc(t.text).slice(0,900)}</p></div>`).join("")}</details>`:"";
  const think=m.thinkSecs>2&&!m.status&&S.showThink!==false?`<div class="thought">Thought for ${m.thinkSecs} seconds</div>`:"";
  const drawing=m.drawing?`<div class="drawph"><span class="shimmer">Drawing a picture for you…</span></div>`:"";
@@ -3258,7 +3340,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#brPanel").hidd
 function untilRefill(){try{const now=new Date(),c=new Date(now.toLocaleString("en-US",{timeZone:"America/Chicago"}));const t=new Date(c);t.setHours(18,0,0,0);if(t<=c)t.setDate(t.getDate()+1);const m=Math.round((t-c)/60000),h=Math.floor(m/60);return h?`${h}h ${m%60}m`:`${m} min`}catch{return "a few hours"}}
 async function quickAsk(prompt,max=120,ms=9000){
  try{
-  const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"fast",max_tokens:max,messages:[{role:"user",content:prompt}]})}),ms);
+  const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json",...myKey()},body:JSON.stringify({mode:"fast",max_tokens:max,messages:[{role:"user",content:prompt}]})}),ms);
   const t=await r.text();let o="";for(const l of t.split("\n")){const d=l.trim().replace(/^data:\s*/,"");if(!d||d==="[DONE]")continue;try{o+=JSON.parse(d).choices?.[0]?.delta?.content||""}catch{}}
   return clean(o);
  }catch{return ""}
@@ -4138,6 +4220,7 @@ async function renderNumbers(){
  box.innerHTML=`${dead.length?`<div class="deadb"><b>A brain isn't answering</b>${dead.map(x=>esc(x.k.slice(5))).join(", ")} failed today, so a backup is answering. Tell Claude about this.</div>`:""}<div class="pw${left<20?" low":""}"><div class="pwt"><b>About ${left}% power left</b><span>Refills in ${untilRefill()}</span></div><div class="meter"><i style="width:${left}%"></i></div><small>Roughly ${pw.toLocaleString()} of ${DAY_POWER.toLocaleString()} used. This is an estimate.</small></div>
  <div class="srow"><div class="t"><b>Second battery: Groq</b><span>${r.batteries?.groq?`On. It answered ${g(D,"groq")} question${g(D,"groq")===1?"":"s"} today without using Cloudflare's power.`:"Off. A parent can turn it on with a free Groq key."}</span></div></div>
  <div class="stats">${[[g(D,"visitors"),"Visitors today"],[g(D,"newbies"),"New today"],[g(D,"answers"),"Answers today"],[g(D,"pictures"),"Pictures today"]].map(([v,l])=>`<div class="stat"><b>${v.toLocaleString()}</b><span>${l}</span></div>`).join("")}</div>
+ ${pw?`<p class="sub">Where today's power went: ${[["chats","p:fast"],["thinking","p:deep"],["games and code","p:pro"],["pictures","p:pic"],["looking at pictures","p:vision"]].map(([n,k])=>[n,g(D,k)+(k==="p:pro"?g(D,"p:code"):0)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`${n} ${Math.round(v/pw*100)}%`).join(", ")||"not enough data yet"}</p>`:""}
  <div class="vch" role="img" aria-label="Visitors in the last 14 days: ${vs.join(", ")}">${vs.map((v,i)=>`<div title="${days[i]}: ${v} visitor${v===1?"":"s"}"><i style="height:${v?Math.max(6,v/mx*100):2}%"></i></div>`).join("")}</div><p class="sub vcl"><span>14 days ago</span><span>Visitors per day (most: ${Math.max(...vs)})</span><span>Today</span></p>
  <h3 class="fbh">Bad answers people reported (${r.feedback.length})</h3>${r.feedback.length?r.feedback.map(f=>`<details class="fb"><summary><b>${esc(f.why||"Bad answer")}</b><span>${esc(String(f.q||"").slice(0,90))}</span></summary><p><b>Question</b>${esc(f.q)}</p><p><b>Answer</b>${esc(f.a)}</p><p class="sub">${new Date(f.t).toLocaleString()} · ${esc(f.model||"")}</p><textarea class="teach" rows="2" maxlength="600" placeholder="Write the right answer" aria-label="The right answer"></textarea><button type="button" class="btn pri" data-teach="${f.id}" data-q="${esc(String(f.q||"").slice(0,300))}">Teach Phobos</button> <button type="button" class="btn" data-fbdone="${f.id}">Remove</button></details>`).join(""):`<p class="sub">None yet.</p>`}${r.lessons?.length?`<h3 class="fbh">Things you taught him (${r.lessons.length})</h3>${r.lessons.map(l=>`<details class="fb"><summary><span>${esc(l.q)}</span></summary><p>${esc(l.fix)}</p><button type="button" class="btn" data-unteach="${l.id}">Forget this</button></details>`).join("")}`:""}`;
 }

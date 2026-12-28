@@ -519,6 +519,20 @@ async function addLessons(body, env) {
   if (hit.length && last && typeof last.content === "string") last.content += "\n\n(Checked by the owner of Orthosie for this kind of question. Trust it: " + hit.map(x => x.fix).join(" | ") + ")";
 }
 // ---- what is happening right now: free public lists, collected at most every 4 hours, no AI power ----
+// ---- finding videos for the in-app browser (YouTube with its Restricted Mode on, so grown-up videos stay out) ----
+async function handleVideos(url, cors) {
+  const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
+  if (!q || NOT_FOR_KIDS.test(q)) return json({ videos: [] }, 200, cors);
+  const r = await fetch("https://www.youtube.com/results?hl=en&gl=US&search_query=" + encodeURIComponent(q), { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9", Cookie: "PREF=f2=8000000; SOCS=CAI" }, signal: AbortSignal.timeout(9000) }).catch(() => null);
+  const t = r && r.ok ? await r.text() : "", videos = [], seen = new Set();
+  for (const m of t.matchAll(/"videoRenderer":\{"videoId":"([\w-]{11})"/g)) {
+    if (seen.has(m[1]) || videos.length >= 14) continue; seen.add(m[1]);
+    const part = t.slice(m.index, m.index + 9000), get = re => { const x = part.match(re); try { return x ? JSON.parse('"' + x[1] + '"') : ""; } catch { return ""; } };
+    const title = get(/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/), channel = get(/"(?:longBylineText|ownerText)":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/), len = get(/"lengthText":\{[\s\S]{0,160}?"simpleText":"([\d:]+)"/);
+    if (title && !NOT_FOR_KIDS.test(title)) videos.push({ id: m[1], title, channel, len });
+  }
+  return json({ videos }, 200, cors);
+}
 const NOT_FOR_KIDS = /\b(kill\w*|murder\w*|dead|death|dies|died|shoot\w*|shot|stab\w*|rap(e|ist|ed)|sex\w*|porn\w*|nude\w*|onlyfans|nsfw|suicid\w*|overdose|drugs?|cocaine|terror\w*|massacre|abus\w*|epstein|assault\w*|hentai|xxx|erotic\w*)\b/i;
 async function handleNow(env, cors) {
   const db = await dbReady(env).catch(() => null); let old = null;
@@ -840,7 +854,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
     try {
-      if (/^\/(chat|image|edit|listen|stat|speak|search|read|news|docs|yt|now)$/.test(url.pathname) && !fromUs(req)) return json({ error: "Please use the Orthosie website" }, 403, cors);
+      if (/^\/(chat|image|edit|listen|stat|speak|search|read|news|docs|yt|now|videos)$/.test(url.pathname) && !fromUs(req)) return json({ error: "Please use the Orthosie website" }, 403, cors);
       if (url.pathname === "/image" && req.method === "GET") return await handleImage(url, env, cors, req);
       if (url.pathname === "/chat" && req.method === "POST") return await handleChat(req, env, cors, ctx);
       if (url.pathname === "/speak" && req.method === "GET") return await handleSpeak(url, env, cors);
@@ -850,6 +864,7 @@ export default {
       if (url.pathname === "/edit" && req.method === "POST") return await handleEdit(req, url, env, cors);
       if (url.pathname === "/listen" && req.method === "POST") return await handleListen(req, url, env, cors);
       if (url.pathname === "/stat" && req.method === "POST") return await handleStat(req, env, cors);
+      if (url.pathname === "/videos" && req.method === "GET") return await handleVideos(url, cors);
       if (url.pathname === "/now" && req.method === "GET") return await handleNow(env, cors);
       if (url.pathname === "/docs" && req.method === "GET") return await handleDocs(url, env, cors);
       if (url.pathname === "/news" && req.method === "GET") return await handleNews(url, env, cors);

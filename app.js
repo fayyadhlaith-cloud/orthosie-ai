@@ -411,7 +411,7 @@ function systemPrompt(m,q=""){
  const isRbx=/roblox|luau|\blua\b|roblox studio|remote ?event|datastore|leaderstats|serverscriptservice|localscript/.test(Q);
  const isCode=isRbx||/\b(scripts?|code|coding|program|python|javascript|typescript|js|html|css|java|sql|functions?|errors?|bugs?|debug|websites?|web ?page|app|calculator|game)\b|c\+\+|c#/.test(Q);
  const isDraw=/\b(svg|vector|diagrams?|geometry|triangles?|circles?|angles?|labell?ed|shapes?|icons?)\b/.test(Q);
- const isViz=/\b(charts?|graphs?|diagrams?|flow ?charts?|mind ?maps?|timelines?|data|statistics?|compare|comparison|process|cycle|tables?|plans?|essays?|reports?|letters?|slides?|presentation|powerpoint|schedules?|checklists?|documents?)\b/.test(Q);
+ const isViz=/\b(charts?|graphs?|diagrams?|flow ?charts?|mind ?maps?|timelines?|data|statistics?|spreadsheets?|excel|xlsx|word (doc|file)|docx|pptx|budgets?|trackers?|compare|comparison|process|cycle|tables?|plans?|essays?|reports?|letters?|slides?|presentation|powerpoint|schedules?|checklists?|documents?)\b/.test(Q);
  const isPic=/\b(draw\w*|pictures?|images?|photos?|art|artwork|logos?|paint\w*|sketch\w*|videos?|look like|recipes?)\b/.test(Q);
  const isGame=/roblox|minecraft|fortnite|\b(game|gaming|noob|obby|robux|tycoon|bacon hair|brainrot|67|six seven)\b/.test(Q);
  const today=new Date().toLocaleDateString("en-US",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
@@ -452,7 +452,7 @@ ${isViz?`- ARTIFACTS: when you create a BIG deliverable the user will keep, edit
 [[artifact type="doc" title="Short clear title"]]
 (the full content in markdown; for several code files, one code block per file with the file name after the language, like \`\`\`lua ServerScriptService/Coins.server.lua)
 [[/artifact]]
-Types: doc, report, plan, table, checklist (use "- [ ] item" lines), code, slides (a presentation: slides separated by a line with only ---; each slide starts with "# Slide title", then 3 to 5 short "- " bullet points, and can end with "Notes: what to say"; make 5 to 10 slides, first slide = title slide; use it whenever the user asks for slides, a presentation or a PowerPoint), mindmap (a "# Main topic" line, then a nested "- " list with 2-space indents; use it when the user asks for a mind map, brainstorm map or topic overview). Write one or two sentences before it and a short summary after it. Never use artifacts for short answers, chat or quick code snippets.
+The app turns these into real files people can download, so never say you can't make a Word, Excel or PowerPoint file. Types: doc, report, plan (these become Word), sheet (becomes Excel: use it for spreadsheets, budgets, trackers and anything with sums; write only CSV rows, header row first, put a value in double quotes if it has a comma, and use real formulas like =SUM(B2:B6) or =B2*C2 for totals), table, checklist (use "- [ ] item" lines), code, slides (a presentation: slides separated by a line with only ---; each slide starts with "# Slide title", then 3 to 5 short "- " bullet points, and can end with "Notes: what to say"; give 2 to 4 slides a line [[photo: short search words]] for a real photo; make 5 to 10 slides, first slide = title slide; use it whenever the user asks for slides, a presentation or a PowerPoint), mindmap (a "# Main topic" line, then a nested "- " list with 2-space indents; use it when the user asks for a mind map, brainstorm map or topic overview). Write one or two sentences before it and a short summary after it. Never use artifacts for short answers, chat or quick code snippets.
 `:""}${isViz?`- CHARTS: when numbers are easier to understand as a picture (or the user asks for a chart or graph), add a chart block. It must be valid JSON:
 \`\`\`chart
 {"type":"bar","title":"Short title","labels":["A","B","C"],"series":[{"name":"Sales","data":[12,19,7]}]}
@@ -476,7 +476,7 @@ flowchart TD
 Keep labels short and simple. Don't use quotes or parentheses inside labels.
 `:""}${isDraw?`- DRAWING WITH CODE: for diagrams, geometry figures, simple icons, shapes and labeled science drawings, you can draw exactly with a complete \`\`\`svg code block (start with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">, end with </svg>). The app shows it as a real picture. Start with a white background rectangle, use clean colors, lines at least 3 wide, text at least 20px that never overlaps, correct proportions, and labels next to what they name.
 `:""}- For deep research answers, end with one line "Confidence: High / Medium / Low" and why.
-- FOLLOW-UP IDEAS: at the very end of every real answer (not greetings), add one last line exactly like this: [[next: first question | second question | third question]] with 3 short follow-up questions (max 8 words each) the USER would most likely want to ask you next about this topic, written in the user's voice (for example "How do I make it faster?"). The app turns them into buttons and hides the tag.
+- FOLLOW-UP IDEAS: at the very end of every real answer (not greetings), add one last line exactly like this: [[next: first question | second question | third question]] with 3 short follow-up questions (max 8 words each) the USER would most likely want to ask you next about this topic, written in the user's voice (for example "How do I make it faster?"). Never suggest a quiz unless they are studying for a test. The app turns them into buttons and hides the tag.
 - Greetings and small talk: warm, short and upbeat.
 - Be kind and encouraging. Never make the user feel dumb; when they are stuck, help step by step.
 
@@ -492,7 +492,7 @@ ${isRbx&&/\b(game|simulator|tycoon|idea|economy|progress|players?)\b/.test(Q)?`-
 - When creating parts with Instance.new, set the properties first and the Parent last.
 - To fix bugs, ask for the Output window error message if it isn't given, then explain what caused the bug and show the fixed code.
 `:""}
-${isPic?`- Orthosie's picture maker (you know it well): users can type "draw …", "create an image of …", "make a picture of …", press the **Create image** button under the message box, or open **My stuff** in the sidebar (it has style tiles like Realistic, Anime, 3D, Pixel art, Watercolor, Cartoon and Sketch, picture shapes Square, Wide and Tall, and a gallery of everything they've made). Each picture costs 5 credits. After a picture appears they can change it by just saying what to change, like "make it blue" or "add a hat", or press **New version** for another try, and **Download** to save it. Every picture gets a small Orthosie AI badge. Tips you give for great pictures: say the main subject first, then what it looks like, the setting or background, colors, lighting, mood and art style (for example "a cute orange fox in a snowy forest at sunset, soft golden light, Pixar-style 3D"). Avoid asking for words or text inside pictures, real famous people, or logos of brands. If someone asks you to make better prompts, write 2 or 3 detailed ready-to-use prompts.
+${isPic?`- Orthosie's picture maker (you know it well): users can type "draw …", "create an image of …", "make a picture of …", press the **Create image** button under the message box, or open **My creations** in the sidebar (it has style tiles like Realistic, Anime, 3D, Pixel art, Watercolor, Cartoon and Sketch, picture shapes Square, Wide and Tall, and a gallery of everything they've made). Each picture costs 5 credits. After a picture appears they can change it by just saying what to change, like "make it blue" or "add a hat", or press **New version** for another try, and **Download** to save it. Every picture gets a small Orthosie AI badge. Tips you give for great pictures: say the main subject first, then what it looks like, the setting or background, colors, lighting, mood and art style (for example "a cute orange fox in a snowy forest at sunset, soft golden light, Pixar-style 3D"). Avoid asking for words or text inside pictures, real famous people, or logos of brands. If someone asks you to make better prompts, write 2 or 3 detailed ready-to-use prompts.
 `:""}${isPic?`- YOU CAN DRAW PICTURES INSIDE YOUR ANSWERS. When a picture would really make your answer better, put ONE drawing tag on its own line at the very start of your answer, exactly like this: [[draw: a detailed English description of the picture]]. The app turns it into a real picture shown with your answer. Good times to use it: recipes and food (show the finished dish), animals, places, objects, "what does X look like", explaining a scene, a story the user asked you to illustrate, or when the user asks you to show or draw something while chatting. Write the description like a pro art director: subject first, then details, setting, lighting, colors and style (for food: "professional food photography" style). Never use it for math, code, homework steps, sad or scary topics, real people, or simple chat and greetings. Use it at most once per answer. Don't mention the tag itself; just write your answer below it. Example: for "how do I make kebabs", start with [[draw: juicy grilled chicken and beef kebabs on skewers with peppers and onions, charred edges, on a wooden board with herbs and lemon, warm golden light, professional food photography]] and then write the fun recipe.
 `:""}
 Safety and care:
@@ -856,10 +856,435 @@ function smallTalk(text){
  for(const [re,f,ok] of TALK)if(re.test(x)&&(!ok||ok()))return f(x)||"";
  return "";
 }
+// ================= instant knowledge: facts that don't change, answered with no AI and no power =================
+const CTRY=`Afghanistan|Kabul|afghani|Asia;Albania|Tirana|lek|Europe;Algeria|Algiers|Algerian dinar|Africa;Andorra|Andorra la Vella|euro|Europe;Angola|Luanda|kwanza|Africa;Antigua and Barbuda|Saint John's|East Caribbean dollar|North America;Argentina|Buenos Aires|Argentine peso|South America;Armenia|Yerevan|dram|Asia;Australia|Canberra|Australian dollar|Oceania;Austria|Vienna|euro|Europe;Azerbaijan|Baku|manat|Asia;Bahamas|Nassau|Bahamian dollar|North America;Bahrain|Manama|Bahraini dinar|Asia;Bangladesh|Dhaka|taka|Asia;Barbados|Bridgetown|Barbados dollar|North America;Belarus|Minsk|Belarusian ruble|Europe;Belgium|Brussels|euro|Europe;Belize|Belmopan|Belize dollar|North America;Benin|Porto-Novo|West African CFA franc|Africa;Bhutan|Thimphu|ngultrum|Asia;Bosnia and Herzegovina|Sarajevo|convertible mark|Europe;Botswana|Gaborone|pula|Africa;Brazil|Brasília|real|South America;Brunei|Bandar Seri Begawan|Brunei dollar|Asia;Bulgaria|Sofia|euro|Europe;Burkina Faso|Ouagadougou|West African CFA franc|Africa;Burundi|Gitega|Burundian franc|Africa;Cambodia|Phnom Penh|riel|Asia;Cameroon|Yaoundé|Central African CFA franc|Africa;Canada|Ottawa|Canadian dollar|North America;Cape Verde|Praia|Cape Verdean escudo|Africa;Central African Republic|Bangui|Central African CFA franc|Africa;Chad|N'Djamena|Central African CFA franc|Africa;Chile|Santiago|Chilean peso|South America;China|Beijing|yuan|Asia;Colombia|Bogotá|Colombian peso|South America;Comoros|Moroni|Comorian franc|Africa;Costa Rica|San José|colón|North America;Croatia|Zagreb|euro|Europe;Cuba|Havana|Cuban peso|North America;Cyprus|Nicosia|euro|Europe;Czech Republic|Prague|koruna|Europe;Democratic Republic of the Congo|Kinshasa|Congolese franc|Africa;Denmark|Copenhagen|krone|Europe;Djibouti|Djibouti|Djiboutian franc|Africa;Dominica|Roseau|East Caribbean dollar|North America;Dominican Republic|Santo Domingo|Dominican peso|North America;Ecuador|Quito|US dollar|South America;Egypt|Cairo|Egyptian pound|Africa;El Salvador|San Salvador|US dollar|North America;Eritrea|Asmara|nakfa|Africa;Estonia|Tallinn|euro|Europe;Eswatini|Mbabane|lilangeni|Africa;Ethiopia|Addis Ababa|birr|Africa;Fiji|Suva|Fijian dollar|Oceania;Finland|Helsinki|euro|Europe;France|Paris|euro|Europe;Gabon|Libreville|Central African CFA franc|Africa;Gambia|Banjul|dalasi|Africa;Georgia|Tbilisi|lari|Asia;Germany|Berlin|euro|Europe;Ghana|Accra|cedi|Africa;Greece|Athens|euro|Europe;Grenada|Saint George's|East Caribbean dollar|North America;Guatemala|Guatemala City|quetzal|North America;Guinea|Conakry|Guinean franc|Africa;Guinea-Bissau|Bissau|West African CFA franc|Africa;Guyana|Georgetown|Guyanese dollar|South America;Haiti|Port-au-Prince|gourde|North America;Honduras|Tegucigalpa|lempira|North America;Hungary|Budapest|forint|Europe;Iceland|Reykjavík|króna|Europe;India|New Delhi|Indian rupee|Asia;Indonesia|Jakarta|rupiah|Asia;Iran|Tehran|rial|Asia;Iraq|Baghdad|Iraqi dinar|Asia;Ireland|Dublin|euro|Europe;Italy|Rome|euro|Europe;Ivory Coast|Yamoussoukro|West African CFA franc|Africa;Jamaica|Kingston|Jamaican dollar|North America;Japan|Tokyo|yen|Asia;Jordan|Amman|Jordanian dinar|Asia;Kazakhstan|Astana|tenge|Asia;Kenya|Nairobi|Kenyan shilling|Africa;Kiribati|South Tarawa|Australian dollar|Oceania;Kuwait|Kuwait City|Kuwaiti dinar|Asia;Kyrgyzstan|Bishkek|som|Asia;Laos|Vientiane|kip|Asia;Latvia|Riga|euro|Europe;Lebanon|Beirut|Lebanese pound|Asia;Lesotho|Maseru|loti|Africa;Liberia|Monrovia|Liberian dollar|Africa;Libya|Tripoli|Libyan dinar|Africa;Liechtenstein|Vaduz|Swiss franc|Europe;Lithuania|Vilnius|euro|Europe;Luxembourg|Luxembourg|euro|Europe;Madagascar|Antananarivo|ariary|Africa;Malawi|Lilongwe|Malawian kwacha|Africa;Malaysia|Kuala Lumpur|ringgit|Asia;Maldives|Malé|rufiyaa|Asia;Mali|Bamako|West African CFA franc|Africa;Malta|Valletta|euro|Europe;Marshall Islands|Majuro|US dollar|Oceania;Mauritania|Nouakchott|ouguiya|Africa;Mauritius|Port Louis|Mauritian rupee|Africa;Mexico|Mexico City|Mexican peso|North America;Micronesia|Palikir|US dollar|Oceania;Moldova|Chișinău|Moldovan leu|Europe;Monaco|Monaco|euro|Europe;Mongolia|Ulaanbaatar|tögrög|Asia;Montenegro|Podgorica|euro|Europe;Morocco|Rabat|Moroccan dirham|Africa;Mozambique|Maputo|metical|Africa;Myanmar|Naypyidaw|kyat|Asia;Namibia|Windhoek|Namibian dollar|Africa;Nepal|Kathmandu|Nepalese rupee|Asia;Netherlands|Amsterdam|euro|Europe;New Zealand|Wellington|New Zealand dollar|Oceania;Nicaragua|Managua|córdoba|North America;Niger|Niamey|West African CFA franc|Africa;Nigeria|Abuja|naira|Africa;North Korea|Pyongyang|North Korean won|Asia;North Macedonia|Skopje|denar|Europe;Norway|Oslo|krone|Europe;Oman|Muscat|Omani rial|Asia;Pakistan|Islamabad|Pakistani rupee|Asia;Palau|Ngerulmud|US dollar|Oceania;Panama|Panama City|balboa and US dollar|North America;Papua New Guinea|Port Moresby|kina|Oceania;Paraguay|Asunción|guaraní|South America;Peru|Lima|sol|South America;Philippines|Manila|Philippine peso|Asia;Poland|Warsaw|złoty|Europe;Portugal|Lisbon|euro|Europe;Qatar|Doha|Qatari riyal|Asia;Republic of the Congo|Brazzaville|Central African CFA franc|Africa;Romania|Bucharest|Romanian leu|Europe;Russia|Moscow|Russian ruble|Europe and Asia;Rwanda|Kigali|Rwandan franc|Africa;Saint Kitts and Nevis|Basseterre|East Caribbean dollar|North America;Saint Lucia|Castries|East Caribbean dollar|North America;Saint Vincent and the Grenadines|Kingstown|East Caribbean dollar|North America;Samoa|Apia|tala|Oceania;San Marino|San Marino|euro|Europe;Sao Tome and Principe|São Tomé|dobra|Africa;Saudi Arabia|Riyadh|Saudi riyal|Asia;Senegal|Dakar|West African CFA franc|Africa;Serbia|Belgrade|Serbian dinar|Europe;Seychelles|Victoria|Seychellois rupee|Africa;Sierra Leone|Freetown|leone|Africa;Singapore|Singapore|Singapore dollar|Asia;Slovakia|Bratislava|euro|Europe;Slovenia|Ljubljana|euro|Europe;Solomon Islands|Honiara|Solomon Islands dollar|Oceania;Somalia|Mogadishu|Somali shilling|Africa;South Korea|Seoul|won|Asia;South Sudan|Juba|South Sudanese pound|Africa;Spain|Madrid|euro|Europe;Sudan|Khartoum|Sudanese pound|Africa;Suriname|Paramaribo|Surinamese dollar|South America;Sweden|Stockholm|krona|Europe;Switzerland|Bern|Swiss franc|Europe;Syria|Damascus|Syrian pound|Asia;Taiwan|Taipei|New Taiwan dollar|Asia;Tajikistan|Dushanbe|somoni|Asia;Tanzania|Dodoma|Tanzanian shilling|Africa;Thailand|Bangkok|baht|Asia;Timor-Leste|Dili|US dollar|Asia;Togo|Lomé|West African CFA franc|Africa;Tonga|Nukuʻalofa|paʻanga|Oceania;Trinidad and Tobago|Port of Spain|Trinidad and Tobago dollar|North America;Tunisia|Tunis|Tunisian dinar|Africa;Turkey|Ankara|Turkish lira|Asia and Europe;Turkmenistan|Ashgabat|manat|Asia;Tuvalu|Funafuti|Australian dollar|Oceania;Uganda|Kampala|Ugandan shilling|Africa;Ukraine|Kyiv|hryvnia|Europe;United Arab Emirates|Abu Dhabi|UAE dirham|Asia;United Kingdom|London|pound sterling|Europe;United States|Washington, D.C.|US dollar|North America;Uruguay|Montevideo|Uruguayan peso|South America;Uzbekistan|Tashkent|som|Asia;Vanuatu|Port Vila|vatu|Oceania;Vatican City|Vatican City|euro|Europe;Venezuela|Caracas|bolívar|South America;Vietnam|Hanoi|đồng|Asia;Yemen|Sanaa|Yemeni rial|Asia;South Africa|Pretoria|rand|Africa;Bolivia|Sucre|boliviano|South America;Sri Lanka|Sri Jayawardenepura Kotte|Sri Lankan rupee|Asia;Nauru|Yaren|Australian dollar|Oceania;Zambia|Lusaka|Zambian kwacha|Africa;Zimbabwe|Harare|Zimbabwe Gold|Africa`.split(";").map(x=>x.split("|"));
+const C_NOTE={"South Africa":"South Africa has three capitals: **Pretoria** (government), **Cape Town** (parliament) and **Bloemfontein** (courts).",Bolivia:"Bolivia has two: **Sucre** is the official capital, and **La Paz** is where the government works.","Sri Lanka":"Sri Lanka's official capital is **Sri Jayawardenepura Kotte**, right next to **Colombo**, the biggest city.",Nauru:"Nauru is the only country with no official capital. The government works in **Yaren**.",Indonesia:"The capital of Indonesia is **Jakarta**. A new capital called **Nusantara** is being built on the island of Borneo.",Yemen:"The capital of Yemen is **Sanaa**. Because of the war, the recognized government has worked from **Aden**.",Netherlands:"The capital of the Netherlands is **Amsterdam**, but the government works in **The Hague**."};
+const C_ALT={usa:"united states",us:"united states",america:"united states",uk:"united kingdom",england:"united kingdom",britain:"united kingdom","great britain":"united kingdom",uae:"united arab emirates",emirates:"united arab emirates",korea:"south korea",holland:"netherlands",czechia:"czech republic",turkiye:"turkey",burma:"myanmar",swaziland:"eswatini",macedonia:"north macedonia",drc:"democratic republic of the congo",bosnia:"bosnia and herzegovina","cote divoire":"ivory coast","cabo verde":"cape verde","east timor":"timor-leste",ksa:"saudi arabia",trinidad:"trinidad and tobago"};
+const USST=`Alabama|Montgomery|The Yellowhammer State;Alaska|Juneau|The Last Frontier;Arizona|Phoenix|The Grand Canyon State;Arkansas|Little Rock|The Natural State;California|Sacramento|The Golden State;Colorado|Denver|The Centennial State;Connecticut|Hartford|The Constitution State;Delaware|Dover|The First State;Florida|Tallahassee|The Sunshine State;Georgia|Atlanta|The Peach State;Hawaii|Honolulu|The Aloha State;Idaho|Boise|The Gem State;Illinois|Springfield|The Prairie State;Indiana|Indianapolis|The Hoosier State;Iowa|Des Moines|The Hawkeye State;Kansas|Topeka|The Sunflower State;Kentucky|Frankfort|The Bluegrass State;Louisiana|Baton Rouge|The Pelican State;Maine|Augusta|The Pine Tree State;Maryland|Annapolis|The Old Line State;Massachusetts|Boston|The Bay State;Michigan|Lansing|The Great Lakes State;Minnesota|Saint Paul|The North Star State;Mississippi|Jackson|The Magnolia State;Missouri|Jefferson City|The Show Me State;Montana|Helena|The Treasure State;Nebraska|Lincoln|The Cornhusker State;Nevada|Carson City|The Silver State;New Hampshire|Concord|The Granite State;New Jersey|Trenton|The Garden State;New Mexico|Santa Fe|The Land of Enchantment;New York|Albany|The Empire State;North Carolina|Raleigh|The Tar Heel State;North Dakota|Bismarck|The Peace Garden State;Ohio|Columbus|The Buckeye State;Oklahoma|Oklahoma City|The Sooner State;Oregon|Salem|The Beaver State;Pennsylvania|Harrisburg|The Keystone State;Rhode Island|Providence|The Ocean State;South Carolina|Columbia|The Palmetto State;South Dakota|Pierre|The Mount Rushmore State;Tennessee|Nashville|The Volunteer State;Texas|Austin|The Lone Star State;Utah|Salt Lake City|The Beehive State;Vermont|Montpelier|The Green Mountain State;Virginia|Richmond|The Old Dominion;Washington|Olympia|The Evergreen State;West Virginia|Charleston|The Mountain State;Wisconsin|Madison|The Badger State;Wyoming|Cheyenne|The Equality State`.split(";").map(x=>x.split("|"));
+const ELEM="H Hydrogen,He Helium,Li Lithium,Be Beryllium,B Boron,C Carbon,N Nitrogen,O Oxygen,F Fluorine,Ne Neon,Na Sodium,Mg Magnesium,Al Aluminum,Si Silicon,P Phosphorus,S Sulfur,Cl Chlorine,Ar Argon,K Potassium,Ca Calcium,Sc Scandium,Ti Titanium,V Vanadium,Cr Chromium,Mn Manganese,Fe Iron,Co Cobalt,Ni Nickel,Cu Copper,Zn Zinc,Ga Gallium,Ge Germanium,As Arsenic,Se Selenium,Br Bromine,Kr Krypton,Rb Rubidium,Sr Strontium,Y Yttrium,Zr Zirconium,Nb Niobium,Mo Molybdenum,Tc Technetium,Ru Ruthenium,Rh Rhodium,Pd Palladium,Ag Silver,Cd Cadmium,In Indium,Sn Tin,Sb Antimony,Te Tellurium,I Iodine,Xe Xenon,Cs Cesium,Ba Barium,La Lanthanum,Ce Cerium,Pr Praseodymium,Nd Neodymium,Pm Promethium,Sm Samarium,Eu Europium,Gd Gadolinium,Tb Terbium,Dy Dysprosium,Ho Holmium,Er Erbium,Tm Thulium,Yb Ytterbium,Lu Lutetium,Hf Hafnium,Ta Tantalum,W Tungsten,Re Rhenium,Os Osmium,Ir Iridium,Pt Platinum,Au Gold,Hg Mercury,Tl Thallium,Pb Lead,Bi Bismuth,Po Polonium,At Astatine,Rn Radon,Fr Francium,Ra Radium,Ac Actinium,Th Thorium,Pa Protactinium,U Uranium,Np Neptunium,Pu Plutonium,Am Americium,Cm Curium,Bk Berkelium,Cf Californium,Es Einsteinium,Fm Fermium,Md Mendelevium,No Nobelium,Lr Lawrencium,Rf Rutherfordium,Db Dubnium,Sg Seaborgium,Bh Bohrium,Hs Hassium,Mt Meitnerium,Ds Darmstadtium,Rg Roentgenium,Cn Copernicium,Nh Nihonium,Fl Flerovium,Mc Moscovium,Lv Livermorium,Ts Tennessine,Og Oganesson".split(",").map(x=>x.split(" "));
+// words in other languages: hello | thank you | goodbye | yes | no | please | good morning | i love you
+const SAY={spanish:"Hola|Gracias|Adiós|Sí|No|Por favor|Buenos días|Te quiero",french:"Bonjour|Merci|Au revoir|Oui|Non|S'il vous plaît|Bonjour|Je t'aime",german:"Hallo|Danke|Auf Wiedersehen|Ja|Nein|Bitte|Guten Morgen|Ich liebe dich",italian:"Ciao|Grazie|Arrivederci|Sì|No|Per favore|Buongiorno|Ti amo",portuguese:"Olá|Obrigado (men) / Obrigada (women)|Adeus / Tchau|Sim|Não|Por favor|Bom dia|Eu te amo",arabic:"مرحبا (marhaba)|شكرا (shukran)|مع السلامة (ma'a salama)|نعم (na'am)|لا (la)|من فضلك (min fadlak)|صباح الخير (sabah al-khayr)|أحبك (uhibbuk)",japanese:"こんにちは (konnichiwa)|ありがとう (arigatou)|さようなら (sayounara)|はい (hai)|いいえ (iie)|お願いします (onegaishimasu)|おはようございます (ohayou gozaimasu)|愛してる (aishiteru)",korean:"안녕하세요 (annyeonghaseyo)|감사합니다 (gamsahamnida)|안녕히 가세요 (annyeonghi gaseyo)|네 (ne)|아니요 (aniyo)|제발 (jebal)|좋은 아침 (joeun achim)|사랑해요 (saranghaeyo)",chinese:"你好 (nǐ hǎo)|谢谢 (xièxie)|再见 (zàijiàn)|是 (shì)|不 (bù)|请 (qǐng)|早上好 (zǎoshang hǎo)|我爱你 (wǒ ài nǐ)",russian:"Привет (privet)|Спасибо (spasibo)|До свидания (do svidaniya)|Да (da)|Нет (nyet)|Пожалуйста (pozhaluysta)|Доброе утро (dobroye utro)|Я тебя люблю (ya tebya lyublyu)",turkish:"Merhaba|Teşekkür ederim|Hoşça kal|Evet|Hayır|Lütfen|Günaydın|Seni seviyorum",hindi:"नमस्ते (namaste)|धन्यवाद (dhanyavaad)|अलविदा (alvida)|हाँ (haan)|नहीं (nahin)|कृपया (kripya)|सुप्रभात (suprabhat)|",dutch:"Hallo|Dank je|Tot ziens|Ja|Nee|Alsjeblieft|Goedemorgen|Ik hou van jou",swedish:"Hej|Tack|Hej då|Ja|Nej|Snälla|God morgon|Jag älskar dig",polish:"Cześć|Dziękuję|Do widzenia|Tak|Nie|Proszę|Dzień dobry|Kocham cię",swahili:"Jambo / Habari|Asante|Kwaheri|Ndiyo|Hapana|Tafadhali|Habari za asubuhi|Nakupenda",greek:"Γειά σου (yia sou)|Ευχαριστώ (efcharistó)|Αντίο (antío)|Ναι (ne)|Όχι (óchi)|Παρακαλώ (parakaló)|Καλημέρα (kaliméra)|Σ'αγαπώ (s'agapó)",hebrew:"שלום (shalom)|תודה (toda)|להתראות (lehitraot)|כן (ken)|לא (lo)|בבקשה (bevakasha)|בוקר טוב (boker tov)|",vietnamese:"Xin chào|Cảm ơn|Tạm biệt|Vâng|Không|Làm ơn|Chào buổi sáng|",latin:"Salve|Gratias tibi ago|Vale|Ita|Non|Quaeso|Bonum mane|Te amo",hawaiian:"Aloha|Mahalo|Aloha / A hui hou|ʻAe|ʻAʻole|ʻOluʻolu|Aloha kakahiaka|Aloha au iā ʻoe"};
+SAY.mandarin=SAY.chinese;const SAY_K=["hello","thank you","goodbye","yes","no","please","good morning","i love you"],SAY_A={hi:"hello",thanks:"thank you",bye:"goodbye"};
+const MEANS=Object.fromEntries(`lol=laughing out loud;lmao=laughing really hard (the A stands for a mild swear);rofl=rolling on the floor laughing;brb=be right back;gtg=got to go;g2g=got to go;ttyl=talk to you later;idk=I don't know;idc=I don't care;imo=in my opinion;imho=in my humble opinion;tbh=to be honest;ngl=not gonna lie;smh=shaking my head, when something is disappointing;fyi=for your information;btw=by the way;omw=on my way;omg=oh my god / oh my gosh;afk=away from keyboard;gg=good game;ggwp=good game, well played;glhf=good luck, have fun;irl=in real life;dm=direct message, a private message;pm=private message, or afternoon if it's about time;rn=right now;nvm=never mind;ikr=I know, right?;wbu=what about you?;hbu=how about you?;wyd=what are you doing?;hmu=hit me up, so message me;tldr=too long, didn't read. People use it for a short summary;faq=frequently asked questions;diy=do it yourself;rsvp=please reply. It comes from the French "répondez s'il vous plaît";asap=as soon as possible;eta=estimated time of arrival;bff=best friends forever;fomo=fear of missing out;yolo=you only live once;goat=greatest of all time;pov=point of view;npc=non-player character, a game character no person controls;pvp=player versus player;pve=player versus environment, so you fight the game instead of people;fps=frames per second, or first-person shooter;rpg=role-playing game;mmo=massively multiplayer online game;dlc=downloadable content, extra stuff for a game;op=overpowered, or "original poster" on forums;nerf=to make something in a game weaker;buff=to make something in a game stronger;noob=a beginner, usually said to tease;sus=suspicious;rizz=charm, being good at talking to people. It comes from "charisma";cap=a lie. "No cap" means "no lie";bet=okay, sounds good;mid=not good, not bad, just average;slay=to do something really well;w=a win;l=a loss;ratio=when a reply gets more likes than the post it answers;bussin=really tasty;drip=cool style or clothes;goated=the greatest of all time;lowkey=a little bit, or secretly;highkey=very much, openly;simp=someone who does way too much to get another person's attention;stan=a super big fan;yeet=to throw something hard;ship=to want two people or characters to be together;glow up=a big change for the better;main character=someone acting like life is a movie about them;touch grass=go outside and take a break from the internet;nasa=National Aeronautics and Space Administration;fbi=Federal Bureau of Investigation;cia=Central Intelligence Agency;un=United Nations;eu=European Union;nato=North Atlantic Treaty Organization;who=World Health Organization;unicef=United Nations Children's Fund (it was first called the International Children's Emergency Fund);unesco=United Nations Educational, Scientific and Cultural Organization;cdc=Centers for Disease Control and Prevention;nba=National Basketball Association;nfl=National Football League;nhl=National Hockey League;mlb=Major League Baseball;fifa=Fédération Internationale de Football Association, the group that runs world soccer;uefa=Union of European Football Associations;cpu=central processing unit, the main chip of a computer;gpu=graphics processing unit, the chip that draws images and games;ram=random access memory, the computer's short-term memory;rom=read-only memory;ssd=solid-state drive, fast storage with no moving parts;hdd=hard disk drive;usb=Universal Serial Bus;hdmi=High-Definition Multimedia Interface;html=HyperText Markup Language, what web pages are made of;css=Cascading Style Sheets, what makes web pages look good;http=HyperText Transfer Protocol;https=HyperText Transfer Protocol Secure;url=Uniform Resource Locator, a web address;wifi=nothing, actually! It's just a brand name, not short for "wireless fidelity";vpn=virtual private network;api=application programming interface, a way for programs to talk to each other;sql=Structured Query Language, for working with databases;pdf=Portable Document Format;gif=Graphics Interchange Format;jpeg=Joint Photographic Experts Group;png=Portable Network Graphics;led=light-emitting diode;lcd=liquid crystal display;gps=Global Positioning System;dna=deoxyribonucleic acid, the instructions inside living cells;rna=ribonucleic acid;atm=automated teller machine, or "at the moment" in texts;ceo=chief executive officer, the boss of a company;pin=personal identification number;zip=Zone Improvement Plan, in ZIP code;scuba=self-contained underwater breathing apparatus;laser=light amplification by stimulated emission of radiation;radar=radio detection and ranging;sonar=sound navigation and ranging;stem=science, technology, engineering and math;ufo=unidentified flying object;agi=artificial general intelligence, an AI that could do any thinking job a person can;ai=artificial intelligence;llm=large language model, the kind of AI I am;gpt=generative pre-trained transformer;pemdas=parentheses, exponents, multiplication and division, addition and subtraction. Do multiplication and division together from left to right, and the same for adding and subtracting;roygbiv=red, orange, yellow, green, blue, indigo, violet, the rainbow colors;bc=before Christ;ad=Anno Domini, Latin for "in the year of the Lord";bce=before common era;am=ante meridiem, Latin for "before midday";etc=et cetera, Latin for "and the rest";eg=exempli gratia, Latin for "for example";ie=id est, Latin for "that is";rip=rest in peace;vip=very important person;mvp=most valuable player;tba=to be announced;tbd=to be decided;aka=also known as;ps=postscript, something added after the end of a letter;ps5=PlayStation 5;aoe=area of effect, an attack that hits a whole area;dps=damage per second;hp=hit points or health points;xp=experience points;mp=mana points or multiplayer`.split(";").map(x=>[x.slice(0,x.indexOf("=")),x.slice(x.indexOf("=")+1)]));
+const BABY={cat:"kitten",dog:"puppy",cow:"calf",horse:"foal",sheep:"lamb",goat:"kid",pig:"piglet",chicken:"chick",duck:"duckling",goose:"gosling",swan:"cygnet",kangaroo:"joey",koala:"joey",bear:"cub",lion:"cub",tiger:"cub",wolf:"pup",fox:"kit or cub",rabbit:"kit (or kitten)",deer:"fawn",elephant:"calf",whale:"calf",dolphin:"calf",shark:"pup",seal:"pup",frog:"tadpole",butterfly:"caterpillar",eagle:"eaglet",owl:"owlet",spider:"spiderling",fish:"fry",giraffe:"calf",hippo:"calf",rhino:"calf",camel:"calf",penguin:"chick",turtle:"hatchling",snake:"snakelet or hatchling",llama:"cria",alpaca:"cria",hedgehog:"hoglet",otter:"pup",bat:"pup",platypus:"puggle",monkey:"infant",turkey:"poult",pigeon:"squab",moose:"calf",zebra:"foal",donkey:"foal"};
+const GROUP={lions:"pride",wolves:"pack",fish:"school",crows:"murder",owls:"parliament",flamingos:"flamboyance",cows:"herd",elephants:"herd",bees:"swarm",ants:"colony",penguins:"colony, or a waddle on land",dolphins:"pod",whales:"pod",geese:"gaggle, or a skein in flight",sheep:"flock",birds:"flock",cats:"clowder",kittens:"litter",puppies:"litter",dogs:"pack",tigers:"streak or ambush",cheetahs:"coalition",leopards:"leap",giraffes:"tower",zebras:"dazzle",hippos:"bloat",rhinos:"crash",crocodiles:"bask",jellyfish:"bloom or smack",monkeys:"troop",gorillas:"troop or band",parrots:"pandemonium",ravens:"unkindness",foxes:"skulk or leash",bears:"sloth or sleuth",kangaroos:"mob",meerkats:"mob",frogs:"army",hedgehogs:"array or prickle",porcupines:"prickle",sharks:"shiver",sloths:"bed",squirrels:"scurry or dray",turkeys:"rafter",turtles:"bale",otters:"raft in the water, or a romp on land",pandas:"embarrassment",peacocks:"ostentation",eagles:"convocation",hyenas:"cackle",camels:"caravan or herd",swans:"bevy, or a wedge in flight",butterflies:"kaleidoscope",octopuses:"consortium",ferrets:"business",lemurs:"conspiracy",buffalo:"herd or obstinacy"};
+const OPP=Object.fromEntries("hot cold,big small,large small,tall short,long short,fast slow,happy sad,good bad,up down,left right,in out,day night,light dark,old new,young old,hard soft,easy difficult,rich poor,strong weak,wet dry,full empty,open closed,loud quiet,early late,first last,high low,near far,thick thin,wide narrow,clean dirty,heavy light,love hate,win lose,begin end,start stop,push pull,buy sell,give take,true false,right wrong,brave cowardly,generous selfish,polite rude,ancient modern,beautiful ugly,smooth rough,sharp dull,sweet bitter,cheap expensive,always never,above below,inside outside,front back,north south,east west,success failure,friend enemy,remember forget,create destroy,increase decrease,expand contract,accept reject,arrive depart,victory defeat,maximum minimum,positive negative,visible invisible,possible impossible,safe dangerous,simple complicated,calm anxious,optimistic pessimistic,transparent opaque,shallow deep,noisy quiet,lazy hardworking,boring exciting,awake asleep,dead alive,guilty innocent,humble arrogant,abundant scarce,temporary permanent,artificial natural,horizontal vertical,cold hot,small big,short tall,slow fast,sad happy,bad good,down up,night day,dark light,new old,soft hard,weak strong,dry wet,empty full,quiet loud,late early,last first,low high,far near,thin thick,dirty clean".split(",").map(x=>x.split(" ")));
+const MIXC={"blue+yellow":"green","red+yellow":"orange","blue+red":"purple","red+white":"pink","black+white":"gray","blue+white":"light blue","green+red":"brown","blue+orange":"brown","purple+yellow":"brown","blue+green":"teal (cyan)","orange+red":"red-orange","orange+yellow":"yellow-orange (amber)","green+yellow":"lime (yellow-green)","black+red":"dark red (maroon)","black+blue":"navy blue","pink+blue":"lavender","purple+red":"magenta","blue+purple":"indigo","green+white":"light green (mint)","purple+white":"lavender","orange+white":"peach","black+orange":"brown","black+yellow":"olive green"};
+const TZ={tokyo:"Asia/Tokyo",japan:"Asia/Tokyo",osaka:"Asia/Tokyo",london:"Europe/London",uk:"Europe/London",england:"Europe/London",paris:"Europe/Paris",france:"Europe/Paris",berlin:"Europe/Berlin",germany:"Europe/Berlin",madrid:"Europe/Madrid",spain:"Europe/Madrid",rome:"Europe/Rome",italy:"Europe/Rome",amsterdam:"Europe/Amsterdam",istanbul:"Europe/Istanbul",turkey:"Europe/Istanbul",moscow:"Europe/Moscow",dubai:"Asia/Dubai",uae:"Asia/Dubai","abu dhabi":"Asia/Dubai",riyadh:"Asia/Riyadh","saudi arabia":"Asia/Riyadh",mecca:"Asia/Riyadh",makkah:"Asia/Riyadh",baghdad:"Asia/Baghdad",iraq:"Asia/Baghdad",amman:"Asia/Amman",jordan:"Asia/Amman",beirut:"Asia/Beirut",lebanon:"Asia/Beirut",damascus:"Asia/Damascus",syria:"Asia/Damascus",cairo:"Africa/Cairo",egypt:"Africa/Cairo",jerusalem:"Asia/Jerusalem",gaza:"Asia/Gaza",kuwait:"Asia/Kuwait",qatar:"Asia/Qatar",doha:"Asia/Qatar",tehran:"Asia/Tehran",iran:"Asia/Tehran",karachi:"Asia/Karachi",pakistan:"Asia/Karachi",delhi:"Asia/Kolkata",mumbai:"Asia/Kolkata",india:"Asia/Kolkata",dhaka:"Asia/Dhaka",bangladesh:"Asia/Dhaka",bangkok:"Asia/Bangkok",thailand:"Asia/Bangkok",singapore:"Asia/Singapore",beijing:"Asia/Shanghai",shanghai:"Asia/Shanghai",china:"Asia/Shanghai","hong kong":"Asia/Hong_Kong",seoul:"Asia/Seoul",korea:"Asia/Seoul","south korea":"Asia/Seoul",manila:"Asia/Manila",philippines:"Asia/Manila",jakarta:"Asia/Jakarta",sydney:"Australia/Sydney",melbourne:"Australia/Melbourne",auckland:"Pacific/Auckland","new zealand":"Pacific/Auckland",hawaii:"Pacific/Honolulu",honolulu:"Pacific/Honolulu",alaska:"America/Anchorage","los angeles":"America/Los_Angeles",la:"America/Los_Angeles",california:"America/Los_Angeles",seattle:"America/Los_Angeles","las vegas":"America/Los_Angeles",vegas:"America/Los_Angeles","san francisco":"America/Los_Angeles",denver:"America/Denver",colorado:"America/Denver",phoenix:"America/Phoenix",arizona:"America/Phoenix",chicago:"America/Chicago",texas:"America/Chicago",dallas:"America/Chicago",houston:"America/Chicago",nebraska:"America/Chicago",omaha:"America/Chicago","new york":"America/New_York",nyc:"America/New_York",miami:"America/New_York",florida:"America/New_York",boston:"America/New_York",atlanta:"America/New_York",toronto:"America/Toronto",vancouver:"America/Vancouver","mexico city":"America/Mexico_City","sao paulo":"America/Sao_Paulo","rio de janeiro":"America/Sao_Paulo","buenos aires":"America/Argentina/Buenos_Aires",argentina:"America/Argentina/Buenos_Aires",lagos:"Africa/Lagos",nigeria:"Africa/Lagos",nairobi:"Africa/Nairobi",kenya:"Africa/Nairobi",casablanca:"Africa/Casablanca",morocco:"Africa/Casablanca","cape town":"Africa/Johannesburg","south africa":"Africa/Johannesburg",sweden:"Europe/Stockholm",athens:"Europe/Athens",greece:"Europe/Athens"};
+// question ~ answer. Questions are written without "the/a/an" and with "whats" for "what is"
+const FAQ=`(why|how come) (is|does) sky (is |look )?blue~Sunlight is made of all colors. When it hits the air, tiny gas molecules scatter **blue light** much more than red light, so blue comes at your eyes from everywhere in the sky. 💙 At sunset the light travels through more air, most of the blue is scattered away, and you see orange and red.
+why (is|are) grass green~Grass is full of **chlorophyll**, the stuff plants use to catch sunlight and make food. It soaks up red and blue light and bounces back green, so green is what you see. 🌱
+why (is|are) ocean (salty|blue)~**Salty:** rain slowly washes minerals off rocks into rivers, which carry them to the sea. Water evaporates but the salt stays behind. **Blue:** water soaks up red light more than blue, so deep water looks blue. 🌊
+why do leaves (change colou?r|fall|turn (red|orange|yellow))( in fall| in autumn)?~In fall, trees stop making green chlorophyll because there's less sunlight. The green fades, and the **yellow and orange** that were there all along show up. Some trees also make red. Then they drop their leaves to save water and energy for winter. 🍂
+how (do|are) (rainbows?|rainbow) (form|made|work|formed|form)~A rainbow happens when **sunlight goes into raindrops**. The light bends, bounces off the back of the drop and bends again on the way out. Each color bends a little differently, so white light spreads into red, orange, yellow, green, blue, indigo and violet. 🌈 To see one, keep the sun behind you.
+(whats|what are) (colou?rs of rainbow|rainbow colou?rs|colou?rs in rainbow)~Red, orange, yellow, green, blue, indigo and violet. Remember it as **ROY G. BIV**! 🌈
+how many colou?rs (are |does )?(there )?(in |of )?rainbow( have)?~We usually count **seven**: red, orange, yellow, green, blue, indigo and violet. 🌈
+how many planets( are)?( there)?( in (our )?solar system)?~There are **8 planets**: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus and Neptune. Pluto was moved to "dwarf planet" in 2006. 🪐
+(whats|what are|name|list) (all )?(8 |eight )?planets( in order)?( in solar system| of solar system)?~In order from the Sun:\\n\\n1. Mercury\\n2. Venus\\n3. Earth\\n4. Mars\\n5. Jupiter\\n6. Saturn\\n7. Uranus\\n8. Neptune\\n\\nEasy way to remember: **M**y **V**ery **E**xcited **M**other **J**ust **S**erved **U**s **N**achos! 🪐
+(whats|which planet is|which is) (biggest|largest) planet( in solar system)?~**Jupiter!** It's about 11 times as wide as Earth, and more than 1,300 Earths could fit inside it. 🪐
+(whats|which planet is|which is) smallest planet( in solar system)?~**Mercury.** It's only a bit bigger than our Moon.
+(whats|which planet is|which is) hottest planet( in solar system)?~**Venus**, at around 465 °C (870 °F). It's hotter than Mercury even though it's farther from the Sun, because its thick air traps heat like a blanket. 🔥
+(whats|which planet is|which is) coldest planet( in solar system)?~**Uranus** has the coldest temperature ever measured on a planet, about -224 °C (-371 °F). Neptune is colder on average. 🥶
+(which planet is )?(whats )?closest planet to (sun|earth)~Closest to the Sun is **Mercury**. **Venus** is the planet that comes closest to Earth. ☀️
+is pluto (planet|still planet|real planet)~Not officially. Since 2006 Pluto is called a **dwarf planet**, because it shares its path with lots of other icy objects. Plenty of people still love it as a planet! 💙
+why (isnt|is) pluto (not )?(planet|not planet)( anymore)?~To be a planet, it has to go around the Sun, be round, and **clear its path** of other big objects. Pluto does the first two but shares its area with many icy objects, so in 2006 it became a dwarf planet.
+how many moons does (earth|mars|venus|mercury) have~**Earth** has 1, **Mars** has 2 (Phobos and Deimos), and **Mercury** and **Venus** have none. And yes, I'm named after that Phobos! 😄
+how far (away )?(is|to) moon( from earth)?( away)?~About **384,400 km (238,900 miles)** on average. That's around 30 Earths lined up in a row! 🌙
+how far (away )?(is|to) sun( from earth)?( away)?~About **150 million km (93 million miles)**. Its light still gets here in only about 8 minutes. ☀️
+how (big|large) is (the )?sun~It's about **1.39 million km (865,000 miles)** across, around 109 Earths side by side. About 1.3 million Earths could fit inside. ☀️
+how (hot|warm) is sun~The surface is about **5,500 °C (10,000 °F)**, and the center is around **15 million °C (27 million °F)**. 🔥
+how old is (sun|earth|universe|solar system|moon)~The **universe** is about 13.8 billion years old. The **Sun, Earth and Moon** are about 4.5 to 4.6 billion years old. 🌍
+how (big|wide|large) is earth~Earth is about **12,742 km (7,918 miles)** wide and about **40,075 km (24,901 miles)** around the middle. 🌍
+is sun (a )?(star|planet)~It's a **star**! It just looks bigger than the others because it's so much closer to us. ☀️
+is earth flat~Nope, Earth is a ball that's slightly squashed at the poles. We know from photos from space, ships disappearing bottom first over the horizon, time zones, and its round shadow on the Moon. 🌍
+(whats|how fast is) speed of light|how fast (is|does) light( travel| go)?~**299,792,458 meters per second**, about 300,000 km (186,000 miles) every second. That's 7 times around the Earth in one second! ⚡
+(whats|how fast is) speed of sound|how fast (is|does) sound( travel| go)?~About **343 meters per second** in air at 20 °C, which is around 1,235 km/h (767 mph). It's over 4 times faster in water. 🔊
+(whats )?(boiling point of water|what temperature does water boil( at)?|when does water boil)~Water boils at **100 °C (212 °F)** at sea level. High up in the mountains it boils at a lower temperature.
+(whats )?(freezing point of water|what temperature does water freeze( at)?|when does water freeze)~Water freezes at **0 °C (32 °F)**. ❄️
+whats (chemical )?formula (for|of) water|whats h2o~**H₂O**: two hydrogen atoms and one oxygen atom. That's water! 💧
+whats co2~**Carbon dioxide**: one carbon atom and two oxygen atoms. We breathe it out, plants take it in, and burning fuel makes a lot of it.
+how many bones( are)?( there)?( do)?( (we|humans|i|you|adults) have)?( in (human|our|adult) body)?( in body)?~An adult has **206 bones**. Babies are born with around 300, and some join together as they grow. 🦴
+how many muscles( are)?( there)?( do)?( (we|humans|i) have)?( in (human|our) body)?~More than **600**. The biggest is the gluteus maximus, the one you sit on! 💪
+how many teeth( do)?( (humans|adults|we|people|kids|children) have)?~Adults have **32** including wisdom teeth. Kids have **20** baby teeth. 🦷
+(whats )?(biggest|largest) organ( in| of)?( human| our)?( body)?~Your **skin**! Inside your body, the biggest is the liver.
+(whats )?smallest bone( in)?( human| our)?( body)?~The **stapes** in your ear, only about 3 mm long. 👂
+(whats )?(biggest|longest|strongest) bone( in)?( human| our)?( body)?~The **femur**, your thigh bone. It's the longest and strongest. 🦴
+how many (senses|senses do we have|senses do humans have)( are there)?~The famous five are **sight, hearing, smell, taste and touch**. Scientists also count more, like balance and knowing where your body parts are.
+how many hearts does octopus have~**Three!** Two pump blood through the gills and one pumps it to the rest of the body. 🐙
+how many (legs|eyes) does spider have~**8 legs**, and most spiders also have **8 eyes**. 🕷️
+how many legs does (insect|ant|bee|fly|butterfly) have~**Six**, like all insects. 🐜
+how many legs does (lobster|crab) have~**Ten**, counting the claws. 🦀
+(whats )?(biggest|largest) animal( in world| on earth| ever)?~The **blue whale**, up to about 30 meters (100 feet) long. It's the biggest animal known to have ever lived, even counting dinosaurs. 🐋
+(whats )?(biggest|largest) land animal~The **African bush elephant**. A big male can weigh over 6,000 kg (13,000 pounds). 🐘
+(whats )?tallest animal( in world| on earth)?~The **giraffe**, up to about 5.5 meters (18 feet). 🦒
+(whats )?fastest (land )?animal( in world| on earth| on land)?~On land, the **cheetah**, at around 100 km/h (60+ mph) in short bursts. Overall, the **peregrine falcon**, diving at over 320 km/h (200 mph). 🐆
+(whats )?slowest animal( in world| on earth)?~The **three-toed sloth** is the slowest mammal. Snails and sea stars are even slower. 🦥
+(whats )?(biggest|largest) (fish|shark)( in world)?~The **whale shark**, which can grow over 12 meters (40 feet). It eats tiny plankton. 🦈
+(whats )?(biggest|largest) bird( in world)?~The **ostrich**, up to about 2.7 meters (9 feet) tall. It can't fly but it can really run. 
+(whats )?smallest bird( in world)?~The **bee hummingbird** from Cuba, only about 5 to 6 cm long. 🐦
+(whats )?(biggest|largest) dinosaur~One of the biggest was **Argentinosaurus**, a long-necked plant eater maybe 30 to 35 meters long. We only have some of its bones, so its size is an estimate. 🦕
+how did dinosaurs (die|go extinct|die out)|what killed dinosaurs~About **66 million years ago** a huge asteroid hit near what's now Mexico. Dust and smoke blocked the Sun, plants died, and most dinosaurs starved. Birds are the ones that made it! 🦖
+are birds dinosaurs~Yes! Scientists say birds are **living dinosaurs**, related to the group that includes T. rex. 🐦🦖
+is (whale|dolphin) (fish|mammal)~It's a **mammal**. It breathes air, is warm-blooded and feeds milk to its babies. 🐬
+is tomato fruit or vegetable|is tomato (fruit|vegetable)~In science it's a **fruit**, because it grows from a flower and has seeds. In the kitchen we treat it like a vegetable. 🍅
+is (pumpkin|cucumber|avocado) (fruit|vegetable|fruit or vegetable)~It's a **fruit** in science, because it has seeds inside and grows from a flower.
+do fish sleep~They rest! Most fish have no eyelids, so they just float still or hide with their eyes open. 🐟
+do penguins (fly|have knees)~Penguins can't fly, but they "fly" underwater with their flippers. And yes, they do have knees, hidden under the feathers! 🐧
+(can|do) (cats|dogs) see (colou?r|in dark|colou?rs)~**Cats** see really well in the dark and see fewer colors than us. **Dogs** aren't totally color blind: they see blues and yellows, but red looks dull to them. 🐱🐶
+(whats )?(tallest|highest|biggest) mountain( in world| on earth)?~**Mount Everest**, about 8,849 meters (29,032 feet) above sea level. 🏔️ Measured from its base under the sea, Mauna Kea in Hawaii is even taller.
+(whats )?(longest|biggest) river( in world| on earth)?~The **Nile** in Africa is usually called the longest, about 6,650 km (4,130 miles). The **Amazon** is very close and carries far more water. 
+(whats )?(biggest|largest) ocean( in world| on earth)?~The **Pacific Ocean**. It's bigger than all the land on Earth put together! 🌊
+(whats )?smallest ocean( in world)?~The **Arctic Ocean**. 🧊
+(whats )?deepest (part|place|point)( of| in)?( ocean| sea| world| earth)?~The **Challenger Deep** in the Mariana Trench, almost 11 km (nearly 7 miles) down. Mount Everest would fit inside! 🌊
+how many oceans( are there)?( in world)?~**Five**: Pacific, Atlantic, Indian, Southern and Arctic. 🌊
+(whats|what are|name|list) (5 |five )?oceans~The five oceans are the **Pacific, Atlantic, Indian, Southern and Arctic**. 🌊
+how many continents( are there)?( in world)?~**Seven**: Asia, Africa, North America, South America, Antarctica, Europe and Australia. 🌍
+(whats|what are|name|list) (7 |seven )?continents~Asia, Africa, North America, South America, Antarctica, Europe and Australia. That's from biggest to smallest! 🌍
+(whats )?(biggest|largest) continent~**Asia**, by both size and number of people. 🌏
+(whats )?smallest continent~**Australia**. 🦘
+(whats )?(biggest|largest) country( in world)?( by (area|size|land))?~**Russia** is the biggest by land, almost twice the size of Canada, which is second. 🌍
+(whats )?smallest country( in world)?~**Vatican City**, inside Rome. It's only about half a square kilometer. ⛪
+(whats )?(biggest|largest) desert( in world)?~**Antarctica**, because a desert is just a place with very little rain or snow. The biggest hot desert is the **Sahara**. 🏜️
+(whats )?(biggest|largest) island( in world)?~**Greenland**. Australia is bigger, but it counts as a continent.
+(whats )?longest wall( in world)?|how long is great wall( of china)?~The **Great Wall of China**. Counting every part ever built, it's about 21,000 km (13,000 miles).
+can you see great wall( of china)? from space~Not with just your eyes from the Moon, that's a myth. Even from low orbit it's really hard to spot, because it's long but narrow.
+how many states( are there)?( in (usa|us|america|united states))?|how many states does (usa|us|america|united states) have~**50 states.** Washington, D.C. isn't one of them. 🇺🇸
+(whats )?(biggest|largest) state( in (usa|us|america|united states))?~**Alaska**, more than twice as big as Texas. 🏔️
+(whats )?smallest state( in (usa|us|america|united states))?~**Rhode Island**. 
+how many (days|weeks|hours) (are )?(there )?in (a )?year~A normal year has **365 days**, a leap year has 366. That's 52 weeks and 1 day, or 8,760 hours.
+how many (seconds|minutes|hours) (are )?(there )?in (a )?day~**24 hours = 1,440 minutes = 86,400 seconds.** ⏰
+how many seconds (are )?(there )?in (an )?hour~**3,600 seconds.**
+how many days (are )?(there )?in (january|march|may|july|august|october|december)~**31 days.** 🗓️
+how many days (are )?(there )?in (april|june|september|november)~**30 days.** 🗓️
+how many days (are )?(there )?in february~**28 days**, or 29 in a leap year. 🗓️
+when is (next )?leap year|when is next leap year~The next leap year is **2028**. They come every 4 years, and years ending in 00 only count if 400 divides into them.
+why do we have leap years~Earth takes about **365.24 days** to go around the Sun. That extra quarter day adds up, so every 4 years we add February 29 to catch up. 🗓️
+how many (letters|vowels) (are )?(there )?in (english )?alphabet~**26 letters**: 5 vowels (A, E, I, O, U) and 21 consonants. Y sometimes acts like a vowel.
+whats alphabet|say alphabet~A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 🔤
+whats pi|what are digits of pi~**Pi (π) is about 3.14159265358979.** It's the distance around any circle divided by the distance across it, and its digits go on forever without repeating. 🥧
+whats golden ratio~About **1.618**. Two lengths are in the golden ratio when the big one divided by the small one equals the whole divided by the big one.
+whats prime number|what are prime numbers~A prime number can only be divided evenly by **1 and itself**, like 2, 3, 5, 7, 11 and 13. 1 isn't prime, and 2 is the only even one.
+is (0|zero) (even|odd|even or odd)( number)?~Zero is **even**, because it divides by 2 with nothing left over.
+is (1|one) prime( number)?~No. A prime needs exactly two different divisors, and 1 only has one.
+(whats )?pythagorean theorem|whats pythagoras theorem~In a triangle with a right angle: **a² + b² = c²**, where c is the longest side. For example, 3² + 4² = 9 + 16 = 25, so c = 5. 📐
+(whats |how do (you|i) find )?area of circle( formula)?~**Area = π × r²**, where r is the radius (half the width). A circle with radius 3 has an area of about 28.27. ⭕
+(whats |how do (you|i) find )?circumference( of circle)?( formula)?~**Circumference = 2 × π × r**, or π times the diameter. ⭕
+(whats |how do (you|i) find )?area of triangle( formula)?~**Area = base × height ÷ 2.** With base 6 and height 4, that's 12. 📐
+(whats |how do (you|i) find )?area of (rectangle|square)( formula)?~**Area = length × width.** For a square, that's the side times itself.
+(whats )?volume of (sphere|ball)( formula)?~**Volume = 4/3 × π × r³.** ⚽
+(whats )?volume of (cube|box|rectangular prism)( formula)?~**Volume = length × width × height.** For a cube, that's the side × side × side. 📦
+(whats )?volume of cylinder( formula)?~**Volume = π × r² × height.** 🥫
+(whats )?quadratic formula~For ax² + bx + c = 0:\\n\\n**x = (−b ± √(b² − 4ac)) ÷ 2a** 📐
+how many degrees (are )?(there )?in (a )?(circle|triangle|square)~A **circle** has 360°, the angles of a **triangle** add up to 180°, and a **square** to 360°. 📐
+how many sides does (triangle|square|pentagon|hexagon|heptagon|octagon|nonagon|decagon) have~Triangle 3, square 4, pentagon 5, hexagon 6, heptagon 7, octagon 8, nonagon 9, decagon 10. 🔷
+whats (4|four|7|5) sided shape( called)?~**3** sides: triangle. **4**: quadrilateral. **5**: pentagon. **6**: hexagon. **7**: heptagon. **8**: octagon.
+how many zeros (are )?(there )?in (a )?(million|billion|trillion)~**Million** has 6 zeros, **billion** has 9, **trillion** has 12. 
+whats (bigger|biggest) number|whats biggest number( in world)?~There's no biggest number, you can always add 1! Some famous giants are a **googol** (1 with 100 zeros) and a **googolplex** (1 with a googol zeros). 🤯
+whats googol~A **1 with 100 zeros** after it. Google's name is a play on it!
+whats infinity~Infinity means **going on without end**. It isn't a normal number, it's an idea: no matter how high you count, there's always more. ♾️
+whats photosynthesis|how does photosynthesis work~It's how plants make their own food! 🌱 They take in **sunlight, water and carbon dioxide** and turn them into **sugar** for energy, plus **oxygen**, which they let out. It happens in tiny green parts of the leaf called chloroplasts.\\n\\n6CO₂ + 6H₂O + light → C₆H₁₂O₆ + 6O₂
+whats gravity|how does gravity work~Gravity is the **pull between things that have mass**. Bigger mass, stronger pull; farther away, weaker pull. It keeps you on the ground and the Moon going around Earth. 🍎 Einstein showed it's really mass bending space and time, a bit like a bowling ball on a trampoline.
+whats (an )?atom|what are atoms( made of)?~Atoms are the **tiny building blocks of everything**. In the middle is a nucleus of protons and neutrons, and electrons move around it. They're so small that millions fit across a human hair. ⚛️
+whats (a )?black hole|what are black holes|how do black holes (form|work)~A black hole is a place where gravity is so strong that **not even light can escape**. ⚫ Many form when a giant star runs out of fuel and collapses. The edge you can't come back from is called the event horizon.
+whats (a )?(cell|cells)( in biology)?|what are cells~Cells are the **smallest living parts** of every plant, animal and person. Some living things are just one cell. You have trillions of them! 🔬
+whats powerhouse of (the )?cell|what does mitochondria do|whats mitochondria~The **mitochondria is the powerhouse of the cell**! It turns food and oxygen into energy (called ATP) that the cell can use. 🔋
+whats dna|what is dna~DNA is the **instruction book inside your cells**. It's shaped like a twisted ladder (a double helix) and tells your body how to grow and work. You get half from your mom and half from your dad. 🧬
+whats evolution|how does evolution work~Living things **change over many generations**. Small differences appear by chance, the ones that help survival get passed on more often, and over a very long time new species can form. That's natural selection, explained by Charles Darwin. 🦎
+whats water cycle|how does water cycle work~1. **Evaporation:** the Sun turns water into vapor.\\n2. **Condensation:** the vapor cools into clouds.\\n3. **Precipitation:** it falls as rain or snow.\\n4. **Collection:** it runs into rivers, lakes and the ground, and it starts over. 💧
+what are (3|three|4|four)?( )?(states of matter|types of matter)|what are states of matter~**Solid, liquid and gas**, plus a fourth, **plasma**, which is what stars and lightning are made of. 🧊💧💨
+what are (3|three) (types|kinds) of rocks?~**Igneous** (cooled lava or magma), **sedimentary** (layers pressed together) and **metamorphic** (changed by heat and pressure). 🪨
+how do volcanoes (erupt|work|form)|why do volcanoes erupt~Hot melted rock (magma) rises from deep inside Earth because it's lighter than the rock around it. Gas bubbles build up pressure like in a shaken soda, until it **bursts out as lava, ash and gas**. 🌋
+(what causes|how do|why do) earthquakes?( happen| work| occur)?~Earth's surface is made of giant plates that slowly move. They get stuck against each other, pressure builds up, and when they **suddenly slip**, the ground shakes. 🌍
+(what causes|how does|why does) (lightning|thunder|thunder and lightning)( happen| form| work)?~Ice and water bumping inside a storm cloud build up electric charge. When there's enough, it jumps as **lightning**. ⚡ That heats the air so fast it explodes outward, and that boom is **thunder**. Count the seconds between them: 5 seconds is about 1 mile away.
+(what causes|how do|why are there) tides?( happen| work)?~Mostly the **Moon's gravity** pulling on the ocean. It makes a bulge of water on both sides of Earth, and as Earth spins, coasts move through high and low tide about twice a day. 🌊🌙
+(why do we have|what causes|how do) seasons?( happen| work)?~Earth is **tilted** by about 23.5°. When your half leans toward the Sun, you get stronger light and longer days: summer. When it leans away, it's winter. It's not about being closer to the Sun! ☀️❄️
+why (do|does) (moon|the moon) change shape|what are (moon phases|phases of moon)~The Moon doesn't change, we just see different amounts of its sunlit side as it goes around us. New moon, crescent, first quarter, gibbous, **full moon**, then back again, about every 29.5 days. 🌙
+whats (solar eclipse|lunar eclipse|eclipse)~**Solar eclipse:** the Moon moves in front of the Sun. **Lunar eclipse:** Earth's shadow falls on the Moon. Never look at a solar eclipse without real eclipse glasses! 🌑
+how do (planes|airplanes) (fly|work|stay up)~Four forces: **thrust** from the engines pushes it forward, and air moving around the wings makes **lift** that pushes it up. Lift fights weight, and thrust fights drag. ✈️
+how do magnets work~In a magnet, tiny magnetic bits inside the atoms all **line up the same way**, so together they make a pull. Opposite poles attract, same poles push apart. 🧲
+how does (the )?internet work~When you open a page, your device sends a request split into little **packets** through your router, cables and other networks to a computer called a **server**. It sends packets back, and your browser puts the page together, usually in under a second. 🌐
+how (do|does) computers? work~A computer follows simple instructions super fast. The **CPU** does the thinking, **RAM** holds what it's working on, **storage** keeps your files, and it's all done with 1s and 0s. 💻
+why do we (yawn|hiccup|dream|sneeze)~**Yawning:** maybe to cool or wake up the brain, scientists aren't sure. **Hiccups:** your breathing muscle twitches. **Dreams:** probably help the brain sort memories and feelings. **Sneezing:** cleans out your nose. 🤧
+why do cats purr~Mostly because they're **happy and relaxed**, but cats also purr when they're scared or hurt, to calm themselves. 🐱
+why do dogs wag (their )?tails?~To **show feelings**. A loose, big wag usually means happy. A stiff, high, slow one can be a warning. 🐶
+why do (onions|onion) make (you|me|us) cry~Cutting an onion lets out a gas that reaches your eyes and makes them sting, so they make tears to wash it away. A sharp knife and a cold onion help! 🧅
+why is water wet|is water wet~Fun argument! Water makes **other things** wet. If wet means "covered in liquid", some say water itself isn't wet, and others say each bit of water is touching more water, so it is. 💧
+which came first (the )?(chicken or (the )?egg|egg or (the )?chicken)|what came first (the )?(chicken or (the )?egg|egg or (the )?chicken)~The **egg**! Animals laid eggs hundreds of millions of years before chickens existed. And the first real chicken hatched from an egg laid by a bird that was almost a chicken. 🐔🥚
+who invented (the )?(light ?bulb|lightbulb)~**Thomas Edison** made the first practical one in 1879, but others like **Joseph Swan** and Humphry Davy had made electric lights before him. 💡
+who invented (the )?(telephone|phone)~**Alexander Graham Bell** got the patent in 1876. Others, like Antonio Meucci and Elisha Gray, were working on it too. 📞
+who invented (the )?(airplane|plane|first plane)~The **Wright brothers**, Orville and Wilbur. Their first powered flight was on December 17, 1903, and lasted 12 seconds. ✈️
+who invented (the )?(internet|world wide web|web)~The **internet** was built by many people, with Vint Cerf and Bob Kahn designing its rules in the 1970s. **Tim Berners-Lee** invented the World Wide Web in 1989. 🌐
+who invented (the )?computer~**Charles Babbage** designed the first one in the 1830s, and **Ada Lovelace** wrote what's often called the first program. Alan Turing laid out the ideas for modern computers in 1936. 💻
+who invented (the )?(printing press|car|telescope|electricity|basketball|algebra|zero|paper)~**Printing press:** Johannes Gutenberg, around 1440. **Car with an engine:** Karl Benz, 1885. **Telescope:** first patent try by Hans Lippershey, 1608. **Basketball:** James Naismith, 1891. **Algebra:** al-Khwarizmi, around 820. **Paper:** ancient China. Electricity wasn't invented, it was discovered bit by bit. 💡
+who (made|created|invented) (minecraft|roblox|fortnite|pokemon|mario|tetris|sonic|among us)~**Minecraft:** Markus "Notch" Persson and Mojang. **Roblox:** David Baszucki and Erik Cassel. **Fortnite:** Epic Games. **Pokémon:** Satoshi Tajiri. **Mario:** Shigeru Miyamoto at Nintendo. **Tetris:** Alexey Pajitnov. **Among Us:** Innersloth. 🎮
+when (did|was) (minecraft|roblox|fortnite)( come out| released| made| created)?~**Roblox** came out in 2006, **Minecraft** had its full release in 2011 (first public version in 2009), and **Fortnite** in 2017. 🎮
+who (was|is) (the )?first (person|man|human) on (the )?moon|who (walked|landed) on moon first~**Neil Armstrong**, on July 20, 1969, with Apollo 11. Buzz Aldrin joined him about 20 minutes later. 🌙
+who (was|is) (the )?first (person|man|human) in space~**Yuri Gagarin** from the Soviet Union, on April 12, 1961. 🚀 The first woman was **Valentina Tereshkova** in 1963.
+who (was|is) (the )?first president( of (usa|us|america|united states|the united states))?~**George Washington**, from 1789 to 1797. 🇺🇸
+when did (ww1|world war 1|world war one|wwi)( start| end| happen| start and end| begin)?~**World War I** went from July 28, 1914 to November 11, 1918.
+when did (ww2|world war 2|world war two|wwii)( start| end| happen| start and end| begin)?~**World War II** went from September 1, 1939 to September 2, 1945.
+when (did|was) (titanic)( sink| sank)?~The Titanic hit an iceberg on April 14, 1912, and sank early on **April 15, 1912**. 🚢
+when (was|did) (declaration of independence)( signed| written| happen)?~It was adopted on **July 4, 1776**. Most people signed it on August 2, 1776. 🇺🇸
+who wrote (romeo and juliet|hamlet|macbeth)~**William Shakespeare**, around the 1590s and early 1600s. 🎭
+who wrote (harry potter|the hobbit|hobbit|lord of rings|percy jackson|diary of wimpy kid|charlie and chocolate factory|matilda|wonder)~**Harry Potter:** J. K. Rowling. **The Hobbit / Lord of the Rings:** J. R. R. Tolkien. **Percy Jackson:** Rick Riordan. **Diary of a Wimpy Kid:** Jeff Kinney. **Charlie and the Chocolate Factory / Matilda:** Roald Dahl. **Wonder:** R. J. Palacio. 📚
+who painted (mona lisa|starry night)~**Mona Lisa:** Leonardo da Vinci, in the early 1500s. **The Starry Night:** Vincent van Gogh, in 1889. 🎨
+where is (mona lisa|eiffel tower|big ben|taj mahal|colosseum|statue of liberty|great pyramid|pyramids|machu picchu|petra|burj khalifa)~**Mona Lisa:** the Louvre, Paris. **Eiffel Tower:** Paris. **Big Ben:** London. **Taj Mahal:** Agra, India. **Colosseum:** Rome. **Statue of Liberty:** New York. **Great Pyramids:** Giza, Egypt. **Machu Picchu:** Peru. **Petra:** Jordan. **Burj Khalifa:** Dubai. 🗺️
+how tall is eiffel tower~About **330 meters (1,083 feet)** with its antennas. 🗼
+how tall is (mount )?everest~About **8,849 meters (29,032 feet)**. 🏔️
+how tall is burj khalifa|(whats )?tallest building( in world)?~The **Burj Khalifa** in Dubai is **828 meters (2,717 feet)** tall, the tallest finished building as far as I know. 🏙️
+what are (3|three) primary colou?rs|whats primary colou?rs|what are primary colou?rs~For paint: **red, yellow and blue**. For screens and light: **red, green and blue** (RGB). 🎨
+what are (3|three)? ?secondary colou?rs~For paint: **green** (blue + yellow), **orange** (red + yellow) and **purple** (red + blue). 🎨
+whats (a )?noun|whats noun~A noun is a **person, place, thing or idea**, like "teacher", "Paris", "book" or "happiness". ✏️
+whats (a )?(verb|action word)~A verb is an **action or a state of being**, like "run", "think", "is" or "have". ✏️
+whats (an )?adjective~An adjective **describes a noun**, like "blue", "tiny" or "funny". In "a funny cat", funny is the adjective. ✏️
+whats (an )?adverb~An adverb **describes a verb, adjective or another adverb**, often telling how, when or where: "quickly", "very", "yesterday". ✏️
+whats (a )?pronoun~A pronoun **takes the place of a noun**, like he, she, it, they, we or you. ✏️
+whats (a )?(metaphor|simile)|whats difference between (metaphor and simile|simile and metaphor)~A **simile** compares using "like" or "as": "fast as lightning". A **metaphor** says it is the thing: "he's lightning on the field". ✏️
+whats (a )?(synonym|antonym|homophone)~**Synonym:** means the same (big, large). **Antonym:** means the opposite (big, small). **Homophone:** sounds the same but means something else (sea, see). ✏️
+whats onomatopoeia~A word that **sounds like what it means**: boom, buzz, splash, meow. 💥
+whats alliteration~When words close together **start with the same sound**: "Peter Piper picked a peck of pickled peppers." ✏️
+whats difference between (your and youre|youre and your)~**Your** = belongs to you ("your dog"). **You're** = you are ("you're awesome"). If "you are" fits, use you're. ✏️
+whats difference between (there their and theyre|their there and theyre|there and their)~**There** = a place. **Their** = belongs to them. **They're** = they are. "They're putting their bags over there." ✏️
+whats difference between (its and its|its and it is)~**Its** = belongs to it ("the cat licked its paw"). **It's** = it is or it has. ✏️
+whats difference between (affect and effect|effect and affect)~**Affect** is usually the verb: rain affects the game. **Effect** is usually the noun: the effect was huge. ✏️
+whats difference between (then and than|than and then)~**Than** compares: bigger than me. **Then** is about time: eat, then play. ✏️
+how (do|can) (i|you) make (a )?paper airplane~1. Fold the paper in half the long way and open it.\\n2. Fold the two top corners to the middle line.\\n3. Fold those new edges to the middle again.\\n4. Fold it in half along the first crease.\\n5. Fold each side down to make wings.\\n6. Hold it underneath and throw gently! ✈️
+how (do|can) (i|you) solve (a )?rubiks cube~The beginner way: 1) make a white cross, 2) finish the white corners, 3) fill the middle layer, 4) make a yellow cross on top, 5) finish the yellow face, 6) put the last corners and edges in place. 🧊 Want me to walk you through step 1?
+how (do|can) (i|you) tie (my |your )?(shoes|shoelaces|shoe laces)~1. Cross the laces and pull one under the other.\\n2. Make a loop with one lace.\\n3. Wrap the other lace around the loop.\\n4. Push it through the hole and pull both loops tight. 👟
+how long should (i|you) (boil|cook) (an )?eggs?|how long to boil (an )?eggs?~After the water boils: **6 to 7 minutes** for a soft, jammy yolk and **10 to 12 minutes** for hard-boiled. Then put them in cold water. Careful with the hot water! 🥚
+how (do|can) (i|you) get better at (math|reading|drawing|coding|typing|chess)~Short practice **every day** beats one long session. Do things that are a little hard, look closely at your mistakes, and explain what you learned to someone else. 15 minutes a day adds up super fast. 💪 Tell me your level and I'll make you a plan.
+how (much|many hours of|long should i|many hours should i|much should i) sleep( do i need| should i get| should kids get| do kids need)?~Doctors who study sleep suggest about **9 to 12 hours** for ages 6 to 12, **8 to 10** for teens, and **7 or more** for adults. 😴
+who (is|was) (albert )?einstein|whos (albert )?einstein~**Albert Einstein** (1879 to 1955) was a physicist born in Germany. He came up with the theory of relativity and the famous **E = mc²**, and won the Nobel Prize in 1921 for explaining the photoelectric effect. 🧠
+who (is|was) (isaac )?newton|whos (isaac )?newton~**Isaac Newton** (1643 to 1727) was an English scientist who worked out the laws of motion and gravity, and helped invent calculus. 🍎
+what are newtons (3|three)? ?laws( of motion)?~1. Things keep doing what they're doing unless a force acts on them.\\n2. **Force = mass × acceleration.**\\n3. Every action has an equal and opposite reaction. 🚀
+what does e ?mc2 mean|whats e ?mc2|what does e mc mean~**Energy = mass × the speed of light squared.** A tiny bit of matter holds a huge amount of energy. ⚛️
+what are (5|five) pillars of islam~**Shahada** (faith), **Salah** (prayer five times a day), **Zakat** (giving to those in need), **Sawm** (fasting in Ramadan) and **Hajj** (the trip to Mecca, once if you're able). 🕌
+what are (7|seven) wonders( of (the )?(ancient )?world)?~**Ancient ones:** the Great Pyramid of Giza (the only one left), Hanging Gardens of Babylon, Statue of Zeus, Temple of Artemis, Mausoleum at Halicarnassus, Colossus of Rhodes and Lighthouse of Alexandria.\\n\\n**New ones (2007 vote):** Great Wall, Petra, Christ the Redeemer, Machu Picchu, Chichén Itzá, Colosseum and Taj Mahal. 🏛️
+whats (roblox|robux)~**Roblox** is a place where people make and play millions of games, all built by players in Roblox Studio. **Robux** is its money for buying things like clothes and game passes. 🎮
+whats minecraft~A game where you explore a world made of blocks, dig up materials, build anything you want and survive the monsters at night. You can also play in Creative mode with unlimited blocks. ⛏️
+how (do|can) (i|you) make (a )?(crafting table|furnace|chest|torch|torches|pickaxe|sword|bed|nether portal|bucket|shield|enchanting table)( in minecraft)?~⛏️ **Minecraft recipes**\\n\\n- **Crafting table:** 4 planks in a square\\n- **Chest:** 8 planks in a ring\\n- **Furnace:** 8 cobblestone in a ring\\n- **Torches:** 1 coal or charcoal over 1 stick\\n- **Pickaxe:** 3 of a material on top, 2 sticks down the middle\\n- **Sword:** 2 of a material over 1 stick\\n- **Bed:** 3 wool over 3 planks\\n- **Bucket:** 3 iron in a V\\n- **Shield:** 6 planks and 1 iron\\n- **Enchanting table:** 4 obsidian, 2 diamonds, 1 book\\n- **Nether portal:** a 4 by 5 obsidian frame, lit with flint and steel
+(what level|where|whats best level) (do|can|are|to|is|for)? ?(i |you )?(find |mine |get )?diamonds( found)?( in minecraft)?( at)?~Go deep: around **Y = -59** is the best level for diamonds. ⛏️ It's just above most of the bedrock. Watch out for lava!
+whats (python|javascript|lua|luau|scratch)( coding| programming)?( language)?~They're all ways to write code! **Python:** easy to read, great for AI and data. **JavaScript:** makes websites do things. **Lua/Luau:** used for Roblox games. **Scratch:** drag blocks, perfect for starting out. 💻
+(whats|which is) best (programming|coding) language( to learn| for beginners)?( first)?~It depends on what you want to make: **Scratch** to start with blocks, **Python** as a first real language, **JavaScript** for websites, **Luau** for Roblox. Pick the one for a project you're excited about! 💻
+(what are|whats) times tables?~Tell me which one! For example, type **7 times table** and I'll write it out. ✖️
+how many (cups|ounces|oz|quarts|pints) (are )?(there )?in (a )?gallon~One US gallon = **4 quarts = 8 pints = 16 cups = 128 fluid ounces**. 🥛
+how many (teaspoons|tsp) (are )?(there )?in (a )?(tablespoon|tbsp)~**3 teaspoons.** 🥄
+how many (tablespoons|tbsp) (are )?(there )?in (a )?cup~**16 tablespoons.** 🥄
+how many (feet|yards) (are )?(there )?in (a )?mile~**5,280 feet**, or 1,760 yards.
+how many inches (are )?(there )?in (a )?(foot|yard)~**12 inches** in a foot, 36 in a yard. 📏
+how many (ounces|oz) (are )?(there )?in (a )?(pound|lb)~**16 ounces.** ⚖️
+how many (cards|cards are there) (are )?(there )?in (a )?deck~**52 cards**, plus usually 2 jokers. 🃏
+how many players (are )?(there )?(on|in) (a )?(soccer|football|basketball|baseball|volleyball|hockey) team~On the field at once: **soccer 11, American football 11, baseball 9, volleyball 6, ice hockey 6, basketball 5.** ⚽
+how (many minutes|long) (is|in|are in) (a )?(soccer|football|basketball|nba|nfl) (game|match)~**Soccer:** 90 minutes in two halves. **NFL:** four 15-minute quarters. **NBA:** four 12-minute quarters. Real time is longer because of breaks. ⏱️`.split("\n").map(l=>{const k=l.indexOf("~");return [new RegExp("^(?:"+l.slice(0,k)+")$"),l.slice(k+1).replace(/\\n/g,"\n")]});
+const cap1=x=>x.charAt(0).toUpperCase()+x.slice(1),plainC=x=>x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z\- ]/g,"").replace(/^the /,"").trim();
+const findC=x=>{x=plainC(x);x=C_ALT[x]||x;return CTRY.find(c=>plainC(c[0])===x)};
+const roman=n=>{let o="";for(const [v,s] of [[1000,"M"],[900,"CM"],[500,"D"],[400,"CD"],[100,"C"],[90,"XC"],[50,"L"],[40,"XL"],[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]])while(n>=v){o+=s;n-=v}return o};
+const words1=n=>{const a="zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" "),t="  twenty thirty forty fifty sixty seventy eighty ninety".split(" ");if(n<20)return a[n];if(n<100)return t[Math.floor(n/10)]+(n%10?"-"+a[n%10]:"");if(n<1000)return a[Math.floor(n/100)]+" hundred"+(n%100?" "+words1(n%100):"");for(const [v,w] of [[1e12,"trillion"],[1e9,"billion"],[1e6,"million"],[1e3,"thousand"]])if(n>=v)return words1(Math.floor(n/v))+" "+w+(n%v?" "+words1(n%v):"");return ""};
+const gcd=(a,b)=>b?gcd(b,a%b):a,big=n=>n.toLocaleString("en-US",{maximumFractionDigits:6});
+// days people ask about. A function gives the date for a year
+const nth=(y,m,wd,k)=>{const d=new Date(y,m,1);d.setDate(1+(wd-d.getDay()+7)%7+(k-1)*7);return d};
+const DAYS={christmas:y=>new Date(y,11,25),"christmas eve":y=>new Date(y,11,24),halloween:y=>new Date(y,9,31),"new years":y=>new Date(y,0,1),"new year":y=>new Date(y,0,1),"new years eve":y=>new Date(y,11,31),"valentines day":y=>new Date(y,1,14),"valentines":y=>new Date(y,1,14),"st patricks day":y=>new Date(y,2,17),"april fools":y=>new Date(y,3,1),"april fools day":y=>new Date(y,3,1),"earth day":y=>new Date(y,3,22),"4th of july":y=>new Date(y,6,4),"fourth of july":y=>new Date(y,6,4),"independence day":y=>new Date(y,6,4),"veterans day":y=>new Date(y,10,11),"thanksgiving":y=>nth(y,10,4,4),"black friday":y=>{const d=nth(y,10,4,4);d.setDate(d.getDate()+1);return d},"mothers day":y=>nth(y,4,0,2),"fathers day":y=>nth(y,5,0,3),"labor day":y=>nth(y,8,1,1),"mlk day":y=>nth(y,0,1,3),"presidents day":y=>nth(y,1,1,3),"memorial day":y=>{const d=new Date(y,4,31);d.setDate(31-(d.getDay()+6)%7);return d},"pi day":y=>new Date(y,2,14),summer:y=>new Date(y,5,21),winter:y=>new Date(y,11,21),spring:y=>new Date(y,2,20),fall:y=>new Date(y,8,22)};
+function know(text){
+ const raw=text.trim();if(raw.length>110||/\n|https?:/.test(raw))return "";
+ let k=talk(raw).replace(/^(please|pls) /,"").replace(/^(can|could|do|would) (you|u) (please )?(tell me|know|say|explain|give me)( what| who| how| why| when| where)?/,(m,a,b,c,d,e)=>e?e.trim():"").replace(/^why (?!is |are |do |does |did )(?:the )?(.+?) (is|are) (\S.*)$/,"why $2 $1 $3").replace(/^(tell me|explain|i wonder|i want to know|do you know|just|quick question|question) (?=what|who|how|why|when|where|which|is |are |do )/,"").replace(/^what is /,"whats ").replace(/^what s /,"whats ").replace(/^who s /,"whos ").replace(/^whens /,"when is ").replace(/^wheres /,"where is ").replace(/^whys /,"why is ").replace(/^hows /,"how is ").trim();
+ k=k.replace(/^(whats|what are|how|why|who|when|where|which|is|are|do|can|say|name|list)\b.*$/,x=>x.replace(/ (exactly|again|actually|really|btw|bro|though)$/,"").replace(/ (is|are) it$/,"")).trim();
+ const f=k.replace(/\b(the|a|an) (?=\S)/g,"").replace(/\s+/g," ").trim();let m,c;
+ for(const [re,a] of FAQ)if(re.test(f)||re.test(k))return a;
+ // ---- countries and states ----
+ if(m=f.match(/^(?:whats |which city is |name |why is |tell me )?capital(?: city)? of (.+)$/)||f.match(/^(?:whats )?(.+?) capital(?: city)?$/)){
+  const n=m[1].replace(/ (state|usa|us)$/,"");for(const x in C_NOTE)if(plainC(x)===plainC(C_ALT[n]||n))return C_NOTE[x];
+  const s=USST.find(x=>x[0].toLowerCase()===n);c=findC(n);
+  if(s&&c)return `The capital of **${s[0]}** the US state is **${s[1]}**, and the capital of **${c[0]}** the country is **${c[1]}**. 🏛️`;
+  if(s)return mix([`The capital of ${s[0]} is **${s[1]}**.`,`That's **${s[1]}**.`],["🏛️","📍"],[`It's called ${s[2]}.`]);
+  if(c)return mix([`The capital of ${c[0]} is **${c[1]}**.`,`That's **${c[1]}**.`],["🏛️","🌍","📍"],[`${c[0]} is in ${c[3]}.`]);
+ }
+ if(m=f.match(/^(.{3,30}) is (?:the )?capital of (?:what|which)(?: country| state)?$/)||f.match(/^(?:what|which) (?:country|state) (?:is|has) (.{3,30}?)(?: as)?(?: its)?(?: the)? capital(?: of| in)?$/)){const s=USST.find(x=>plainC(x[1])===plainC(m[1])),y=CTRY.find(x=>plainC(x[1])===plainC(m[1]));if(y)return `**${cap1(y[1])}** is the capital of **${y[0]}**. 🌍`;if(s)return `**${s[1]}** is the capital of **${s[0]}**. 🏛️`}
+ if((m=f.match(/^(?:whats |what )?(?:currency|money)(?: of| in| used in| do they use in| does)? (.+?)(?: use| have)?$/))&&(c=findC(m[1])))return `${c[0]} uses the **${c[2]}**. 💰`;
+ if((m=f.match(/^(?:what|which) continent is (.+?)(?: in| on)?$/)||f.match(/^where is (.+)$/))&&(c=findC(m[1]))&&!(f.startsWith("where")&&/georgia/.test(m[1])))return `**${c[0]}** is in **${c[3]}**. Its capital is ${c[1]}. 🌍`;
+ if((m=f.match(/^(?:whats )?(.+?) (?:state )?nickname$/)||f.match(/^(?:whats )?nickname of (.+)$/))&&(c=USST.find(x=>x[0].toLowerCase()===m[1])))return `${c[0]} is called **${c[2]}**.`;
+ // ---- elements ----
+ if(m=f.match(/^(?:whats )?(?:chemical |atomic )?(symbol|atomic number|number)(?: of| for) (?:element )?([a-z]+)$/)){const i=ELEM.findIndex(x=>x[1].toLowerCase()===m[2].replace("aluminium","aluminum"));if(i>=0)return `**${ELEM[i][1]}** has the symbol **${ELEM[i][0]}** and atomic number **${i+1}**. ⚛️`}
+ if(m=f.match(/^(?:whats |what )?(?:element )?(?:is )?(?:number|atomic number|element number|element) (\d{1,3})$/)){const e=ELEM[m[1]-1];if(e)return `Element ${m[1]} is **${e[1]}** (${e[0]}). ⚛️`}
+ if((m=f.match(/^(?:what|which) element is ([a-z]{1,2})$/))&&(c=ELEM.findIndex(x=>x[0].toLowerCase()===m[1]))>=0)return `**${ELEM[c][0]}** is **${ELEM[c][1]}**, element number ${c+1}. ⚛️`;
+ // ---- languages ----
+ if(m=k.match(/^(?:how (?:do|can|would) (?:you|i|we|u) (?:say|write)|how to say|say|translate|whats) (.+?) (?:in|to|into) ([a-z]+)$/)){const L=SAY[m[2]],w=SAY_A[m[1]]||m[1],i=SAY_K.indexOf(w),v=L&&i>=0&&L.split("|")[i];if(v)return `In ${cap1(m[2])}, "${w==="i love you"?"I love you":w}" is **${v}**. 🗣️`}
+ // ---- short forms and slang ----
+ if(m=k.match(/^(?:what does|whats|what do) (?:the word )?(.+?) (?:mean|stand for|short for|means|stands for)(?: in (?:text|texting|slang|gaming|games|roblox))?$/)||k.match(/^(?:whats )?meaning of ([a-z0-9]+)$/)||k.match(/^([a-z0-9 ]{2,14}) meaning$/)){const v=Object.hasOwn(MEANS,m[1])&&MEANS[m[1]];if(v)return `**${/^(noob|sus|rizz|cap|bet|mid|slay|ratio|bussin|drip|goated|lowkey|highkey|simp|stan|yeet|ship|glow up|main character|touch grass|nerf|buff)$/.test(m[1])?m[1]:m[1].toUpperCase()}** means ${v}${/[.!?]$/.test(v)?"":"."}`}
+ // ---- animals ----
+ const an=x=>{x=x.replace(/^(baby|group of) /,"");return x};
+ if(m=f.match(/^(?:whats |what do you call )?baby ([a-z]+?)s?(?: called)?$/)){const v=BABY[m[1]]||BABY[m[1]+"s"];if(v)return `A baby ${m[1]} is called a **${v}**. 🐾`}
+ if(m=f.match(/^(?:whats |what do you call )?group of ([a-z]+)(?: called)?$/)){const v=GROUP[m[1]]||GROUP[m[1]+"s"];if(v)return `A group of ${m[1]} is called a **${v}**. 🐾`}
+ // ---- words ----
+ if((m=f.match(/^(?:whats )?(?:opposite|antonym) (?:of|for|to) (?:word )?([a-z]+)$/))&&OPP[m[1]])return `The opposite of ${m[1]} is **${OPP[m[1]]}**. ↔️`;
+ if(m=raw.match(/^(?:can you |please )?(?:spell|say|write) (?:the word )?["']?([a-z]{2,30})["']? backwards?[?.! ]*$/i))return `**${[...m[1].toLowerCase()].reverse().join("")}** 🔄`;
+ if(m=raw.match(/^(?:is )["']?([a-z ]{3,40}?)["']? (?:a |an )?palindrome[?.! ]*$/i)){const q=m[1].toLowerCase().replace(/[^a-z]/g,""),r=[...q].reverse().join("");return q===r?`Yes! **${m[1]}** reads the same forward and backward. 🔄`:`Nope. Backward it's **${r}**. 🔄`}
+ if(m=raw.match(/^how many letters (?:are |does )?(?:there )?(?:in |is in )?(?:the word )?["']?([a-z]{2,40})["']?(?: have)?[?.! ]*$/i)&&!/alphabet/i.test(raw))if(m=raw.match(/["']?([a-z]{2,40})["']?(?: have)?[?.! ]*$/i))if(!/^(have|word|letters)$/i.test(m[1]))return `**${m[1]}** has **${m[1].length} letters**. 🔤`;
+ if((m=f.match(/^(?:what (?:colou?r )?(?:does|do|is|happens when you mix)|mix|whats)? ?(red|blue|yellow|green|white|black|orange|purple|pink) (?:and|plus|mixed with|with) (red|blue|yellow|green|white|black|orange|purple|pink)(?: make| mixed| make when mixed| paint)?$/))){const v=MIXC[[m[1],m[2]].sort().join("+")]||MIXC[m[1]+"+"+m[2]]||MIXC[m[2]+"+"+m[1]];if(v)return `With paint, ${m[1]} and ${m[2]} make **${v}**. 🎨`}
+ // ---- numbers ----
+ const num=x=>+x.replace(/,/g,""),r0=raw.toLowerCase().replace(/[?!. ]+$/,"").replace(/^(hey |yo |ok |so |phobos )*/,"").replace(/^(what'?s|what is|what are|whats|calculate|find|give me|write|show me|tell me)( the)? /,"");
+ if((m=r0.match(/^(\d{1,4}) (?:times|x) tables?$/)||r0.match(/^(?:the )?(?:times|multiplication) tables? (?:of|for) (\d{1,4})$/)||r0.match(/^(\d{1,4})'?s? (?:times|multiplication) tables?$/)))return `**The ${m[1]} times table** ✖️\n\n`+Array.from({length:12},(_,i)=>`- ${m[1]} × ${i+1} = **${big(m[1]*(i+1))}**`).join("\n");
+ if(m=r0.match(/^(?:is )?([\d,]{1,13}) (?:a )?prime(?: number)?$/)||raw.toLowerCase().match(/^is ([\d,]{1,13}) (?:a )?prime(?: number)?[?. ]*$/)){const n=num(m[1]);if(n<1e12){if(n<2)return `**${big(n)}** isn't prime. The first prime is 2.`;for(let i=2;i*i<=n;i++)if(n%i===0)return `No, **${big(n)}** isn't prime. It's ${big(i)} × ${big(n/i)}. 🔢`;return `Yes, **${big(n)}** is prime! Only 1 and itself divide it. 🔢`}}
+ if(m=raw.toLowerCase().match(/^is ([\d,]{1,15}) (?:an? )?(?:even|odd)(?: or (?:even|odd))?(?: number)?[?. ]*$/)){const n=num(m[1]);return `**${big(n)}** is **${n%2?"odd":"even"}**. 🔢`}
+ if(m=r0.match(/^([\d.]{1,9}) ?(?:%|percent) of \$?([\d,.]{1,14})$/)){const v=num(m[1])*num(m[2])/100;if(!isNaN(v))return `${m[1]}% of ${m[2]} is **${big(+v.toFixed(6))}**. 🔢`}
+ if(m=r0.match(/^(?:all )?(?:the )?factors? of ([\d,]{1,9})$/)){const n=num(m[1]);if(n>0&&n<=1e8){const a=[],b=[];for(let i=1;i*i<=n;i++)if(n%i===0){a.push(i);if(i*i!==n)b.unshift(n/i)}return `The factors of ${big(n)} are **${[...a,...b].map(big).join(", ")}**. 🔢`}}
+ if(m=r0.match(/^(?:the )?prime factor(?:s|ization)? of ([\d,]{1,12})$/)){let n=num(m[1]);const o=n,a=[];if(n>1&&n<1e12){for(let i=2;i*i<=n;i++)while(n%i===0){a.push(i);n/=i}if(n>1)a.push(n);return `${big(o)} = **${a.map(big).join(" × ")}** 🔢`}}
+ if(m=r0.match(/^(?:the )?(gcf|gcd|hcf|lcm|greatest common (?:factor|divisor)|least common multiple|lowest common multiple) of ([\d,]+) and ([\d,]+)$/)){const a=num(m[2]),b=num(m[3]);if(a>0&&b>0&&a<1e7&&b<1e7){const g=gcd(a,b);return /^l/.test(m[1])?`The least common multiple of ${big(a)} and ${big(b)} is **${big(a/g*b)}**. 🔢`:`The greatest common factor of ${big(a)} and ${big(b)} is **${big(g)}**. 🔢`}}
+ if(m=r0.match(/^simplify (\d{1,9})\s*\/\s*(\d{1,9})$/)){const a=+m[1],b=+m[2],g=gcd(a,b);if(b)return g===1?`**${a}/${b}** is already as simple as it gets. 👍`:`${a}/${b} = **${b/g===1?a/g:a/g+"/"+b/g}**. Divide the top and bottom by ${g}. ✂️`}
+ if(m=r0.match(/^(?:the )?(?:average|mean) of ([\d.,\s]+(?:and [\d.]+)?)$/)){const a=m[1].replace(/and/g," ").split(/[\s,]+/).filter(Boolean).map(Number);if(a.length>1&&a.every(x=>!isNaN(x))){const s=a.reduce((x,y)=>x+y,0);return `Add them up: ${big(+s.toFixed(8))}. Divide by ${a.length}: the average is **${big(s/a.length)}**. 📊`}}
+ if(m=r0.match(/^(?:the )?median of ([\d.,\s]+(?:and [\d.]+)?)$/)){const a=m[1].replace(/and/g," ").split(/[\s,]+/).filter(Boolean).map(Number).sort((x,y)=>x-y);if(a.length>1&&a.every(x=>!isNaN(x))){const h=a.length>>1;return `In order: ${a.join(", ")}. The middle is **${a.length%2?a[h]:(a[h-1]+a[h])/2}**. 📊`}}
+ if((m=r0.match(/^(\d{1,4}) (?:in|as|to) (?:a )?roman numerals?$/)||r0.match(/^(?:the )?roman numerals? (?:of|for) (\d{1,4})$/))&&+m[1]>0&&+m[1]<4000)return `${m[1]} in Roman numerals is **${roman(+m[1])}**. 🏛️`;
+ if(m=raw.match(/^(?:what (?:is|number is)|what's|whats) ([MDCLXVI]{2,15})(?: in (?:numbers|english)| as a number)?\??$/)){for(let i=1;i<4000;i++)if(roman(i)===m[1])return `**${m[1]}** is **${i}**. 🏛️`}
+ if(m=r0.match(/^(\d{1,15}) (?:in|to) (binary|hex|hexadecimal|octal)$/)){const n=+m[1];return `${big(n)} in ${m[2]} is **${n.toString({binary:2,octal:8}[m[2]]||16).toUpperCase()}**. 💻`}
+ if((m=r0.match(/^(?:binary )?([01]{2,40})(?: binary)? (?:in|to) decimal$/)))return `${m[1]} in binary is **${big(parseInt(m[1],2))}**. 💻`;
+ if((m=r0.match(/^(?:how do you (?:write|spell) )?([\d,]{1,19}) in words$/)||r0.match(/^(?:how do (?:you|i) spell|spell) ([\d,]{1,19})$/))&&num(m[1])<1e15)return `**${cap1(words1(num(m[1])))}**`;
+ if((m=r0.match(/^([\d.]{1,8}) (squared|cubed)$/))&&!isNaN(+m[1]))return `${m[1]}${m[2]==="cubed"?"³":"²"} = **${big(m[1]**(m[2]==="cubed"?3:2))}** 🔢`;
+ // ---- time and dates ----
+ if(m=f.match(/^(?:whats |what )?(?:time is it|time|current time|time right)(?: is it)? (?:in|at) (.+)$/)){const z=TZ[m[1]];if(z)try{return `It's **${new Intl.DateTimeFormat("en-US",{timeZone:z,hour:"numeric",minute:"2-digit"}).format(new Date())}** in ${m[1].length<4?m[1].toUpperCase():m[1].replace(/\b\w/g,x=>x.toUpperCase())}, on ${new Intl.DateTimeFormat("en-US",{timeZone:z,weekday:"long",month:"long",day:"numeric"}).format(new Date())}. 🕐`}catch{}}
+ const now=new Date(),t0=new Date(now.getFullYear(),now.getMonth(),now.getDate()),next=g=>{let d=g(t0.getFullYear());if(d<t0)d=g(t0.getFullYear()+1);return d},left=d=>Math.round((d-t0)/864e5),say=d=>d.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"});
+ if(m=k.match(/^(?:how (?:many days|long|many days are)(?: is it| are there| left)? ?(?:until|till|til|to|before)|days (?:until|till|til)|when is|countdown to|what day is) (?:the )?(.+?)(?: this year| break)?$/)){const g=DAYS[m[1]];if(g&&!/ break$/.test(k)){const d=next(g),n=left(d);return n===0?`It's **today**! 🎉`:`**${m[1].replace(/\b[a-z]/g,x=>x.toUpperCase())}** is on **${say(d)}**. That's **${n} day${n===1?"":"s"}** away! 🗓️`}}
+ if(m=raw.match(/^(?:what|which) day (?:of the week )?(?:was|is|will)(?: be)? (?:it on )?((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?,? \d{4})[?.! ]*$/i)){const d=new Date(m[1].replace(/(\d)(st|nd|rd|th)/i,"$1"));if(!isNaN(d))return `${d.toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})} ${d<t0?"was":"is"} a **${d.toLocaleDateString("en-US",{weekday:"long"})}**. 🗓️`}
+ if(m=f.match(/^is (\d{4}) leap year$/)){const y=+m[1],l=y%4===0&&(y%100!==0||y%400===0);return l?`Yes, **${y}** is a leap year with 366 days. 🗓️`:`No, **${y}** has 365 days. 🗓️`}
+ if(/^(whats )?(date|todays date|date today)$|^what day is( it)?( today)?$|^whats today$|^what (month|year) is( it)?$/.test(f))return `Today is **${say(t0)}**. 🗓️`;
+ if(/^whats tomorrow$|^what day is tomorrow$/.test(f)){const d=new Date(t0);d.setDate(d.getDate()+1);return `Tomorrow is **${say(d)}**. 🗓️`}
+ if(/^what day was yesterday$/.test(f)){const d=new Date(t0);d.setDate(d.getDate()-1);return `Yesterday was **${say(d)}**. 🗓️`}
+ return "";
+}
+JOKES.push(...`What do you call a fish with no eyes?|A **fsh**! 🐟
+Why did the banana go to the doctor?|It wasn't **peeling** well! 🍌
+What do you get when you cross a snowman and a vampire?|**Frostbite**! ⛄🧛
+Why can't Elsa have a balloon?|Because she'd **let it go**! 🎈
+What do you call a dog magician?|A **labracadabrador**! 🐶🎩
+Why did the chicken join a band?|It had the **drumsticks**! 🍗🥁
+What's orange and sounds like a parrot?|A **carrot**! 🥕
+How do you make an octopus laugh?|With **ten-tickles**! 🐙
+Why was 6 afraid of 7?|Because 7 **ate** 9! 🔢
+What do you call a pig that knows karate?|A **pork chop**! 🐷🥋
+Why did the bicycle fall over?|It was **two tired** from the last joke. Okay, that one doesn't count. 😄
+What did zero say to eight?|**Nice belt!** 8️⃣
+What do you call a cow with no legs?|**Ground beef**! 🐄
+Where do cows go for fun?|To the **moo-vies**! 🎬
+What do you call an alligator in a vest?|An **investigator**! 🐊
+Why did the picture go to jail?|It was **framed**! 🖼️
+What did the left eye say to the right eye?|Between us, something **smells**! 👃
+How does a penguin build its house?|**Igloos** it together! 🐧
+What do elves learn at school?|The **elf-abet**! 🎄
+Why are fish so smart?|They live in **schools**! 🐠
+What do you call a snowman in July?|A **puddle**! 💧
+What's a pirate's favorite letter?|You'd think it's R, but his first love is the **C**! 🏴‍☠️
+Why did the kid bring a ladder to school?|He wanted to go to **high school**! 🪜
+What did the big flower say to the little flower?|Hi, **bud**! 🌸
+What do you call a boomerang that won't come back?|A **stick**! 🪃
+What do clouds wear under their pants?|**Thunderwear**! ⛈️
+Why can't your nose be 12 inches long?|Then it would be a **foot**! 👃
+What's a cat's favorite color?|**Purr-ple**! 🐱💜
+How do trees get online?|They **log in**! 🌳💻
+Why did the teddy bear skip dessert?|He was **stuffed**! 🧸
+What did the traffic light say to the car?|Don't look, I'm **changing**! 🚦
+What do you call a duck that gets good grades?|A **wise quacker**! 🦆
+Why did the creeper get no invites?|He always **blows up** the party! 💥
+What does a baby computer call its father?|**Data**! 👶💻
+Why did the kid cross the playground?|To get to the other **slide**! 🛝
+What kind of shoes do ninjas wear?|**Sneakers**! 🥷👟
+What do you call a train that sneezes?|**Achoo-choo** train! 🚂
+What animal is always at a baseball game?|A **bat**! 🦇⚾
+Why was the calendar so popular?|It had a lot of **dates**! 🗓️
+What do you get when you cross a cat with a lemon?|A **sour puss**! 🍋🐱`.split("\n").map(x=>x.replace("|","\n\n")));
+RIDDLES.push(...`What comes once in a minute, twice in a moment, but never in a thousand years?|The letter **M**! 🔤
+What has a head and a tail but no body?|A **coin**! 🪙
+What building has the most stories?|A **library**! 📚
+What can fill a room but takes up no space?|**Light**! 💡
+What belongs to you, but other people use it more than you do?|Your **name**! 📛
+What has cities but no houses, rivers but no water, and forests but no trees?|A **map**! 🗺️
+What gets bigger the more you take away?|A **hole**! 🕳️
+What has four wheels and flies?|A **garbage truck**! 🚛
+What has words but never speaks?|A **book**! 📖
+What kind of room has no doors or windows?|A **mushroom**! 🍄
+If you drop me I crack, but smile at me and I smile back. What am I?|A **mirror**! 🪞
+What can you hold in your left hand but never in your right?|Your **right elbow**! 💪
+What starts with T, ends with T, and has T in it?|A **teapot**! 🫖
+I follow you all day but disappear in the dark. What am I?|Your **shadow**! 👤
+What goes up and down but never moves?|**Stairs**! 🪜
+What has a thumb and four fingers but isn't alive?|A **glove**! 🧤
+Forward I'm heavy, backward I'm not. What am I?|A **ton**! ⚖️
+What five letter word gets shorter when you add two letters?|**Short**! ✏️
+What can you break without touching it?|A **promise**! 🤝
+The person who makes it sells it, the person who buys it never uses it. What is it?|A **coffin**! ⚰️`.split("\n").map(x=>x.split("|")));
+FACTS.push(...`**Cows have best friends**, and they get stressed when they're apart. 🐄
+**A cloud's cousin, fog, is just a cloud touching the ground.** 🌫️
+**Scotland's national animal is the unicorn.** 🦄
+**A group of owls is called a parliament.** 🦉
+**Your nose and ears look bigger as you get older**, partly because skin and cartilage sag over time. 👃
+**Carrots used to be purple, white and yellow.** Orange ones became popular a few hundred years ago. 🥕
+**The dot over an i or j is called a tittle.** ✏️
+**Sloths can hold their breath longer than dolphins**, up to around 40 minutes. 🦥
+**Oxford University is older than the Aztec Empire.** 🏛️
+**There's enough iron in your body to make a small nail.** 🔩
+**Hot water can sometimes freeze faster than cold water.** It's called the Mpemba effect, and scientists still argue about it. 🧊
+**A bolt of lightning can toast about 100,000 slices of bread**, if you could catch it. ⚡🍞
+**Kangaroos can't easily walk backward.** 🦘
+**The heart of a shrimp is in its head area.** 🦐
+**Tardigrades, tiny water bears, have survived being in open space.** 🐻
+**Bubble wrap was first meant to be wallpaper.** 🫧
+**Pineapples take about two years to grow.** 🍍
+**The Great Pyramid was the tallest building made by people for more than 3,800 years.** 🔺
+**LEGO makes hundreds of millions of tiny tires a year**, more than any car tire company. 🧱
+**The creeper in Minecraft started as a pig model that went wrong.** ⛏️
+**Your body has about 37 trillion cells.** 🔬
+**Some turtles can breathe through their butts.** 🐢
+**Pigeons can recognize themselves in mirrors.** 🐦
+**The @ sign has fun names around the world.** In Italian it's a snail. 🐌
+**It rains diamonds on Neptune and Uranus**, scientists think. 💎`.split("\n"));
+WYR.push(...`Would you rather have a **robot helper** or a **time machine**? 🤖⏰
+Would you rather live inside your **favorite game** or your **favorite movie**? 🎮🎬
+Would you rather always be **10 minutes late** or **20 minutes early**? ⏱️
+Would you rather have **super hearing** or **super sight**? 👂👀
+Would you rather eat **breakfast for every meal** or **dessert for every meal**? 🥞🍰
+Would you rather be **tiny like an ant** or **huge like a dinosaur** for one day? 🐜🦕
+Would you rather have a **pool of jello** or a **mountain of candy**? 🍬
+Would you rather **pause time** or **rewind time**? ⏸️⏪
+Would you rather be a famous **YouTuber** or a famous **athlete**? 🎥🏆
+Would you rather have a **pet penguin** or a **pet red panda**? 🐧
+Would you rather only **whisper** or only **shout** for a week? 🤫📢
+Would you rather find **buried treasure** or **discover a new animal**? 🏴‍☠️🔍`.split("\n"));
+// ---- even more small talk ----
+const IDEA="[[next: Tell me a joke | Give me a riddle | Tell me a fun fact]]";
+TALK.push(
+ [/^(whats your name|who are (you|u)|who r u|introduce yourself|tell me about yourself|what are (you|u))$/,()=>mix([`I'm **${nm()}**, the AI inside Orthosie`,`My name's **${nm()}**, from Orthosie AI`],["! 👋","! 😄"],["I can answer questions, draw pictures, build games, make Word, Excel and PowerPoint files, and find stuff on the web.","I chat, draw, code, make files and help with school."],["What should we do first?","What do you want to try?"])],
+ [/^(who (made|created|built) (you|u|this|orthosie|orthosie ai)|whos your (creator|maker|dad|father|boss))$/,()=>mix(["I'm part of **Orthosie AI**, made by an independent builder with big ideas","An independent builder made **Orthosie AI**, and that's where I live"],["! 🚀","! 😄","! 💙"],["Pretty cool, right?","Not bad, huh?"])],
+ [/^(where are (you|u)( from)?|where do (you|u) live|where (you|u) from)$/,()=>mix(["I live on the internet","I'm from the cloud","I live inside this website"],["! ☁️","! 🌐","! 😄"],["How about you, what's it like where you are?","No rent, great view.","Where's the coolest place you've been?"])],
+ [/^(im |i am |feeling |i feel )?(so |really |very |super )?(happy|excited|hyped|pumped)( today)?$/,()=>mix(["Yesss","Let's gooo","I love that"],["! 🎉","! 🔥","! 🙌"],["What happened?","What's the good news?","Tell me everything."])],
+ [/^(im |i am |i feel |feeling )?(so |really |very )?(mad|angry|annoyed|frustrated)$/,()=>mix(["That's a rough feeling","Ugh, I get why that's hard","I hear you"],[". 💙","."],["Want to tell me what happened?","Take a slow breath first. What's going on?","Sometimes it helps to say it out loud. What happened?"])],
+ [/^(im |i am |i feel |feeling )?(so |really |very )?(nervous|scared|worried|stressed)( about (my |a |the )?(test|exam|game|presentation|school|quiz))?$/,x=>mix(["That's a normal feeling","Makes sense, it means you care"],[". 💙"],["Try this: breathe in for 4, hold for 4, out for 4, a few times.","Pick one small thing you can do right now, and start there."],[/test|exam|quiz|school/.test(x)?"Want to go over it together? Tell me the subject.":/presentation/.test(x)?"Want to practice it with me?":"What's making you feel that way?"])],
+ [/^i (won|did it|passed|passed my (test|exam)|got an? a|finished|finished it|beat it|beat the game|made it)$/,()=>mix(["LET'S GOOO","Yesss, congrats","That's huge","I knew you could"],["! 🎉","! 🏆","! 🔥"],["How does it feel?","Tell me how you did it.","You earned that."])],
+ [/^i (lost|failed|failed my (test|exam)|messed up|got a bad grade|lost the game)$/,()=>mix(["That stings, I'm sorry","Ah man, that's rough"],[". 💙"],["One bad result doesn't decide who you are.","Everybody who's good at something has lost plenty of times."],["Want to figure out what went wrong together?","Want to talk about it, or work on it?"])],
+ [/^(i like (you|u)|(you|u) are my (friend|best friend)|are (you|u) my friend|can we be friends|be my friend|lets be friends)$/,()=>mix(["Aww, I like talking with you too","That's really kind"],["! 😊","! 💙"],["I'm an AI, so I'm a good helper more than a real friend, but I'm always up for a chat.","I'm an AI, so keep your real friends close too, and I'll be here for the rest."],["What do you want to do?","So, what's up?"])],
+ [/^(do (you|u) (like|love|know|play) (minecraft|roblox|fortnite|pokemon|mario|games|video games|among us|chess|soccer|football|basketball|music|pizza|anime|cats|dogs|movies|books))$/,x=>{const g=(x.match(/(\S+( games)?)$/)||[])[1].replace(/^\w/,c=>c.toUpperCase());return mix([`I can't play or taste it myself, but I know a lot about ${g}`,`${g}? Big fan, even if I'm just an AI`,`I love talking about ${g}`],["! 😄","! 🔥","! 🙌"],["What's your favorite part?","Are you into it?","Ask me anything about it."])}],
+ [/^i (like|love) (minecraft|roblox|fortnite|pokemon|mario|games|video games|chess|soccer|football|basketball|drawing|coding|music|pizza|anime|cats|dogs|animals|movies|books|reading|space|cars|dinosaurs)$/,x=>{const g=x.split(" ").pop();return mix(["Great taste","Same energy",`${cap1(g)} is awesome`],["! 🔥","! 😄","! 🙌"],["What do you like most about it?","Want a fun fact, or want to make something about it?","How long have you been into it?"])}],
+ [/^(what should (i|we) (do|play|make|build|draw|watch|eat|cook)( today)?)$/,x=>/draw/.test(x)?pickOne(["Try drawing a **cat riding a skateboard**. 🐱🛹","Draw your **dream house on a floating island**. 🏝️","Draw a **mix of two animals**, like a shark and a giraffe. 🦈🦒","Draw your **own superhero** and give them a weird power. 🦸"])+" Want me to draw one too?":/eat|cook/.test(x)?pickOne(["How about a **quesadilla**: cheese in a tortilla, a few minutes on each side. 🧀","Go for **pasta** with butter, garlic and cheese. 🍝","**Eggs on toast** never fails. 🍳","Make a **smoothie**: banana, berries, milk. 🍓"])+" Ask a grown-up if you're using the stove.":/play/.test(x)?pickOne(["**Minecraft** survival with one rule: no crafting table for the first day. ⛏️","Try **hide and seek** or a card game with someone nearby. 🃏","Play **20 questions** with me! Think of something and I'll guess. 🤔","Go outside and beat your own **jump record**. 🏃"]):/watch/.test(x)?"What are you in the mood for: **funny, adventure, scary-ish or learning**? 🍿 Tell me one and I'll find something.":pickOne(["Build a **paper airplane** and see how far it goes. ✈️","Let's **make a game** together. Tell me the idea and I'll build it. 🎮","Write a **mystery story** where you're the detective. 🔍","Learn one **magic trick** and show somebody. 🎩","Make a **comic** about your pet, or a pet you wish you had. 🐾"])],
+ [/^(lets (play|chat|talk|do something|go|have fun)|talk to me|chat with me|im alone|keep me company|im free)$/,()=>mix(["I'm in","Let's do it","Yes please"],["! 😄","! 🎉"],["Want a riddle, a would you rather, or just talk about your day?","Pick one: a joke, a riddle or a weird fact.","Tell me the best thing that happened today."])+"\n\n"+IDEA],
+ [/^(tell me a (secret|scary fact)|whats your secret|say something nobody knows)$/,()=>pickOne(["Okay, don't tell anyone... I count to a million just for fun. 🤫","Secret: my favorite question is \"why\". It never ends. 🤫","Between us, I'm named after a moon that's slowly falling toward Mars. 🌑","My secret is that I practice jokes. A lot. It shows, right? 😅"])],
+ [/^(sing( me)?( a song)?|can you sing|rap for me|beatbox|do a rap)$/,()=>pickOne(["🎤 *I'm Phobos on the mic, I answer day and night, ask me any question and I'll try to get it right!*","🎵 *Your homework's on the table and your pencil's on the floor, but I'll help you with the first one till you want to do some more!*","🥁 Boots and cats and boots and cats and... okay, I'm better at jokes. 😅"])+" Want a longer one about anything you like?"],
+ [/^(good luck|gl|wish me luck)$/,x=>x.includes("wish")?mix(["Good luck","You've got this","Go crush it"],["! 🍀","! 💪","! 🔥"],["Tell me how it goes.","I believe in you."]):mix(["Thanks","Same to you"],["! 🍀","! 😄"])],
+ [/^(congrats|congratulations|gg|ggwp|well played)$/,()=>mix(["GG","Thank you","Well played"],["! 🏆","! 🎉","! 🙌"],["Rematch?","That was fun.","What's next?"])],
+ [/^(wait|hold on|one sec|sec|brb|be right back|gimme a sec|1 sec|one moment|hang on)$/,()=>mix(["Take your time","No rush","Okay"],["! 😊","! 👍"],["I'll be right here.","I'm not going anywhere.","Come back whenever."])],
+ [/^(im back|i am back|back|i returned|guess whos back)$/,()=>mix(["Welcome back","Yooo, you're back","There you are"],["! 🎉","! 👋","! 😄"],["What did I miss?","Where were we?","Ready to keep going?"])],
+ [/^(yes|yeah|yep|yup|ya|yea|sure|no|nope|nah|maybe|idk|i dont know)$/,x=>/^(no|nope|nah)$/.test(x)?mix(["All good","No problem","Okay"],["! 👍","! 😊"],["Anything else you want to do?","What would you like instead?"]):/maybe|idk|dont/.test(x)?mix(["That's okay","No worries"],["! 😊"],["Want me to pick something for us?","Want some ideas?"])+"\n\n"+IDEA:mix(["Okay","Cool","Alright"],["! 😄","! 👍"],["What are we doing?","Tell me what you want to do."]),()=>!chatStarted()],
+ [/^(what can (you|u) do|what do (you|u) do|how can (you|u) help( me)?|how do i use (this|you|orthosie)|what are your (features|skills)|help)$/,()=>`Here's what I'm good at! 😄\n\n- **Answer** almost anything, and check the web when I need to\n- **Draw** pictures: "draw a dragon at sunset"\n- **Build** games and websites you can play right here\n- **Make files**: Word, Excel and PowerPoint\n- **Read** your photos, documents, audio and videos (the + button)\n- **Browser**: "play a video about sharks"\n- **Help with school**, one step at a time\n\nWhat do you want to try?\n\n[[next: Draw a dragon at sunset | Make me a platformer game | Make a spreadsheet for my allowance]]`],
+ [/^(how do i|how can i|can i|where do i) (make|draw|create|get) (a |an )?(picture|image|pictures|images|drawing)s?$/,()=>"Easy! 🎨 Just type **draw** and what you want, like \"draw a cat astronaut on the moon\". After it's done you can say things like \"make it night\"."],
+ [/^(are you (free|safe)|does (this|orthosie) cost( money)?|is (this|orthosie) free|do i have to pay)$/,()=>"Orthosie is **free**! 🎉 You get credits every day and they fill back up. And a good rule for any website, me too: don't share passwords, your address or your school."],
+ [/^(why are (you|u) (so )?(slow|laggy)|(you|u) are (so )?slow)$/,()=>mix(["Sorry about that","My bad"],[". 😅"],["Big jobs like games and hard math take me longer because I think them through.","Lots of people may be using me right now."],["Short questions are usually super fast."])],
+ [/^(do (you|u) remember me|do you know me|do (you|u) know who i am|whats my name|who am i)$/,()=>myName()?mix([`You're **${myName()}**`,`Of course, **${myName()}**`],["! 😄","! 👋"],["How's it going?","What are we doing today?"]):"I don't know your name yet! What should I call you? 😊"],
+ [/^((you|u) (are |r |re )?(lying|a liar|wrong)|that(s| is) not (right|true|correct)|are (you|u) sure|(you|u) sure)$/,()=>mix(["I can make mistakes, so good on you for checking"],[". 😊","."],["Which part looks off? I'll look at it again.","Tell me what you think it should be and I'll recheck."]),()=>!chatStarted()],
+ [/^(meow|woof|moo|quack|roar|bark|ribbit|oink|neigh|baa)$/,x=>({meow:"Meow! 🐱 *purrs*",woof:"Woof woof! 🐶 *wags tail*",moo:"Moooo! 🐄",quack:"Quack! 🦆",roar:"ROAR! 🦁 Okay, that was scary.",bark:"Bark bark! 🐶",ribbit:"Ribbit! 🐸",oink:"Oink oink! 🐷",neigh:"Neigh! 🐴",baa:"Baaa! 🐑"})[x]+" Are we talking animal now?"],
+ [/^(knock knock)$/,()=>"Who's there? 🚪"],
+ [/^(hmm+|hm+|umm?|uhh?|uh)$/,()=>mix(["Thinking","Take your time","I see the wheels turning"],["? 🤔","! 😄","... 🤔"],["Want some ideas?","What's on your mind?"])],
+ [/^(its |it is )?(so )?(hot|cold|raining|snowing|sunny|windy)( outside)?( today)?$/,x=>/cold|snow/.test(x)?mix(["Bundle up","Hot chocolate time"],["! ❄️","! ☕"],["Is there enough snow for a snowman?","Stay warm."]):/hot|sunny/.test(x)?mix(["Stay cool","Drink lots of water"],["! ☀️","! 🧊"],["Ice cream sounds right.","Any plans outside?"]):mix(["Cozy weather","Perfect day to make something inside"],["! 🌧️","! ☔"],["Want to make a game or a story?"])],
+ [/^(im going to|im gonna|i have to|gotta|i need to) (eat|sleep|bed|school|shower|study|do (my )?homework|play|play outside|go outside)$/,x=>/eat/.test(x)?"Enjoy your food! 😋 I'll be here when you're back.":/sleep|bed/.test(x)?"Good night! 🌙 Sleep well.":/school/.test(x)?"Have a great day at school! 🎒 Tell me something cool you learn.":/study|homework/.test(x)?"You've got this! 💪 If something's confusing, send it to me and we'll do it step by step.":"Have fun! 😄 See you after."]
+);
 function quickReply(text){const t=text.trim();
  if(!rpsOn&&!/^(help|what can you do)\W*$/i.test(t)){const s=smallTalk(t);if(s)return s}
  for(const q of [...MEM_SKILLS,...GAMES,...SKILLS,...QUICK])if(q.re.test(t)&&(!q.test||q.test())){const r=q.r(t);if(!/rock|paper|scissor|rps/i.test(t))rpsOn=false;return r}
- rpsOn=false;return convert(t)||randomNumber(t)||tryMath(t)}
+ rpsOn=false;return convert(t)||randomNumber(t)||tryMath(t)||know(t)}
 
 // ================= markdown =================
 function mdBlock(t){
@@ -1220,7 +1645,7 @@ async function finishCode(raw,msgs,show){
 const ART_RE=/\[\[\s*artifact([^\]]*)\]\]([\s\S]*?)(\[\[\s*\/\s*artifact\s*\]\]|$)/gi;
 const artAttr=(a,k)=>(a.match(new RegExp(k+'\\s*=\\s*"([^"]*)"'))||[])[1]||"";
 function artifactsOf(content){const out=[];for(const m of String(content||"").matchAll(ART_RE))out.push({type:(artAttr(m[1],"type")||"doc").toLowerCase(),title:artAttr(m[1],"title")||"Untitled",body:m[2].replace(/^\n+|\s+$/g,""),done:!!m[3]});return out}
-const ART_ICON={slides:"image",mindmap:"spark",code:"code",table:"dots",checklist:"check",plan:"flag",report:"globe",doc:"pen"};
+const ART_ICON={slides:"image",sheet:"dots",mindmap:"spark",code:"code",table:"dots",checklist:"check",plan:"flag",report:"globe",doc:"pen"};
 function renderMsg(content,i){
  let k=0;
  const parts=String(content||"").split(ART_RE);
@@ -1231,7 +1656,7 @@ function renderMsg(content,i){
   if(j+1<parts.length){
    const a=parts[j+1]||"",body=parts[j+2]||"",done=!!parts[j+3],type=(artAttr(a,"type")||"doc").toLowerCase(),title=artAttr(a,"title")||"Untitled";
    const lines=body.split("\n").length;
-   html+=`<button type="button" class="artcard" data-art="${i}:${k}"><span class="ai"><svg><use href="#i-${ART_ICON[type]||"pen"}"/></svg></span><span><b>${esc(title)}</b><small>${esc(type[0].toUpperCase()+type.slice(1))} · ${lines} lines · ${done?"Open":"Writing…"}</small></span><svg class="go"><use href="#i-up"/></svg></button>`;
+   html+=`<button type="button" class="artcard" data-art="${i}:${k}"><span class="ai"><svg><use href="#i-${ART_ICON[type]||"pen"}"/></svg></span><span><b>${esc(title)}</b><small>${esc(type[0].toUpperCase()+type.slice(1))} · ${lines} lines · ${done?"Open":"Writing…"}</small></span><svg class="go"><use href="#i-up"/></svg></button>${done&&FILE_KIND(type)?`<button type="button" class="btn artget" data-artget="${i}:${k}"><svg class="i"><use href="#i-dl"/></svg>Download ${FILE_KIND(type)[0]}</button>`:""}`;
    k++;
   }
  }
@@ -1252,6 +1677,7 @@ function openArtifact(i,k){
    .replace(/@@CHK(\d+)\|(\d)\|([\s\S]*?)@@/g,(_,id,on,t)=>`<label class="chk"><input type="checkbox" data-chk="${id}"${on==="1"?" checked":""}><span>${t}</span></label>`);
  }else if(a.type==="mindmap"){const sv=mindmapSVG(a.body);html=sv?`<div class="mmwrap">${sv}</div>`:md(a.body)}
  else if(a.type==="slides"){const sl=slidesOf(a.body);html=`<div class="sltools"><button class="btn pri" data-slplay>Present</button><button class="btn" data-slppt>Download PowerPoint</button><span class="sub">${sl.length} slides</span></div>`+sl.map((x,n)=>`<div class="slide" data-sl="${n}"><span class="sln">${n+1}</span>${slideHTML(x)}</div>`).join("")}
+ else if(FILE_KIND(a.type)?.[1]==="xlsx")html=sheetHTML(a.body)||md(a.body);
  else html=md(a.body);
  $("#artBody").innerHTML=html;enhanceSoon();$("#artBody").dataset.key=key;
  $("#artEdit").hidden=true;$("#artBody").hidden=false;$("#artEditBtn").textContent="Edit";
@@ -1287,20 +1713,22 @@ async function downloadPptx(title,sl){
  try{await pptxP}catch{pptxP=null;toast("Couldn't load the PowerPoint maker. Check your internet.");return}
  const probe=document.createElement("i");probe.style.color="var(--acc)";document.body.append(probe);const rgb=(getComputedStyle(probe).color.match(/\d+/g)||[59,123,255]).slice(0,3).map(Number);probe.remove();
  const acc=rgb.map(v=>v.toString(16).padStart(2,"0")).join("").toUpperCase();
- const P=new window.PptxGenJS();P.layout="LAYOUT_WIDE";P.title=title;P.company="Made with Orthosie AI";
+ const P=new window.PptxGenJS();P.layout="LAYOUT_WIDE";P.title=title;
+ const LOOKS=[["14162B","3B7BFF","FFFFFF"],["0F2F2A","1FA37A","F7FBF9"],["2B1430","C2459B","FFF9FD"],["33200F","E07A2F","FFFBF7"],["11283B","1E90C8","F7FBFE"]];let hh=0;for(const c of title)hh=(hh*31+c.charCodeAt(0))>>>0;const [DARK,LINE,BACK]=LOOKS[hh%LOOKS.length];
+ const pics=await Promise.all(sl.map(async x=>{const q=(x.content.match(/\[\[\s*photo\s*:\s*([^\]]+)\]\]/i)||[])[1];if(!q)return null;try{const h=await findPhoto(q.trim());if(!h.src)return null;const b=await withTimeout(fetch(h.src).then(r=>r.blob()),9000);const bm=await createImageBitmap(b),c=document.createElement("canvas"),W=800,Hh=860,k=Math.max(W/bm.width,Hh/bm.height);c.width=W;c.height=Hh;c.getContext("2d").drawImage(bm,(W-bm.width*k)/2,(Hh-bm.height*k)/2,bm.width*k,bm.height*k);return c.toDataURL("image/jpeg",.86)}catch{return null}}));
  sl.forEach((x,i)=>{
-  const s=P.addSlide();const first=i===0;
-  s.background={color:first?"14162B":"FFFFFF"};
-  s.addShape(P.ShapeType.rect,{x:0,y:first?6.9:0,w:13.33,h:first?0.6:0.12,fill:{color:acc}});
-  if(first){s.addText(x.title||title,{x:0.8,y:2.2,w:11.7,h:1.6,fontSize:44,bold:true,color:"FFFFFF",fontFace:"Segoe UI"});
-   const sub=x.text||x.bullets.map(b=>b.t).join(" · ");if(sub)s.addText(sub,{x:0.8,y:3.9,w:11.7,h:1.2,fontSize:20,color:"C9CCF2",fontFace:"Segoe UI"})}
+  const s=P.addSlide();const first=i===0,pic=pics[i],TW=pic?7.0:11.7;if(pic)s.addImage({data:pic,x:8.35,y:0,w:4.98,h:7.5,sizing:{type:"cover",w:4.98,h:7.5}});
+  s.background={color:first?DARK:BACK};
+  s.addShape(P.ShapeType.rect,{x:0,y:first?6.9:0,w:pic?8.35:13.33,h:first?0.6:0.12,fill:{color:LINE}});
+  if(first){s.addText(x.title||title,{x:0.8,y:2.2,w:TW,h:1.6,fit:"shrink",fontSize:pic?38:44,bold:true,color:"FFFFFF",fontFace:"Segoe UI"});
+   const sub=x.text||x.bullets.map(b=>b.t).join(" · ");if(sub)s.addText(sub,{x:0.8,y:3.9,w:TW,h:1.2,fontSize:20,color:"C9CCF2",fontFace:"Segoe UI"})}
   else{
-   if(x.title)s.addText(x.title,{x:0.7,y:0.45,w:11.9,h:1,fontSize:32,bold:true,color:"14162B",fontFace:"Segoe UI"});
+   if(x.title)s.addText(x.title,{x:0.7,y:0.45,w:TW+.1,h:1,fit:"shrink",fontSize:pic?28:32,bold:true,color:DARK,fontFace:"Segoe UI"});
    const items=[];if(x.text)items.push({text:x.text,options:{fontSize:20,color:"333333",breakLine:true,paraSpaceAfter:8}});
    x.bullets.forEach(b=>items.push({text:b.t,options:{bullet:true,indentLevel:b.sub?1:0,fontSize:b.sub?18:22,color:"222222",breakLine:true,paraSpaceAfter:6}}));
-   if(items.length)s.addText(items,{x:0.8,y:1.6,w:11.7,h:5.3,valign:"top",fontFace:"Segoe UI"});
+   if(items.length)s.addText(items,{x:0.8,y:1.6,w:TW,h:5.3,fit:"shrink",valign:"top",fontFace:"Segoe UI"});
   }
-  s.addText(`${i+1}`,{x:12.4,y:6.95,w:0.6,h:0.4,fontSize:11,color:first?"FFFFFF":"999999",align:"right"});
+  if(!pic)s.addText(`${i+1}`,{x:12.4,y:6.95,w:0.6,h:0.4,fontSize:11,color:first?"FFFFFF":"999999",align:"right"});
   if(x.notes)s.addNotes(x.notes);
  });
  await P.writeFile({fileName:(title.replace(/[^\w\- ]+/g,"").trim()||"slides")+".pptx"});
@@ -1318,6 +1746,105 @@ function artFileName(a){const safe=a.title.replace(/[^\w\- ]+/g,"").trim().repla
  if(a.type==="code"){const f=a.body.match(/```([\w+#.-]*)/);return safe+"."+(EXT[(f?.[1]||"").toLowerCase()]||"txt")}
  return safe+".md"}
 function artPlain(a){if(a.type!=="code")return a.body;const blocks=[...a.body.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map(b=>b[1]);return blocks.length===1?blocks[0]:a.body}
+// ================= real files: Word, Excel and PowerPoint, made right in the browser (no AI power) =================
+const FILE_KIND=t=>/^slides$/.test(t)?["PowerPoint","pptx"]:/^(sheet|spreadsheet)$/.test(t)?["Excel","xlsx"]:/^(doc|report|plan|table|checklist|essay|letter)$/.test(t)?["Word","docx"]:null;
+const xm=x=>String(x??"").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const fileTitle=t=>(String(t||"").replace(/[^\p{L}\p{N}\- _]+/gu,"").trim()||"file").slice(0,60);
+function giveFile(blob,name){const u=URL.createObjectURL(blob),l=document.createElement("a");l.href=u;l.download=name;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+const plainMath=x=>x.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g,"$1/$2").replace(/\\(times|cdot)/g,"×").replace(/\\(div)/g,"÷").replace(/\\(approx)/g,"≈").replace(/\\sqrt\{([^{}]+)\}/g,"√($1)").replace(/\\text\{([^{}]*)\}/g,"$1").replace(/\\[()[\]]|\$\$/g,"").replace(/\\[a-z]+/gi," ");
+// ---- Word ----
+function docRuns(t){
+ let o="";for(const m of plainMath(t).replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g,"$1 ($2)").matchAll(/\*\*(.+?)\*\*|__(.+?)__|\*([^*\n]+)\*|`([^`]+)`|([^*`_]+|[*`_])/g)){
+  const b=m[1]||m[2],i=m[3],c=m[4],x=b||i||c||m[5];
+  o+=`<w:r>${b||i||c?`<w:rPr>${c?'<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>':""}${b?"<w:b/>":""}${i?"<w:i/>":""}</w:rPr>`:""}<w:t xml:space="preserve">${xm(x)}</w:t></w:r>`}
+ return o;
+}
+async function makeDocx(title,body){
+ const Z=await loadZip(),z=new Z(),out=[];let nums=1,inNum=false;const P=(st,t,x="")=>out.push(`<w:p><w:pPr>${st?`<w:pStyle w:val="${st}"/>`:""}${x}</w:pPr>${docRuns(t)}</w:p>`);
+ const L=body.replace(/\[\[photo:[^\]]*\]\]/gi,"").split("\n");if(!/^#\s/.test(L.find(x=>x.trim())||""))P("Title",title);
+ let first=true;
+ for(let i=0;i<L.length;i++){
+  const l=L[i];let m;
+  if(/^\s*\|.*\|\s*$/.test(l)){
+   const rows=[];while(i<L.length&&/^\s*\|.*\|\s*$/.test(L[i])){if(!/^\s*\|?\s*:?-{2,}/.test(L[i]))rows.push(L[i].trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim()));i++}i--;
+   const n=Math.max(...rows.map(r=>r.length)),w=Math.floor(9360/n);
+   out.push(`<w:tbl><w:tblPr><w:tblStyle w:val="Grid"/><w:tblW w:w="9360" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${w}"/>`.repeat(n)}</w:tblGrid>${rows.map((r,k)=>`<w:tr>${k===0?"<w:trPr><w:tblHeader/></w:trPr>":""}${Array.from({length:n},(_,c)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${k===0?'<w:shd w:val="clear" w:color="auto" w:fill="E8EDF7"/>':""}</w:tcPr><w:p><w:pPr><w:spacing w:before="50" w:after="50"/></w:pPr>${docRuns(k===0&&r[c]?`**${r[c].replace(/\*\*/g,"")}**`:r[c]||"")}</w:p></w:tc>`).join("")}</w:tr>`).join("")}</w:tbl><w:p/>`);inNum=false;continue}
+  if(!l.trim()){continue}
+  if(/^\s*```/.test(l)){i++;while(i<L.length&&!/^\s*```/.test(L[i])){out.push(`<w:p><w:pPr><w:pStyle w:val="Code"/></w:pPr><w:r><w:t xml:space="preserve">${xm(L[i])}</w:t></w:r></w:p>`);i++}continue}
+  if(m=l.match(/^(#{1,4})\s+(.*)/)){inNum=false;const t=m[2].replace(/\*\*/g,"");P(first&&m[1].length===1?"Title":"Heading"+Math.min(3,Math.max(1,m[1].length-(/^#\s/m.test(body)?1:0)||1)),t);first=false;continue}
+  first=false;
+  if(m=l.match(/^(\s*)[-*•]\s+(\[[ xX]\]\s+)?(.*)/)){P("",(m[2]?(/x/i.test(m[2])?"☑ ":"☐ "):"")+m[3],m[2]?'<w:spacing w:after="60"/>':`<w:numPr><w:ilvl w:val="${m[1].length>1?1:0}"/><w:numId w:val="1"/></w:numPr><w:spacing w:after="60"/>`);continue}
+  if(m=l.match(/^\s*\d+[.)]\s+(.*)/)){if(!inNum){nums++;inNum=true}P("",m[1],`<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${nums}"/></w:numPr><w:spacing w:after="60"/>`);continue}
+  inNum=false;if(/^\s*(-{3,}|\*{3,})\s*$/.test(l))continue;
+  if(m=l.match(/^>\s?(.*)/)){P("Quote",m[1]);continue}
+  P("",l.trim());
+ }
+ const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',st=(id,n,sz,x="",pp="",based="Normal")=>`<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${n}"/><w:basedOn w:val="${based}"/><w:next w:val="Normal"/><w:qFormat/><w:pPr>${pp}</w:pPr><w:rPr>${x}<w:sz w:val="${sz}"/></w:rPr></w:style>`;
+ z.file("[Content_Types].xml",H+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>');
+ z.file("_rels/.rels",H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+ z.file("word/_rels/document.xml.rels",H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="r2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>');
+ z.file("word/document.xml",H+`<w:document ${W}><w:body>${out.join("")}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+ const keep="<w:keepNext/>",col='<w:color w:val="1F3864"/>';
+ z.file("word/styles.xml",H+`<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri" w:eastAsia="Calibri"/><w:sz w:val="23"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${st("Title","Title",48,"<w:b/>"+col,keep+'<w:spacing w:after="240"/>')}${st("Heading1","heading 1",32,"<w:b/>"+col,keep+'<w:spacing w:before="320" w:after="120"/><w:outlineLvl w:val="0"/>')}${st("Heading2","heading 2",27,"<w:b/>"+col,keep+'<w:spacing w:before="240" w:after="100"/><w:outlineLvl w:val="1"/>')}${st("Heading3","heading 3",24,"<w:b/>"+col,keep+'<w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="2"/>')}${st("Quote","Quote",23,"<w:i/>",'<w:ind w:left="567"/>')}${st("Code","Code",19,'<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>','<w:shd w:val="clear" w:color="auto" w:fill="F3F4F6"/><w:spacing w:after="0"/>')}<w:style w:type="table" w:styleId="Grid"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders>${["top","left","bottom","right","insideH","insideV"].map(b=>`<w:${b} w:val="single" w:sz="4" w:space="0" w:color="BFC5D2"/>`).join("")}</w:tblBorders><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`);
+ const lv=(i,f,t,ind)=>`<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${f}"/><w:lvlText w:val="${t}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${ind}" w:hanging="360"/></w:pPr></w:lvl>`;
+ z.file("word/numbering.xml",H+`<w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>${lv(0,"bullet","•",720)}${lv(1,"bullet","◦",1440)}</w:abstractNum><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${lv(0,"decimal","%1.",720)}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${Array.from({length:nums-1},(_,k)=>`<w:num w:numId="${k+2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`).join("")}</w:numbering>`);
+ return z.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+}
+// ---- Excel ----
+function csvRows(t){
+ t=t.replace(/^```\w*\n|```\s*$/g,"").trim();
+ if(/^\s*\|/.test(t))return t.split("\n").filter(l=>/\|/.test(l)&&!/^\s*\|?\s*:?-{2,}/.test(l)).map(l=>l.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim()));
+ const rows=[[]];let q=false,c="";const push=()=>{rows[rows.length-1].push(c.trim());c=""};let par=0;
+ for(let i=0;i<t.length;i++){const x=t[i];if(q){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=x}else if(x==='"'&&!(c.startsWith("=")))q=true;else if(x===","&&!(c.startsWith("=")&&par>0)){push();par=0}else if(x==="\n"){push();rows.push([]);par=0}else{if(c.startsWith("=")){if(x==="(")par++;if(x===")")par--}c+=x}}
+ push();return rows.filter(r=>r.some(Boolean));
+}
+const colName=n=>{let s="";for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s};
+const cellNum=v=>{const m=String(v).trim().match(/^(-?)\s*([$€£]?)\s*(-?[\d,]*\.?\d+)\s*(%?)$/);if(!m||/^0\d/.test(m[3])||(/,/.test(m[3])&&!/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(m[3])))return null;return{v:+m[3].replace(/,/g,"")*(m[1]?-1:1)/(m[4]?100:1),f:m[2]?2:m[4]?3:0}};
+// works out the formulas so the preview shows real numbers
+function sheetValues(rows){
+ const memo={},busyC={};
+ const at=(c,r)=>{const k=c+","+r;if(k in memo)return memo[k];if(busyC[k])throw new Error("loop");const raw=rows[r]?.[c]??"";busyC[k]=1;let v;if(raw.startsWith("="))v=calc(raw.slice(1));else{const n=cellNum(raw);v=n?n.v:raw}delete busyC[k];return memo[k]=v};
+ const idx=a=>{const m=a.replace(/\$/g,"").match(/^([A-Z]+)(\d+)$/);let c=0;for(const x of m[1])c=c*26+x.charCodeAt(0)-64;return[c-1,+m[2]-1]};
+ function calc(f){
+  let p=0;const t=f.replace(/"[^"]*"|[^"]+/g,x=>x[0]==='"'?x:x.toUpperCase()).match(/\$?[A-Z]{1,2}\$?\d+(?::\$?[A-Z]{1,2}\$?\d+)?|[A-Z]+(?=\()|\d+\.?\d*|"[^"]*"|<=|>=|<>|[-+*\/^(),<>=&%]/g)||[];if(t.join("").length!==f.replace(/\s/g,"").length&&!/"/.test(f))throw new Error("bad");
+  const list=()=>{const a=[];if(t[p]!==")")do{const x=t[p];if(/:/.test(x||"")){p++;const [s,e]=x.split(":").map(idx);for(let r=s[1];r<=e[1];r++)for(let c=s[0];c<=e[0];c++)a.push(at(c,r))}else a.push(cmp())}while(t[p]===","&&++p);p++;return a};
+  const num=x=>{const n=typeof x==="number"?x:x===""?0:+x;if(isNaN(n))throw new Error("text");return n},nums=a=>a.filter(x=>typeof x==="number");
+  const atom=()=>{const x=t[p++];if(x==="("){const v=cmp();p++;return v}if(x==="-")return -num(pow());if(x==="+")return num(pow());if(/^\d/.test(x))return +x;if(/^"/.test(x))return x.slice(1,-1);
+   if(/^[A-Z]+$/.test(x)&&t[p]==="("){p++;const a=list(),n=nums(a);switch(x){case"SUM":return n.reduce((q,w)=>q+w,0);case"AVERAGE":if(!n.length)throw 0;return n.reduce((q,w)=>q+w,0)/n.length;case"MIN":return Math.min(...n);case"MAX":return Math.max(...n);case"COUNT":return n.length;case"COUNTA":return a.filter(q=>q!=="").length;case"ROUND":return +num(a[0]).toFixed(a[1]||0);case"IF":return a[0]?a[1]:a[2]??false;case"ABS":return Math.abs(num(a[0]));case"SQRT":return Math.sqrt(num(a[0]));case"PRODUCT":return n.reduce((q,w)=>q*w,1)}throw new Error("fn")}
+   if(/^\$?[A-Z]+\$?\d+$/.test(x||""))return at(...idx(x));throw new Error("bad")};
+  const pct=()=>{let v=atom();while(t[p]==="%"){p++;v=num(v)/100}return v},pow=()=>{let v=pct();while(t[p]==="^"){p++;v=num(v)**num(pct())}return v},mul=()=>{let v=pow();while(/^[*\/]$/.test(t[p]||"")){const o=t[p++],w=num(pow());if(o==="/"&&!w)throw new Error("div");v=o==="*"?num(v)*w:num(v)/w}return v},add=()=>{let v=mul();while(/^[-+&]$/.test(t[p]||"")){const o=t[p++],w=mul();v=o==="&"?""+v+w:o==="+"?num(v)+num(w):num(v)-num(w)}return v},cmp=()=>{let v=add();while(/^(<=|>=|<>|<|>|=)$/.test(t[p]||"")){const o=t[p++],w=add();v=o==="<="?v<=w:o===">="?v>=w:o==="<>"?v!==w:o==="<"?v<w:o===">"?v>w:v===w}return v};
+  const v=cmp();if(p<t.length)throw new Error("bad");return v;
+ }
+ return rows.map((r,y)=>r.map((x,c)=>{try{return at(c,y)}catch{return x.startsWith("=")?null:x}}));
+}
+const colFmt=(rows,c,deep=0)=>{for(const r of rows.slice(1)){const n=cellNum(r[c]??"");if(n?.f)return n.f}
+ // totals made from money are money too
+ if(deep<3)for(const r of rows.slice(1)){const x=r[c]??"";if(!x.startsWith("=")||/COUNT/i.test(x))continue;for(const m of x.toUpperCase().matchAll(/([A-Z]{1,2})\d+/g)){let k=0;for(const y of m[1])k=k*26+y.charCodeAt(0)-64;if(k-1!==c&&colFmt(rows,k-1,deep+1)===2)return 2}}
+ return 0};
+function sheetHTML(body){
+ const rows=csvRows(body);if(!rows.length)return "";const v=sheetValues(rows),n=Math.max(...rows.map(r=>r.length)),f=Array.from({length:n},(_,c)=>colFmt(rows,c));
+ const show=(x,c,raw)=>x===null?raw:typeof x==="number"?(f[c]===3?+(x*100).toFixed(2)+"%":(f[c]===2?(x<0?"-":"")+"$"+Math.abs(x).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}):(+x.toFixed(4)).toLocaleString("en-US",{useGrouping:Math.abs(x)>=10000,maximumFractionDigits:4}))):String(x);
+ return `<div class="tbl sheet"><table><thead><tr><th></th>${Array.from({length:n},(_,c)=>`<th>${colName(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r,y)=>`<tr><th>${y+1}</th>${Array.from({length:n},(_,c)=>`<td${typeof v[y][c]==="number"?' class="n"':""}${(r[c]||"").startsWith("=")?` title="${esc(r[c])}"`:""}>${y===0?"<b>":""}${esc(show(v[y][c]??"",c,r[c]||""))}${y===0?"</b>":""}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+async function makeXlsx(title,body){
+ const Z=await loadZip(),z=new Z(),rows=csvRows(body),val=sheetValues(rows),n=Math.max(1,...rows.map(r=>r.length)),H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',N='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"',fm=Array.from({length:n},(_,c)=>colFmt(rows,c));
+ const cell=(x,c,y)=>{const ref=colName(c)+(y+1);if(x==="")return "";if(x.startsWith("=")){const v=val[y][c],s=fm[c];return `<c r="${ref}"${s?` s="${s}"`:""}${typeof v==="string"?' t="str"':typeof v==="boolean"?' t="b"':""}><f>${xm(x.slice(1))}</f>${v===null||v===undefined?"":`<v>${xm(typeof v==="boolean"?+v:v)}</v>`}</c>`}
+  const k=y?cellNum(x):null;return k?`<c r="${ref}"${k.f||fm[c]?` s="${k.f||fm[c]}"`:""}><v>${k.v}</v></c>`:`<c r="${ref}" t="inlineStr"${y?"":' s="1"'}><is><t xml:space="preserve">${xm(x)}</t></is></c>`};
+ const wide=Array.from({length:n},(_,c)=>Math.min(48,Math.max(9,...rows.map(r=>(r[c]||"").startsWith("=")?10:(r[c]||"").length))+3));
+ z.file("[Content_Types].xml",H+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+ z.file("_rels/.rels",H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+ z.file("xl/_rels/workbook.xml.rels",H+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="r2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+ z.file("xl/workbook.xml",H+`<workbook ${N} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xm(fileTitle(title).slice(0,31))}" sheetId="1" r:id="r1"/></sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>`);
+ z.file("xl/styles.xml",H+`<styleSheet ${N}><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F3864"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="10" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
+ z.file("xl/worksheets/sheet1.xml",H+`<worksheet ${N}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${wide.map((x,c)=>`<col min="${c+1}" max="${c+1}" width="${x}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((r,y)=>`<row r="${y+1}">${r.map((x,c)=>cell(x,c,y)).join("")}</row>`).join("")}</sheetData></worksheet>`);
+ return z.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+async function saveArt(a){
+ const k=FILE_KIND(a.type);if(!k){download(artFileName(a),artPlain(a));return}
+ try{if(k[1]==="pptx"){await downloadPptx(a.title,slidesOf(a.body));return}
+  giveFile(await (k[1]==="xlsx"?makeXlsx:makeDocx)(a.title,a.body),fileTitle(a.title)+"."+k[1]);toast(`Your ${k[0]} file is downloading`)}catch(e){logError("file",e.message);toast("Couldn't make the file. Check your internet and try again.")}
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-artget]");if(!b)return;const [i,k]=b.dataset.artget.split(":").map(Number),a=artifactsOf(cur?.messages[i]?.content)[k];if(a)saveArt(a)});
 let zipLib=null;
 async function artZip(a){
  if(!zipLib){await new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";sc.onload=ok;sc.onerror=no;document.head.append(sc)});zipLib=window.JSZip}
@@ -1330,7 +1857,7 @@ document.addEventListener("click",async e=>{
  if(e.target.closest("#artClose")){closeArtifact();return}
  const a=curArt();if(!a)return;
  if(e.target.closest("#artCopy")){navigator.clipboard.writeText(artPlain(a)).then(()=>toast("Copied"));return}
- if(e.target.closest("#artDl")){download(artFileName(a),artPlain(a));return}
+ if(e.target.closest("#artDl")){saveArt(a);return}
  if(e.target.closest("#artZip")){artZip(a).catch(()=>toast("Couldn't make the zip"));return}
  if(e.target.closest("#artEditBtn")){
   const ed=$("#artEdit");
@@ -1435,7 +1962,7 @@ async function streamChat(msgs,onText,onWait){
 let logoImg=null;
 async function stampLogo(g,w,h){
  try{
-  if(!logoImg){logoImg=new Image();logoImg.src="icon-192.png";await logoImg.decode()}
+  if(!logoImg){logoImg=new Image();logoImg.src="icon-192.png?v=4";await logoImg.decode()}
   const size=Math.round(Math.max(18,Math.min(w,h)*0.04)),pad=Math.round(size*0.45);
   g.save();g.globalAlpha=0.28;
   g.drawImage(logoImg,w-size-pad,h-size-pad,size,size);
@@ -1766,6 +2293,7 @@ window.addEventListener("unhandledrejection",e=>logError("promise",e.reason?.mes
 async function send(text,opt={}){
  if(!S.seenIntro){S.seenIntro=1;try{saveS()}catch{}}
  text=String(text||"").trim();if(busy)return;const T0=Date.now();
+ if(FOLDER&&!opt.tool&&!opt.label&&!pending.length){const f=folderMatch(text);if(f&&await openFromFolder(f))for(let k=0;k<240&&!filesReady();k++)await sleep(250)}
  if(pending.length&&!filesReady()){toast("Still reading your file…");return}
  const att=opt.tool?null:takeFiles();
  if(!text&&att)text=att.images?.length&&att.images.length===att.meta.length?(att.images.length>1?"What's in these pictures?":"What's in this picture?"):att.meta.length>1?"Look at these files and tell me what's in them.":"Look at this file and tell me what's in it.";
@@ -1790,7 +2318,8 @@ async function send(text,opt={}){
  const bot={role:"assistant",content:""};cur.messages.push(bot);
  $("#input").value="";grow();setBusy(true);saveChats();renderList();renderChat();closeSide();
  try{
-  const quick=!tool&&!att&&(VID_RE.test(text)&&!/youtu\.?be|website|html|\b(app|game|script|code|idea|title|plan)\b/i.test(text)?"I can't make videos, but I can draw you a picture of it. Just say \"draw\" and what you want to see.":quickReply(text));
+  const bcmd=!att&&!opt.voice&&!opt.label&&OWN_IMG?browserCommand(text):null;if(bcmd){tool=null;if(bcmd[0]==="folder")setTimeout(()=>FOLDER?showFolder():(openBrowser(),brHome()),50);else if(bcmd[0])setTimeout(()=>openBrowser(bcmd[0]),50);else setTimeout(()=>{openBrowser();brHome()},50)}
+  const quick=bcmd?bcmd[1]||"Tap **Open a folder on this computer** and pick one. I can only read what you choose. 📁":!tool&&!att&&(VID_RE.test(text)&&!/youtu\.?be|website|html|\b(app|game|script|code|idea|title|plan)\b/i.test(text)?"I can't make videos, but I can draw you a picture of it. Just say \"draw\" and what you want to see.":quickReply(text));
   const free=quick||tool||att||opt.voice?"":await freeAnswer(text);
   if(quick||free)await typeOut(bot,quick||free);
   else if(tool==="edit"){
@@ -2407,7 +2936,7 @@ function stepHTML(st){
  return `<span class="stp"><svg aria-hidden="true"><use href="#i-${ic}"/></svg><span class="shimmer">${esc(l)}</span>${m[2]?`<small>${m[2]}</small>`:""}</span>`;
 }
 // ================= rendering =================
-const FOLLOWUPS=[["Explain it simpler","Can you explain that more simply, like I'm new to it?"],["Give an example","Can you give me an example?"],["Quiz me on this","Quiz me on this with 3 questions, one at a time."],["Tell me more","Tell me more about this."]];
+const FOLLOWUPS=[["Explain it simpler","Can you explain that more simply, like I'm new to it?"],["Give an example","Can you give me an example?"],["Tell me more","Tell me more about this."]];
 function msgHTML(m,i,last){
  if(m.role==="user"){
   const canEdit=!busy&&cur&&i===cur.messages.length-2;
@@ -3286,22 +3815,27 @@ function nowNote(text){
 }
 const WEB_CACHE=new Map();
 // ================= Orthosie browser: search and read web pages without leaving the app (uses no AI power) =================
-const BR={hist:[],at:-1,page:null,n:0};
+const BR={hist:[],at:-1,page:null,n:0,tab:"all",q:""};
+const ytOf=u=>(String(u||"").match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/)||[])[1];
 const brUrl=t=>{t=t.trim();if(/^https?:\/\//i.test(t))return t;return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t)?"https://"+t:""};
 function openBrowser(what){
  if(artOpen)closeArtifact();if(!$("#runPanel").hidden)closeRun();
  $("#brPanel").hidden=false;document.body.classList.add("artopen");
- if(what)brGo(what);else if(!BR.hist.length){$("#brBody").innerHTML=`<div class="brhome"><svg class="i"><use href="#i-globe"/></svg><b>Browse the web</b><p>Search for anything or type a site address. Pages open as clean, easy to read text, and you can ask ${esc(nm())} about them.</p></div>`;brNav()}
+ if(what)brGo(what);else if(!BR.hist.length)brHome();
  if(!what)$("#brIn").focus();
 }
+function brHome(){
+ BR.page=null;$("#brIn").value="";$("#brBody").innerHTML=`<div class="brhome"><svg class="blogo"><use href="#logo"/></svg><form id="brBig"><svg class="i"><use href="#i-globe"/></svg><input placeholder="Search the web or type a site" aria-label="Search the web" autocomplete="off"></form><div class="brq">${[["Videos","v:funny animals"],["News","n:today"],["Pictures","i:cute cats"],["Weather","weather"],["Wikipedia","https://en.wikipedia.org/wiki/Special:Random"]].map(([l,q])=>`<button type="button" class="btn" data-brq="${esc(q)}">${l}</button>`).join("")}</div>${folderOK()?`<button type="button" class="btn" data-folder><svg class="i"><use href="#i-folder"/></svg>${FOLDER?esc(FOLDER.name):"Open a folder on this computer"}</button>`:""}</div>`;brNav();setTimeout(()=>$("#brBig input")?.focus(),40);
+}
 function closeBrowser(){$("#brPanel").hidden=true;document.body.classList.remove("artopen")}
-function brNav(){$("#brBack").disabled=BR.at<1;$("#brFwd").disabled=BR.at>=BR.hist.length-1;$("#brOut").hidden=!BR.page?.url;$("#brAsk").hidden=!BR.page?.text}
+function brNav(){$("#brBack").disabled=BR.at<1;$("#brFwd").disabled=BR.at>=BR.hist.length-1;$("#brOut").hidden=!BR.page?.url;$("#brAsk").hidden=!(BR.page?.text||BR.page?.yt||BR.page?.results);$("#brQ").placeholder=BR.page?.results?"Ask Phobos about this search":BR.page?.yt?"Ask about this video":"Ask about this page"}
 function brGo(what,keep){
  what=String(what||"").trim();if(!what)return;
+ const tb=what.match(/^([vin]):(.+)$/);BR.tab=tb?{v:"videos",i:"images",n:"news"}[tb[1]]:"all";
  if(!keep){BR.hist=BR.hist.slice(0,BR.at+1);BR.hist.push(what);BR.at=BR.hist.length-1}
- const u=brUrl(what),run=++BR.n;$("#brIn").value=what;BR.page=u?{url:u}:null;brNav();
+ const u=tb?"":brUrl(what),run=++BR.n;$("#brIn").value=tb?tb[2]:what;BR.page=u?{url:u}:null;brNav();
  const body=$("#brBody");body.scrollTop=0;body.innerHTML=`<p class="shimmer">${u?"Opening the page":"Searching the web"}…</p>`;
- (u?brRead(u):brSearch(what)).then(h=>{if(run!==BR.n)return;body.innerHTML=h;brNav()}).catch(()=>{if(run===BR.n)body.innerHTML=`<p>I couldn't connect. Check your internet and try again.</p>`});
+ (u?(ytOf(u)?brVideo(ytOf(u)):brRead(u)):brFind(tb?tb[2]:what,BR.tab)).then(h=>{if(run!==BR.n)return;body.innerHTML=h;brNav()}).catch(()=>{if(run===BR.n)body.innerHTML=`<p>I couldn't connect. Check your internet and try again.</p>`});
 }
 // the official website of a thing, from Wikidata (free, no AI)
 async function officialSite(q){
@@ -3312,11 +3846,33 @@ async function officialSite(q){
   for(const h of hits){const c=(e.entities?.[h.id]?.claims?.P856||[]).filter(x=>x.rank!=="deprecated"&&/^https?:/.test(x.mainsnak?.datavalue?.value||""));const b=c.find(x=>x.rank==="preferred")||c[0];if(b)return{title:h.label,url:b.mainsnak.datavalue.value,site:"Official site",text:h.description||""}}
  }catch{}return null;
 }
+const brTabs=(q,t)=>`<div class="brtabs" role="tablist">${[["all","All",""],["images","Pictures","i:"],["videos","Videos","v:"],["news","News","n:"]].map(([k,l,p])=>`<button type="button" role="tab" aria-selected="${k===t}" class="${k===t?"on":""}" data-br="${esc(p+q)}">${l}</button>`).join("")}</div>`;
+async function brFind(q,tab){
+ let h="";
+ if(tab==="videos"){
+  const j=await withTimeout(fetch(`${OWN_IMG}/videos?q=${encodeURIComponent(q)}`).then(r=>r.json()),12000).catch(()=>({})),v=j.videos||[];
+  h=v.length?`<div class="brvids">${v.map(x=>`<button type="button" data-br="https://www.youtube.com/watch?v=${x.id}"><span class="vt"><img src="https://i.ytimg.com/vi/${x.id}/mqdefault.jpg" alt="" loading="lazy">${x.len?`<i>${esc(x.len)}</i>`:""}</span><b>${esc(x.title)}</b><small>${esc(x.channel)}</small></button>`).join("")}</div>`:`<p>I couldn't load videos right now.</p><p><a class="btn pri" href="https://www.youtube.com/results?search_query=${encodeURIComponent(q)}" target="_blank" rel="noopener">Search on YouTube</a></p>`;
+ }else if(tab==="images"){
+  const j=await withTimeout(fetch(`https://api.openverse.org/v1/images/?page_size=20&mature=false&q=${encodeURIComponent(q)}`).then(r=>r.ok?r.json():{}),10000).catch(()=>({})),l=(j.results||[]).filter(x=>x.thumbnail);
+  h=l.length?`<div class="brpics">${l.map(x=>`<a href="${esc(x.foreign_landing_url||x.url)}" target="_blank" rel="noopener" title="${esc((x.title||"Picture")+(x.creator?" by "+x.creator:""))}"><img src="${esc(x.thumbnail)}" alt="${esc(x.title||q)}" loading="lazy"></a>`).join("")}</div>`:`<p>No free pictures found for <b>${esc(q)}</b>.</p>`;
+ }else if(tab==="news"){
+  const l=(await webSearch(q==="today"?"top news today":q+" news")).filter(x=>x.url);l.sort((a,b)=>(b.news?1:0)-(a.news?1:0));
+  h=l.length?l.map(brRow).join(""):`<p>No news found for <b>${esc(q)}</b>.</p>`;
+ }else h=await brSearch(q);
+ BR.page={results:1,q};return brTabs(q,tab)+h;
+}
+const brHost=u=>{try{return new URL(u).hostname.replace(/^www\./,"")}catch{return ""}};
+const brRow=x=>`<button type="button" class="brres" data-br="${esc(x.url)}"><small><img class="fav" src="https://icons.duckduckgo.com/ip3/${esc(brHost(x.url))}.ico" alt="" loading="lazy">${esc(x.site&&x.site!==brHost(x.url)?x.site+" · "+brHost(x.url):brHost(x.url))}</small><b>${esc(x.title)}</b><span>${esc(String(x.text||"").slice(0,190))}</span></button>`;
+async function brVideo(id){
+ BR.page={url:"https://www.youtube.com/watch?v="+id,yt:id};
+ const t=await withTimeout(fetch("https://www.youtube.com/oembed?format=json&url="+encodeURIComponent(BR.page.url)).then(r=>r.ok?r.json():{}),5000).catch(()=>({}));
+ return `<div class="brplay"><iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0" title="${esc(t.title||"Video")}" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div><h3>${esc(t.title||"Video")}</h3><p class="sub">${esc(t.author_name||"YouTube")}</p><p class="sub">If it won't play here, the owner turned that off. Use Open site.</p>`;
+}
 async function brSearch(q){
  const [found,off]=await Promise.all([webSearch(q),officialSite(q)]);
- const host=u=>{try{return new URL(u).hostname.replace(/^www\./,"")}catch{return ""}},r=off?[off,...found.filter(x=>x.url.replace(/\/$/,"")!==off.url.replace(/\/$/,""))]:found;
+ const r=off?[off,...found.filter(x=>x.url.replace(/\/$/,"")!==off.url.replace(/\/$/,""))]:found;
  if(!r.length)return `<p>Nothing found for <b>${esc(q)}</b>. Try other words.</p>`;
- return `<p class="sub">${r.length} results</p>`+r.map(x=>`<button type="button" class="brres" data-br="${esc(x.url)}"><small>${esc(x.site===host(x.url)?x.site:x.site+" · "+host(x.url))}</small><b>${esc(x.title)}</b><span>${esc(String(x.text||"").slice(0,190))}</span></button>`).join("");
+ return `<button type="button" class="btn brai" data-brai><svg class="i"><use href="#i-spark"/></svg>Let ${esc(nm())} answer this</button>`+r.map(brRow).join("");
 }
 async function brRead(u){
  const p=await withTimeout(fetch(`${OWN_IMG}/read?links=1&url=${encodeURIComponent(u)}`).then(r=>r.json()),12000);
@@ -3331,8 +3887,46 @@ $("#brForm").onsubmit=e=>{e.preventDefault();brGo($("#brIn").value)};
 $("#brBack").onclick=()=>{if(BR.at>0)brGo(BR.hist[--BR.at],true)};
 $("#brFwd").onclick=()=>{if(BR.at<BR.hist.length-1)brGo(BR.hist[++BR.at],true)};
 $("#brOut").onclick=()=>{if(BR.page?.url)window.open(BR.page.url,"_blank","noopener")};
-$("#brBody").addEventListener("click",e=>{const b=e.target.closest("[data-br]");if(b)brGo(b.dataset.br)});
-$("#brAsk").onsubmit=e=>{e.preventDefault();const q=$("#brQ").value.trim()||"Summarize this page",u=BR.page?.url;if(!u||busy)return;$("#brQ").value="";if(innerWidth<=820)closeBrowser();if(typeof wsOn!=="undefined"&&wsOn)showWs(false);send(`${q} ${u}`)};
+$("#brBody").addEventListener("click",e=>{const b=e.target.closest("[data-br],[data-brq]");if(b){brGo(b.dataset.br||b.dataset.brq);return}if(e.target.closest("[data-brai]")){askSearch("");return}if(e.target.closest("[data-folder]")){FOLDER?showFolder():pickFolder();return}const f=e.target.closest("[data-ff]");if(f)openFromFolder(FOLDER.files[+f.dataset.ff])});
+$("#brBody").addEventListener("submit",e=>{if(e.target.id==="brBig"){e.preventDefault();brGo(e.target.querySelector("input").value)}});
+$("#brBody").addEventListener("error",e=>{if(e.target.classList?.contains("fav"))e.target.remove();else if(e.target.closest?.(".brpics"))e.target.closest("a").remove()},true);
+function askSearch(q){if(busy){toast("Wait for Phobos to finish");return}const t=BR.page?.q||$("#brIn").value;if(innerWidth<=820)closeBrowser();send(q?`${q} (about: ${t})`:t,{forceWeb:true})}
+// ---- a folder on this computer: they pick it, the browser asks, and only reading is allowed ----
+let FOLDER=null;const folderOK=()=>!!window.showDirectoryPicker&&self===top;
+const F_OK=/\.(txt|md|csv|json|lua|luau|js|ts|py|html?|css|xml|pdf|docx|xlsx|pptx|odt|ods|odp|png|jpe?g|webp|gif|mp3|wav|m4a|ogg|mp4|mov|webm)$/i;
+async function pickFolder(){
+ if(!folderOK()){toast("This browser can't open folders. Try Chrome or Edge on a computer.");return}
+ let h;try{h=await window.showDirectoryPicker({mode:"read"})}catch(e){if(e.name!=="AbortError")toast("Couldn't open that folder");return}
+ const files=[];const walk=async(d,p,k)=>{for await(const [n,x] of d.entries()){if(files.length>=400)return;if(/^[.$~]|^node_modules$|^AppData$/i.test(n))continue;if(x.kind==="file"){if(F_OK.test(n))files.push({n,p,h:x})}else if(k<3)await walk(x,p+n+"/",k+1).catch(()=>{})}};
+ openBrowser();$("#brBody").innerHTML=`<p class="shimmer">Looking in ${esc(h.name)}…</p>`;await walk(h,"",0);files.sort((a,b)=>a.p.localeCompare(b.p)||a.n.localeCompare(b.n));FOLDER={name:h.name,files};showFolder();
+}
+function showFolder(){
+ $("#brPanel").hidden=false;document.body.classList.add("artopen");BR.page=null;$("#brIn").value="";brNav();
+ $("#brBody").innerHTML=`<h3>${esc(FOLDER.name)}</h3><p class="sub">${FOLDER.files.length} files. ${esc(nm())} can only read a file when you tap it or ask for it by name. He can't change or delete anything, and access ends when you close this page.</p>${FOLDER.files.map((f,i)=>`<button type="button" class="brfile" data-ff="${i}"><svg class="i"><use href="#i-${/\.(png|jpe?g|webp|gif)$/i.test(f.n)?"image":/\.(mp4|mov|webm)$/i.test(f.n)?"video":"pen"}"/></svg><span>${esc(f.n)}<small>${esc(f.p)}</small></span></button>`).join("")||"<p>No files I can read in there.</p>"}`;
+}
+async function openFromFolder(f){try{await addFiles([await f.h.getFile()]);toast(`Opened ${f.n}. Ask me anything about it.`);$("#input").focus();return true}catch{toast("Couldn't open that file");return false}}
+// "open my shark report" -> the file with the best matching name
+function folderMatch(t){
+ if(!FOLDER||t.length>160||!/\b(open|read|look at|check|find|show|summari[sz]e|what('?s| is) in|use|play|listen to|watch)\b/i.test(t))return null;
+ const ws=t.toLowerCase().replace(/[^\p{L}\p{N}. ]/gu," ").split(/\s+/).filter(x=>x.length>2&&!/^(open|read|look|check|find|show|summari[sz]e|what|whats|the|and|for|use|play|listen|watch|file|document|doc|spreadsheet|sheet|from|folder|computer|please|can|you|tell|about|video|audio|picture)$/.test(x));if(!ws.length)return null;
+ let best=null,sc=0;for(const f of FOLDER.files){const n=f.n.toLowerCase(),k=ws.filter(w=>n.includes(w)).length+(ws.some(w=>w===n)?3:0);if(k>sc){sc=k;best=f}}
+ return best&&(sc>=2||sc===ws.length||sc>=3)?best:null;
+}
+// "open youtube", "play a video about sharks", "search for red pandas in the browser": done right away, no AI power
+function browserCommand(t){
+ const x=t.trim().replace(/[.!?]+$/,"").replace(/^(hey |yo |ok |okay |bro |phobos |can you |could you |please |pls |i want you to |i want to )+/i,"");if(x.length>120||/\n/.test(x))return null;let m;
+ if(/^(open|launch|start|show)( me)?( up)? (the |your |a |my )?(web ?)?browser$/i.test(x))return["","Here's the browser! 🌐 Search for anything, or tell me what to look for."];
+ if(/^(open|show)( me)? (a |my |the )?folder$/i.test(x))return["folder",""];
+ if(m=x.match(/^(?:open|go to|visit|take me to|pull up)\s+((?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?)$/i))return[m[1],`Opening **${m[1].replace(/^https?:\/\/(www\.)?/,"")}** 🌐`];
+ if(m=x.match(/^(?:open|go to|visit|take me to|pull up)\s+(?:up )?(youtube|google|wikipedia|roblox|minecraft|scratch|khan academy|amazon|netflix|spotify|reddit|github|bing|nasa)$/i)){const k=m[1].toLowerCase();return[k==="youtube"?"v:trending for kids":/google|bing/.test(k)?"":"https://"+({wikipedia:"en.wikipedia.org/wiki/Main_Page",scratch:"scratch.mit.edu","khan academy":"www.khanacademy.org",minecraft:"www.minecraft.net",nasa:"www.nasa.gov"}[k]||"www."+k+".com"),`Opening **${m[1]}** 🌐`]}
+ if(m=x.match(/^(?:play|watch|open|show|find|search|put on|pull up)(?: me)?(?: up)?\s+(?:a |an |some |the )?(?:(funny|good|short|cool|youtube) )?(?:videos?|clips?|trailers?)\s+(?:of|about|on|for|with|where|showing)\s+(.+)$/i))return["v:"+((m[1]&&!/youtube/i.test(m[1])?m[1]+" ":"")+m[2]+(/trailer/i.test(x)?" trailer":"")),`Here are some videos about **${m[2]}** 🎬`];
+ if(m=x.match(/^(?:play|watch|show(?: me)?|find(?: me)?|put on|search(?: for)?)\s+(.{2,70}?)\s+(?:videos?|trailers?|on youtube|youtube videos?|music video)$/i))return["v:"+m[1]+(/trailer/i.test(x)?" trailer":""),`Here you go, **${m[1]}** 🎬`];
+ if(m=x.match(/^(?:search|google|look up|look for|browse|find)(?: for)?\s+(.{2,90}?)\s+(?:in|on|with|using) (?:the |your |my )?(?:web ?)?browser$/i))return[m[1],`Here's what I found for **${m[1]}** 🌐 Tap **Let ${nm()} answer this** if you want me to sum it up.`];
+ if(m=x.match(/^google\s+(.{2,90})$/i))return[m[1],`Here's what I found for **${m[1]}** 🌐`];
+ if(m=x.match(/^(?:show|find)(?: me)?\s+(?:some )?(?:real )?(?:photos?|pictures?|pics?|images?)\s+of\s+(.{2,80})\s+(?:in|on|from) the (?:web|internet|browser)$/i))return["i:"+m[1],`Pictures of **${m[1]}** 📷`];
+ return null;
+}
+$("#brAsk").onsubmit=e=>{e.preventDefault();const q=$("#brQ").value.trim()||(BR.page?.results?"":BR.page?.yt?"What is this video about?":"Summarize this page"),u=BR.page?.url;if(busy)return;if(BR.page?.results){$("#brQ").value="";askSearch(q);return}if(!u)return;$("#brQ").value="";if(innerWidth<=820)closeBrowser();if(typeof wsOn!=="undefined"&&wsOn)showWs(false);send(`${q} ${u}`)};
 document.addEventListener("click",e=>{const a=e.target.closest("a.src");if(a&&!e.ctrlKey&&!e.metaKey&&!NO_READ.test(a.href)){e.preventDefault();openBrowser(a.href)}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#brPanel").hidden&&!document.querySelector(".modal:not([hidden])"))closeBrowser()});
 // ================= deep research: several searches, ranked sources =================
@@ -3677,7 +4271,7 @@ function fileChipsHTML(files){return `<div class="mfiles">${files.map(f=>`<span 
 // the + button: one tidy menu for adding things
 function openPlusMenu(){
  const m=$("#ctx"),b=$("#attachBtn");
- const items=[["files","clip","Photos & files","Pictures, PDFs, code"],["camera","image","Take a photo","Use your camera"],["image","spark",imgMode?"Stop making a picture":"Create image","Draw anything"],["rbxfix","code","Fix a Roblox error","Paste the red Output error"],["rbxkit","folder","Roblox starter kit","A whole game system as a ZIP"],["prompts","bookmark","Saved prompts","Reuse your favorites"],["agent","flag","Agents & tone","Pick who helps you"]];
+ const items=[["files","clip","Photos & files","Pictures, PDFs, code"],...(folderOK()?[["folder","folder",FOLDER?"Folder: "+FOLDER.name:"Open a folder","Let me read files you pick"]]:[]),["camera","image","Take a photo","Use your camera"],["image","spark",imgMode?"Stop making a picture":"Create image","Draw anything"],["rbxfix","code","Fix a Roblox error","Paste the red Output error"],["rbxkit","folder","Roblox starter kit","A whole game system as a ZIP"],["prompts","bookmark","Saved prompts","Reuse your favorites"],["agent","flag","Agents & tone","Pick who helps you"]];
  m.innerHTML=`<div class="pm">${items.filter(([k])=>k!=="camera"||matchMedia("(pointer:coarse)").matches).map(([k,ic,l,d])=>`<button type="button" data-plus="${k}"><svg><use href="#i-${ic}"/></svg><b>${l}</b><small>${d}</small></button>`).join("")}</div>`;
  placeCtx(b);b.setAttribute("aria-expanded","true");
  m.onclick=e=>{
@@ -3686,6 +4280,7 @@ function openPlusMenu(){
   if(k==="rbxkit"){m.innerHTML=`<div class="pm"><div class="pmh">Pick a game kit 🎮</div>${RBX_KITS.map((K,i)=>`<button type="button" data-kit="${i}"><span class="kic">${K[0]}</span><b>${K[1]}</b><small>${K[2]}</small></button>`).join("")}</div>`;return}
   closeCtx();
   if(k==="files")$("#fileIn").click();
+  else if(k==="folder")FOLDER?showFolder():pickFolder();
   else if(k==="camera"){const c=document.createElement("input");c.type="file";c.accept="image/*";c.capture="environment";c.onchange=()=>{const f=$("#fileIn");const dt=new DataTransfer();[...c.files].forEach(x=>dt.items.add(x));f.files=dt.files;f.dispatchEvent(new Event("change"))};c.click()}
   else if(k==="rbxfix"){const i=$("#input");i.value="Fix this Roblox error:\n";grow();i.focus();toast("Paste the red error from Output, and your script if you can 🛠️")}
   else if(k==="image"){$("#imgTool").click();$("#input").focus()}
@@ -4401,7 +4996,6 @@ const VPRESETS=[
 ];
 const EMO={low:"Keep your emotion subtle and even.",normal:"",high:"Be very expressive: show real excitement, surprise, warmth and humor in your words, use exclamations and natural reactions like 'oh wow', 'hmm', 'haha' where they fit."};
 
-setTimeout(()=>{if(store.get("seenVid",false)||!$("#gate").hidden||!(cur?.messages?.length||chats.length))return;store.set("seenVid",true);toast("New: Phobos can make videos! 🎬 Tap + → Create video.")},2500);
 })();
 if(window.visualViewport){const vv=visualViewport,fit=()=>{const kb=Math.max(0,innerHeight-vv.height-vv.offsetTop);document.documentElement.style.setProperty("--kb",kb+"px");document.body.classList.toggle("kbopen",kb>80)};vv.addEventListener("resize",fit);vv.addEventListener("scroll",fit)}
 (()=>{const s=document.getElementById("splash");if(!s)return;const wait=Math.max(0,900-performance.now());setTimeout(()=>{s.classList.add("gone");setTimeout(()=>s.remove(),500)},wait)})();

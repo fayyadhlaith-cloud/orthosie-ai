@@ -85,31 +85,34 @@ const CONFIG={
  imageServer:"https://orthosie-ai.fayyadhlaith.workers.dev"  // your own Cloudflare server (FLUX pictures)
 };
 const MODELS=[
- {id:"auto",name:"Phobos Auto",desc:"Best for almost everything. Picks the right brain for you.",cost:2,auto:true},
+ {id:"auto",name:"Phobos Auto",desc:"Best for almost everything. Picks the right brain for you.",cost:1,auto:true},
  {id:"phobos-1.4",name:"Phobos 1.4",desc:"The smartest. Slower and uses more credits.",cost:4,deep:true,mode:"pro",isNew:true},
- {id:"phobos-1.3",name:"Phobos 1.3",desc:"The fastest.",cost:2,mode:"fast"},
+ {id:"phobos-1.3",name:"Phobos 1.3",desc:"The fastest.",cost:1,mode:"fast"},
  {id:"phobos-code",name:"Phobos Code",desc:"A brain made for programming: Roblox Luau, JavaScript, Python and more.",cost:3,mode:"code"},
  {id:"phobos-1.2",name:"Phobos 1.2",desc:"Older model. Simple and quick.",cost:1,mode:"lite",old:true},
  {id:"phobos-1.1",name:"Phobos 1.1",desc:"The original Phobos. Short, simple answers.",cost:1,mode:"lite",old:true,short:true},
 ]
-const LIMITS={free:100,pro:1000,ultra:Infinity};
-const IMAGE_COST=5,HD_COST=15;
+const LIMITS={free:170,pro:1000,ultra:Infinity};
+const IMAGE_COST=10,HD_COST=40,REDO_COST=5,GAME_COST=30; // 50 messages + 7 pictures + 4 redos + 1 game
 // Picture quality: fast (simple stuff), hd (normal) or max (realistic / detailed: slower, checked and fixed)
 const REAL_RE=/\b(realistic|real life|real-life|photo|photos|photograph|photorealistic|hyper|ultra|detailed|highly detailed|4k|8k|hd|cinematic|lifelike|life-like|super real|portrait|landscape|epic|masterpiece)\b/i;
 function imgTier(p=""){ // nobody has to pick: draw twice with the quick model, look at both, keep the best one
  return /\b(best quality|super realistic|ultra realistic|hyper ?realistic|photorealistic|4k|8k|masterpiece)\b/i.test(p)?"hd":"fast";
 }
-const PIC_UNITS={fast:1,hd:13,max:28,edit:28},PIC_PER_DAY=45; // units match the real power each kind uses
+const PIC_UNITS={fast:1,hd:13,max:28,edit:28},PIC_PER_DAY=15; // units match the real power each kind uses
 function picBudget(kind){
  if(admin?.unlocked)return kind;
  const d=new Date().toISOString().slice(0,10),u=store.get("picday",{});if(u.d!==d){u.d=d;u.n=0}
  let k=kind;if((k==="max"||k==="edit")&&u.n>=PIC_PER_DAY-5)k=k==="max"?"hd":"edit";
+ if(u.n+(PIC_UNITS[k]||2)>PIC_PER_DAY)k="fast";
  if(u.n+(PIC_UNITS[k]||2)>PIC_PER_DAY)throw Object.assign(new Error("You've made a lot of pictures today! Picture making refills at 6 PM Central. Chat still works."),{kind:"edit"});
  u.n+=PIC_UNITS[k]||2;store.set("picday",u);return k;
 }
+// drawing again right after a picture is a redo, which is cheaper
+const picPrice=p=>{const c=imgCost(p),a=(cur?.messages||[]).slice(0,-2).filter(m=>m.role==="assistant").pop();return c===IMAGE_COST&&a?.image?REDO_COST:c};
 const imgCost=p=>(p===undefined?"fast":imgTier(p))!=="fast"?HD_COST:IMAGE_COST;
 const PLANS=[
- {id:"free",name:"Free",price:"$0",per:"forever",feats:["100 credits every day","Phobos 1.2 and Phobos 1.3","Create images","Saved chat history"]},
+ {id:"free",name:"Free",price:"$0",per:"forever",feats:["170 credits every day","Phobos 1.2 and Phobos 1.3","Create images","Saved chat history"]},
  {id:"pro",name:"Pro",price:"$2.99",per:"/ month",hot:true,feats:["Everything in Free","1,000 credits every day","Use Phobos 1.3 all day","Priority support"]},
  {id:"ultra",name:"Ultra",price:"$5.99",per:"/ month",feats:["Everything in Pro","Unlimited credits","Early access to new models","Ultra badge"]}
 ];
@@ -227,7 +230,7 @@ const stepFor=(text,m,web)=>web?"Writing the answer":CODE_Q.test(text)?(m.mode==
 function routeModel(text,hasImg){
  const m=model();
  if(m.custom)return m;
- if(hasImg)return {...MODELS[0],mode:"vision",cost:3,via:"Vision"};
+ if(hasImg)return {...MODELS[0],mode:"vision",cost:1,via:"Vision"};
  if(!m.auto)return m;   // a model the user picked (including their own providers)
  const byId=id=>MODELS.find(x=>x.id===id);const P14={...byId("phobos-1.4"),via:"1.4"};
  const ag=agent();
@@ -256,17 +259,21 @@ function saveChatsLocal(){
 }
 
 // ================= credits =================
-function creditState(){let c=store.get("credits",{day:"",used:0});const d=new Date().toDateString();if(c.day!==d)c={day:d,used:0};return c}
-const creditLimit=()=>LIMITS[user?.plan||"free"]??LIMITS.free;
+function creditState(){let c=store.get("credits",{day:"",used:0});const d=new Date().toDateString();if(c.day!==d)c={day:d,used:0,by:{}};return c}
+// Fair share: people who use Orthosie a lot earn more credits, up to +50%. A week away drops it to 50%, and every day you come back adds 10%.
+const dayNo=()=>{const d=new Date();return Math.floor((d-d.getTimezoneOffset()*6e4)/864e5)};
+function fairShare(){const f=store.get("fair",null),n=dayNo();if(!f)return 1;return n-f.last>=7?Math.min(f.m,.5):f.m}
+function fairUse(){const f=store.get("fair",null),n=dayNo();if(!f){store.set("fair",{m:1,last:n});return}if(f.last===n)return;store.set("fair",{m:Math.round(Math.min(1.5,fairShare()+.1)*100)/100,last:n})}
+const creditLimit=()=>{const l=LIMITS[user?.plan||"free"]??LIMITS.free;return l===Infinity?l:Math.round(l*fairShare())};
 function creditsLeft(){const l=creditLimit();return l===Infinity?Infinity:Math.max(0,l-creditState().used)}
-function spend(n){if(creditLimit()===Infinity)return;const c=creditState();c.used+=n;store.set("credits",c);renderCredits()}
+function spend(n,what="Messages"){fairUse();const c=creditState();c.by=c.by||{};c.by[what]=(c.by[what]||0)+n;if(creditLimit()===Infinity){store.set("credits",c);return}c.used+=n;store.set("credits",c);renderCredits()}
 function need(n){if(creditsLeft()<n)throw Object.assign(new Error("credits"),{kind:"credits"})}
 function renderCredits(){
  const l=creditLimit(),left=creditsLeft(),box=$("#credits");
  if(l===Infinity){box.className="credits";box.innerHTML="<b>Unlimited credits</b> · Ultra";$("#cmini").textContent="";return}
  box.className="credits"+(left<=10?" low":"");
  box.innerHTML=`<b>${left}</b> of ${l} credits left today<div class="meter"><i style="width:${Math.round(left/l*100)}%"></i></div>`;
- $("#cmini").textContent=`${imgMode?IMAGE_COST:model().cost} credits`;
+ $("#cmini").textContent=`${imgMode?IMAGE_COST:model().cost} credit${(imgMode?IMAGE_COST:model().cost)===1?"":"s"}`;
 }
 
 // ================= Phobos's personality =================
@@ -452,7 +459,7 @@ ${isViz?`- ARTIFACTS: when you create a BIG deliverable the user will keep, edit
 [[artifact type="doc" title="Short clear title"]]
 (the full content in markdown; for several code files, one code block per file with the file name after the language, like \`\`\`lua ServerScriptService/Coins.server.lua)
 [[/artifact]]
-The app turns these into real files people can download, so never say you can't make a Word, Excel or PowerPoint file. Types: doc, report, plan (these become Word), sheet (becomes Excel: use it for spreadsheets, budgets, trackers and anything with sums; write only CSV rows, header row first, put a value in double quotes if it has a comma, and use real formulas like =SUM(B2:B6) or =B2*C2 for totals), table, checklist (use "- [ ] item" lines), code, slides (a presentation: slides separated by a line with only ---; each slide starts with "# Slide title", then 3 to 5 short "- " bullet points, and can end with "Notes: what to say"; give 2 to 4 slides a line [[photo: short search words]] for a real photo; make 5 to 10 slides, first slide = title slide; use it whenever the user asks for slides, a presentation or a PowerPoint), mindmap (a "# Main topic" line, then a nested "- " list with 2-space indents; use it when the user asks for a mind map, brainstorm map or topic overview). Write one or two sentences before it and a short summary after it. Never use artifacts for short answers, chat or quick code snippets.
+The app turns these into real files people can download, so never say you can't make a Word, Excel or PowerPoint file. Types: doc, report, plan (these become Word), sheet (becomes Excel: use it for spreadsheets, budgets, trackers and anything with sums; write only CSV rows, header row first, put a value in double quotes if it has a comma, and use real formulas like =SUM(B2:B6) or =B2*C2, never with a $ in front of the =, and count the columns first (A is the first one) so every formula points at the number columns; end with a Total row when it makes sense, leave unknown cells empty, and stop right after the last row), table, checklist (use "- [ ] item" lines), code, slides (a presentation: slides separated by a line with only ---; each slide starts with "# Slide title", then 3 to 5 short "- " bullet points, and can end with "Notes: what to say"; give 2 to 4 slides a line [[photo: short search words]] for a real photo; make 5 to 10 slides, first slide = title slide; use it whenever the user asks for slides, a presentation or a PowerPoint), mindmap (a "# Main topic" line, then a nested "- " list with 2-space indents; use it when the user asks for a mind map, brainstorm map or topic overview). Write one or two sentences before it and a short summary after it. Never use artifacts for short answers, chat or quick code snippets.
 `:""}${isViz?`- CHARTS: when numbers are easier to understand as a picture (or the user asks for a chart or graph), add a chart block. It must be valid JSON:
 \`\`\`chart
 {"type":"bar","title":"Short title","labels":["A","B","C"],"series":[{"name":"Sales","data":[12,19,7]}]}
@@ -790,6 +797,17 @@ async function freeAnswer(text){
   if(m){
    const r=await withTimeout(fetch("https://api.dictionaryapi.dev/api/v2/entries/en/"+encodeURIComponent(m[1].toLowerCase())),5000);if(!r.ok)return "";const e=(await r.json())[0],ms=(e.meanings||[]).slice(0,3);if(!ms.length)return "";
    return `**${e.word}**${e.phonetic?` (${e.phonetic})`:""}\n\n`+ms.map(x=>`- *${x.partOfSpeech}:* ${x.definitions[0].definition}${x.definitions[0].example?` For example: "${x.definitions[0].example}"`:""}`).join("\n");
+  }
+  // "what is a quokka", "who was cleopatra": the first lines of the exact Wikipedia page
+  m=t.match(/^(?:hey |yo |ok |phobos )*(?:can you )?(?:tell me )?(?:what(?:'?s| is| are| was| were)|who(?:'?s| is| was| were)|tell me about|define) (?:an? |the )?([\p{L}\p{N}][\p{L}\p{N} .'-]{2,38}?)[?.! ]*$/iu);
+  if(m&&!/\b(best|better|worst|my|your|this|that|it|he|she|they|we|i|you|happening|going|doing|wrong|time|date|weather|price|cost|score|today|now|tomorrow|latest|new|current|currently|president|ceo|king|queen|prime minister|governor|mayor|owner|coach|champion|difference|meaning|point|answer|name|opposite|capital|population|like|up|on|for|to|if|about|sex|porn|suicide|drugs?|kill|die|death|cancer|pain|symptoms?|love|life)\b/i.test(m[1])&&!chatStarted()){
+   const j=await withTimeout(fetch(`https://en.wikipedia.org/w/api.php?action=query&prop=extracts|pageprops|info&inprop=url&exintro=1&explaintext=1&redirects=1&titles=${encodeURIComponent(m[1].trim().replace(/^./,c=>c.toUpperCase()))}&format=json&origin=*`).then(r=>r.json()),4000);
+   const p=Object.values(j.query?.pages||{})[0],x=(p?.extract||"").replace(/\s*\([^()]*(?:\([^()]*\)[^()]*)*\)/g,"").replace(/ ([,.;])/g,"$1").replace(/\s+/g," ").trim();
+   if(p&&!p.missing&&p.pageprops?.disambiguation===undefined&&x.length>120&&!/\b(sexual|porn|suicide|erotic|genital)\b/i.test(x)){
+    const ss=x.match(/[^.!?]+(?:\.(?=\d|[a-z]|,)[^.!?]*)*[.!?]+(?=\s|$)/g)||[x];let o="";for(const z of ss){if((o+z).length>620&&o)break;o+=z}
+    freeAnswer.src=[{title:p.title+" (Wikipedia, CC BY-SA)",url:p.fullurl,site:"Wikipedia"}];
+    return o.trim().replace(new RegExp("^((?:The |An? )?"+p.title.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"s?)","i"),"**$1**")+`\n\n[[next: Tell me more about ${p.title.slice(0,30)} | Give me 3 fun facts about ${p.title.slice(0,30)} | Explain it simply]]`;
+   }
   }
  }catch{}return "";
 }
@@ -1796,7 +1814,19 @@ function csvRows(t){
  if(/^\s*\|/.test(t))return t.split("\n").filter(l=>/\|/.test(l)&&!/^\s*\|?\s*:?-{2,}/.test(l)).map(l=>l.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim()));
  const rows=[[]];let q=false,c="";const push=()=>{rows[rows.length-1].push(c.trim());c=""};let par=0;
  for(let i=0;i<t.length;i++){const x=t[i];if(q){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=x}else if(x==='"'&&!(c.startsWith("=")))q=true;else if(x===","&&!(c.startsWith("=")&&par>0)){push();par=0}else if(x==="\n"){push();rows.push([]);par=0}else{if(c.startsWith("=")){if(x==="(")par++;if(x===")")par--}c+=x}}
- push();return rows.filter(r=>r.some(Boolean));
+ push();
+ // "$=B2*C2" means a money formula, and a lone "$" is an empty money cell
+ return fixFormulas(rows.map(r=>r.map(c=>/^[$€£]\s*=/.test(c)?c.replace(/^[$€£]\s*/,""):/^[$€£%]$/.test(c)?"":c)).filter(r=>r.some(Boolean)));
+}
+// a formula that points at words (or at itself) is usually one column off: slide it over until it points at numbers
+function fixFormulas(rows){
+ const slide=(f,k)=>{let ok=true;const o=f.replace(/([A-Z]{1,2})(\d+)/g,(m,a,b)=>{let c=0;for(const x of a)c=c*26+x.charCodeAt(0)-64;c+=k-1;if(c<0)ok=false;return ok?colName(c)+b:m});return ok?o:null};
+ const good=(c,y)=>typeof sheetValues(rows)[y][c]==="number";
+ for(let y=1;y<Math.min(rows.length,200);y++)for(let c=0;c<rows[y].length;c++){
+  const f=rows[y][c];if(!/^=\(?[A-Z]{1,2}\d+(\s*[-+*\/]\s*[A-Z]{1,2}\d+)+\)?$/.test(f)||sheetValues(rows)[y][c]!==null)continue;
+  for(const k of [1,2,-1]){const g=slide(f,k);if(!g)continue;rows[y][c]=g;if(good(c,y)&&!g.includes(colName(c)+(y+1)))break;rows[y][c]=f}
+ }
+ return rows;
 }
 const colName=n=>{let s="";for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s};
 const cellNum=v=>{const m=String(v).trim().match(/^(-?)\s*([$€£]?)\s*(-?[\d,]*\.?\d+)\s*(%?)$/);if(!m||/^0\d/.test(m[3])||(/,/.test(m[3])&&!/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(m[3])))return null;return{v:+m[3].replace(/,/g,"")*(m[1]?-1:1)/(m[4]?100:1),f:m[2]?2:m[4]?3:0}};
@@ -1921,7 +1951,7 @@ function streamOnce(msgs,onText,attempt){
       const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
       if(!line.startsWith("data:"))continue;
       const d=line.slice(5).trim();if(!d||d==="[DONE]")continue;
-      try{const dl=JSON.parse(d).choices?.[0]?.delta;if(dl?.reasoning)thinkSink?.(String(dl.reasoning));const t=dl?.content;if(t){raw+=t;onText(raw)}}catch{}
+      try{const dl=JSON.parse(d).choices?.[0]?.delta;if(dl?.reasoning)thinkSink?.(String(dl.reasoning));const t=dl?.content;if(t){raw+=t;const lp=raw.length>400&&raw.slice(-1200).match(/\n([^\n]{0,60})\n(?:\1\n){11,}[^\n]{0,60}$/);if(lp){raw=raw.slice(0,raw.length-lp[0].length).trimEnd();if(raw.lastIndexOf("[[artifact")>raw.lastIndexOf("[[/artifact]]"))raw+="\n[[/artifact]]";onText(raw);try{rd.cancel()}catch{}finish(null);return}onText(raw)}}catch{}
      }
     }
     if(!raw){try{const c=JSON.parse(all).choices?.[0]?.message?.content;if(c){raw=c;onText(raw)}}catch{}}
@@ -2183,15 +2213,39 @@ async function artDirect(idea,ms=7000,max=200){
   return out.length>30&&out.length<1400?out:null;
  }catch{return null}finally{clearTimeout(t)}
 }
+// Looks at a real photo of the thing first (RAM, a Lamborghini, a red panda), so the picture has the right shape and parts
+const LOOK_CACHE=new Map();
+async function lookUp(p){
+ if(!OWN_IMG||/\b(cartoon|anime|pixel|logo|icon|chibi|lego|comic|sketch|roblox|minecraft|pixar|dragon|unicorn|monster|alien|fairy|robot|superhero|my |me |same)\b/i.test(p))return "";
+ let q=p.toLowerCase().replace(/\b(realistic|real|photo|picture|image|of|a|an|the|super|ultra|hyper|very|cool|cute|please|high quality|detailed|make|draw|closeup|close up)\b/g," ").replace(/[^a-z0-9 ]/g," ");
+ q=q.split(/\b(riding|in|on|with|at|and|under|over|near|next|wearing|holding|eating|playing|flying|standing|sitting|running|that|who|which|during|from|looking|inside)\b/)[0].replace(/\s+/g," ").trim().split(" ").slice(0,4).join(" ");
+ if(q.length<3||/^(man|woman|boy|girl|kid|person|people|guy|lady|family|friends|teacher|baby|child|sunset|landscape|city|forest|beach|room|house)$/.test(q))return "";
+ if(LOOK_CACHE.has(q))return LOOK_CACHE.get(q);
+ let out="";
+ try{
+  const j=await withTimeout(fetch(`https://api.openverse.org/v1/images/?page_size=6&mature=false&category=photograph&q=${encodeURIComponent(q)}`).then(r=>r.ok?r.json():{}),5000);
+  const urls=(j.results||[]).filter(x=>x.thumbnail&&q.split(" ").some(k=>(x.title+" "+(x.tags||[]).map(t=>t.name).join(" ")).toLowerCase().includes(k))).slice(0,2).map(x=>x.thumbnail);
+  if(!urls.length){const f=await findPhoto(q);if(f.src&&q.split(" ").some(k=>k.length>2&&f.title.toLowerCase().includes(k)))urls.push(f.src)}
+  const pics=(await Promise.all(urls.map(async u=>{try{const b=await withTimeout(fetch(u).then(r=>r.blob()),5000),bm=await createImageBitmap(b),k=Math.min(1,384/Math.max(bm.width,bm.height)),c=document.createElement("canvas");c.width=bm.width*k;c.height=bm.height*k;c.getContext("2d").drawImage(bm,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.8)}catch{return ""}}))).filter(Boolean);
+  if(pics.length){
+   const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json",...myKey()},body:JSON.stringify({mode:"vision",max_tokens:130,messages:[{role:"user",content:[{type:"text",text:`These should be real photos of: ${q}. In at most 60 words, describe what a ${q} really looks like so an artist can draw it correctly: overall shape, proportions, main parts and where they sit, materials, colors. General look only: no brand names, no people, no background. If the photos show something else, reply only NO.`},...pics.map(url=>({type:"image_url",image_url:{url}}))]}]})}),15000);
+   if(r.ok){const t=await r.text();for(const l of t.split("\n")){const d=l.trim().replace(/^data:\s*/,"");if(!d||d==="[DONE]")continue;try{out+=JSON.parse(d).choices?.[0]?.delta?.content||""}catch{}}}
+   out=/^\W*no\b/i.test(out)||out.length<30?"":out.replace(/\s+/g," ").trim().slice(0,420);
+  }
+ }catch{}
+ LOOK_CACHE.set(q,out);return out;
+}
+const isRealPic=p=>S.imgStyle==="realistic"||(!STYLES.some(x=>x[0]===S.imgStyle&&x[2])&&!/\b(cartoon|anime|pixel|logo|icon|chibi|lego|comic|sketch|drawing|painting|watercolor|roblox|minecraft|pixar|3d|render|vector|illustration|clay|neon art|low poly|fantasy|dragon|unicorn|fairy)\b/i.test(p));
+const REAL_END=p=>` An ordinary real photograph, not a render: one main light source, every shadow falls the same way and touches the thing that makes it, reflections match the scene. Simple uncluttered background with few objects, main subject sharp from edge to edge, natural matte textures, true colors.${/\b(man|woman|boy|girl|kid|person|people|guy|lady|face|portrait|child|player|teacher|family|friends|selfie|he|she)\b/i.test(p)?" Each person is a different individual and appears once. Clear natural face with pores and small asymmetries, both eyes sharp with matching round pupils and the same catchlight"+(/\b(looking (at|away|up|down|out)|from behind|back view|sleeping|eyes closed)\b/i.test(p)?".":", looking straight into the camera lens."):""}`;
 async function smartImgPrompt(p,tier=imgTier(p)){
  const simple=buildImgPrompt(p);
  // logos and icons get the playbook too, but short and clean
  const idea=explainSlang(p);
- const max=tier==="max";
- const rich=await artDirect(max?idea+(S.imgStyle==="realistic"||/realistic|real life|photo|lifelike/i.test(p)?" (make it look like a real photograph)":" (very detailed)"):idea+(/realistic|real life|real-life|photo|lifelike/i.test(p)?" (make it look like a real photograph)":""),14000,300);
- if(!rich)return simple;
+ const max=tier==="max",real=isRealPic(p),look=await lookUp(idea);
+ const rich=await artDirect(max?idea+(S.imgStyle==="realistic"||/realistic|real life|photo|lifelike/i.test(p)?" (make it look like a real photograph)":" (very detailed)"):idea+(/realistic|real life|real-life|photo|lifelike/i.test(p)?" (make it look like a real photograph)":real?" (make it an ordinary real photograph)":"")+(look?`\nHow the real thing looks (keep the shape and parts right): ${look}`:""),14000,300);
+ if(!rich)return (simple+(look?" "+look:"")+(real?REAL_END(p):"")).slice(0,1400);
  const st=STYLES.find(x=>x[0]===S.imgStyle&&x[2]);
- return [rich,st&&!max?st[2]:st&&st[0]!=="realistic"?st[2]:"",""].filter(Boolean).join(" ").slice(0,1400);
+ return [rich,st&&!max?st[2]:st&&st[0]!=="realistic"?st[2]:""].filter(Boolean).join(" ").slice(0,real?900:1400)+(real?REAL_END(p):"");
 }
 // Picture editing: shrink each photo to fit 512x512 (the model's limit) and send it with the instruction
 async function toEditBlob(src){
@@ -2230,7 +2284,7 @@ async function editImage(srcs,instruction,long=1024,fast=true){
 const myKey=()=>sess()?{Authorization:"Bearer "+sess()}:{}; // lets the server see it is the owner
 async function drawBest(p,say,tier=imgTier(p)){
  const shape=autoShape(p);
- say("Planning your picture");const plan=await smartImgPrompt(p,tier);
+ say("Looking at real examples");const plan=await smartImgPrompt(p,tier);
  say("Drawing");
  let best={src:await makeImage(plan,null,tier==="hd"?"hd":"fast",shape)};
  say("Checking for mistakes");best.r=await reviewImage(best.src,p);
@@ -2245,7 +2299,7 @@ async function drawBest(p,say,tier=imgTier(p)){
 async function reviewImage(src,idea){
  if(!OWN_IMG)return null;
  try{
-  const ask=`You are a strict art critic checking a picture made by an AI. The user asked for: "${idea.slice(0,400)}". Look closely. Does it show everything they asked for (right subject, number of things, colors, style, setting)? Are there mistakes like extra or missing fingers or limbs, warped faces or eyes, melted or merged objects, garbled text, or a fake plastic look? Reply with ONLY JSON like {"score":8,"problems":"short list","prompt":"an improved 60 to 120 word picture prompt that keeps everything the user asked for and fixes the problems"}. Score 1 to 10, where 10 is perfect.`;
+  const ask=`You are a strict art critic checking a picture made by an AI. The user asked for: "${idea.slice(0,400)}". Look closely. Does it show everything they asked for (right subject, number of things, colors, style, setting)? Are there mistakes like extra or missing fingers or limbs, warped faces or eyes, melted or merged objects, garbled text, or a fake plastic look? Check these hard ones: do both eyes look the same way with matching pupils, does every shadow fall away from the same light and touch its object, do reflections match, is any person or object there twice by accident, is the face or background blurry, messy or cluttered? Any of these means 7 or less. Reply with ONLY JSON like {"score":8,"problems":"short list","prompt":"an improved 60 to 120 word picture prompt that keeps everything the user asked for and fixes the problems"}. Score 1 to 10, where 10 is perfect.`;
   const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json",...myKey()},body:JSON.stringify({mode:"vision",max_tokens:320,messages:[{role:"user",content:[{type:"text",text:ask},{type:"image_url",image_url:{url:src}}]}]})}),35000);
   if(!r.ok)return null;
   const t=await r.text();let o="";for(const l of t.split("\n")){const d=l.trim().replace(/^data:\s*/,"");if(!d||d==="[DONE]")continue;try{o+=JSON.parse(d).choices?.[0]?.delta?.content||""}catch{}}
@@ -2315,15 +2369,16 @@ async function send(text,opt={}){
  if(!cur){cur={id:uid(),title:text.slice(0,50),messages:[]};chats.unshift(cur)}
  const um={role:"user",content:text};if(opt.label)um.label=opt.label;if(tool)um.tool=tool;if(att){um.files=att.meta;um.fileText=att.text;if(tool!=="edit")tool=null;if(att.images?.length){um.imgKey=uid();IMG_CACHE.set(um.imgKey,att.images)}}if(imgPrompt)um.imgPrompt=imgPrompt;
  cur.messages.push(um);
- const bot={role:"assistant",content:""};cur.messages.push(bot);
+ const bot={role:"assistant",content:""},here=cur.messages;here.push(bot);
  $("#input").value="";grow();setBusy(true);saveChats();renderList();renderChat();closeSide();
  try{
-  const bcmd=!att&&!opt.voice&&!opt.label&&OWN_IMG?browserCommand(text):null;if(bcmd){tool=null;if(bcmd[0]==="folder")setTimeout(()=>FOLDER?showFolder():(openBrowser(),brHome()),50);else if(bcmd[0])setTimeout(()=>openBrowser(bcmd[0]),50);else setTimeout(()=>{openBrowser();brHome()},50)}
+  const bcmd=!att&&!opt.voice&&!opt.label&&OWN_IMG?browserCommand(text):null;if(bcmd){tool=null;const go=bcmd[0].match(/^(tab|app):(.+)$/);if(go){if(!openThing(go[2])&&bcmd[2])bcmd[1]=bcmd[2]}else if(bcmd[0]==="folder")setTimeout(()=>FOLDER?showFolder():(openBrowser(),brHome()),50);else if(bcmd[0])setTimeout(()=>openBrowser(bcmd[0]),50);else setTimeout(()=>{openBrowser();brHome()},50)}
   const quick=bcmd?bcmd[1]||"Tap **Open a folder on this computer** and pick one. I can only read what you choose. 📁":!tool&&!att&&(VID_RE.test(text)&&!/youtu\.?be|website|html|\b(app|game|script|code|idea|title|plan)\b/i.test(text)?"I can't make videos, but I can draw you a picture of it. Just say \"draw\" and what you want to see.":quickReply(text));
   const free=quick||tool||att||opt.voice?"":await freeAnswer(text);
+  if(free&&freeAnswer.src){bot.sources=freeAnswer.src;freeAnswer.src=null}
   if(quick||free)await typeOut(bot,quick||free);
   else if(tool==="edit"){
-   need(HD_COST);
+   need(REDO_COST);
    const t0=Date.now();let label="";const say=l=>{label=l;bot.status=l;paintLast(bot)};
    const tick=setInterval(()=>{if(!busy||!bot.status){clearInterval(tick);return}const sec=Math.round((Date.now()-t0)/1000);if(sec>=3){bot.status=label+" · "+sec+"s";paintLast(bot)}},1000);
    try{
@@ -2344,7 +2399,7 @@ async function send(text,opt={}){
    bot.alt=text;bot.edited=true;bot.status="";
    gdb.put({id:uid(),src:bot.image,prompt:"Edit: "+text,style:"edit",size:"",t:Date.now()}).catch(()=>{});
    bot.content=opt.sameChar?"Here's the same character in a new picture! 🎨 Want another scene with them?":/remove the background/i.test(text)?"Here it is with the background removed! It's a see-through PNG, so you can put it on anything. ✂️":/sharper|quality/i.test(text)?"Here's the sharper version! ✨":"Here's your edited picture! Want to change anything else? 🎨";
-   spend(HD_COST);setImgMode(false);
+   spend(REDO_COST,"Redos and edits");setImgMode(false);
   }
   else if(tool==="image"){
    const p=imgPrompt||cleanImgPrompt(text),tier=imgTier(p);
@@ -2359,9 +2414,9 @@ async function send(text,opt={}){
    bot.alt=p;bot.status="";
    gdb.put({id:uid(),src:bot.image,prompt:p,style:S.imgStyle,size:S.imgSize,t:Date.now()}).catch(()=>{});
    bot.content=imgPrompt?"Here's the new version! Want any other changes? 🎨":`Here you go! Want something different? Just tell me, like "make it blue".`;
-   spend(imgCost(p));setImgMode(false);
+   spend(picPrice(p),picPrice(p)===REDO_COST?"Redos and edits":"Pictures");setImgMode(false);
   }else{
-   const hasImg=!!(cur.messages[cur.messages.length-2]?.imgKey&&IMG_CACHE.has(cur.messages[cur.messages.length-2].imgKey));
+   const hasImg=!!(here[here.length-2]?.imgKey&&IMG_CACHE.has(here[here.length-2].imgKey));
    const m=routeModel(text,hasImg);need(m.cost);curMode=m.mode||"fast";curProvider=m.custom||null;
    bot.status="Thinking";paintLast(bot);
    let web="",rawOut="";
@@ -2378,7 +2433,7 @@ async function send(text,opt={}){
    }
    bot.status=stepFor(text,m,!!web);paintLast(bot);bot.model=m.name+(m.via?" ("+m.via+")":"");
    const t0=Date.now(),tick=setInterval(()=>{if(!busy){clearInterval(tick);return}if(bot.status&&bot.status===stepFor(text,m,!!web)+(bot.status.match(/ · \d+s$/)||[""])[0]){const sec=Math.round((Date.now()-t0)/1000);if(sec>=2){bot.status=bot.status.replace(/ · \d+s$/,"")+" · "+sec+"s";paintLast(bot)}}},1000);
-   const hist=cur.messages.slice(0,-1).filter(x=>x.content).slice(-8),lastU=hist.length-1;
+   const hist=here.slice(0,-1).filter(x=>x.content).slice(-8),lastU=hist.length-1;
    const history=hist.map((x,i)=>({role:x.role,content:x.role==="assistant"&&i<lastU-2&&x.content.length>500?x.content.slice(0,500)+"\n…(older answer shortened)":x.fileText?`${x.content}\n\n${i===lastU?x.fileText:x.fileText.slice(0,OLD_CHARS)+"\n(earlier file shortened)"}`:x.content}));
    // old page code is heavy: send it only when they want to change the page, and only the newest one
    const pages=pageVersions(),editBase=!web&&!hasImg&&!curProvider&&pages.length&&(opt.base||(CHANGE_RE.test(text)&&!NEWPAGE_RE.test(text)&&!/```/.test(text)))?(opt.base||pages[pages.length-1]):"";
@@ -2415,7 +2470,7 @@ async function send(text,opt={}){
    const calc=calcCheck(text);
    if(calc.length)history[history.length-1]={role:"user",content:history[history.length-1].content+"\n\n(Exact calculator results you can trust: "+calc.join("; ")+". Use these numbers; show the steps but make sure your final answer matches.)"};
    // the latest photos go along as real images for the vision model
-   if(hasImg){const pics=IMG_CACHE.get(cur.messages[cur.messages.length-2].imgKey);const L=history.length-1;history[L]={role:"user",content:[{type:"text",text:history[L].content},...pics.map(u=>({type:"image_url",image_url:{url:u}}))]}}
+   if(hasImg){const pics=IMG_CACHE.get(here[here.length-2].imgKey);const L=history.length-1;history[L]={role:"user",content:[{type:"text",text:history[L].content},...pics.map(u=>({type:"image_url",image_url:{url:u}}))]}}
    const sys=lean(systemPrompt(m,text),text,JSON.stringify(history),!!web)+mathFacts(text)+cultureNote(text)+nowNote(text)+chatSummaryNote()+(RBX_ERR_RE.test(text)?RBX_ERR_NOTE+rbxHints(text):"")+(KIT_RE.test(text)?KIT_NOTE:"")+(opt.voice?VOICE_NOTE+(vStyle().note?"\nVOICE STYLE: "+vStyle().note:"")+(EMO[S.vEmo]?"\nEMOTION: "+EMO[S.vEmo]:""):"")+chatRules(cur)+vaultContext(text)+(history.length<=3?exampleNote(text):"");
    typeReset(bot);
    const show=raw=>{if(bot.thinking&&!bot.thinkEnd)bot.thinkEnd=Date.now();bot.status="";rawOut=raw;const cut=editBase?raw.search(/(```[^\n]*\n)?<{5}/):-1;if(cut>=0&&!cut)bot.status="Changing the page";bot.content=clean(hideDraw(cut>=0?raw.slice(0,cut):raw));typeTo(bot);voiceTap?.(bot.content)};
@@ -2457,7 +2512,7 @@ async function send(text,opt={}){
    }
    await typeDone();TYPE.bot=null;
    clearInterval(tick);if(m.deep)bot.thought=Math.round((Date.now()-t0)/1000);
-   spend(agent().team&&!opt.voice?m.cost*2:m.cost);bot.ai=true;
+   if(/<!doctype html|<html[\s>]/i.test(bot.content)){spend(GAME_COST,"Games and websites")}else if(/<{5,} ?FIND/.test(bot.content))spend(REDO_COST,"Redos and edits");else spend(agent().team&&!opt.voice?m.cost*2:m.cost);bot.ai=true;
    // Phobos asked to draw a picture for its answer
    const nx=rawOut.match(NEXT_RE);
    bot.next=nx?nx[1].split("|").map(x=>x.trim().replace(/^["'\d.\-\s]+|["']$/g,"")).filter(x=>x.length>2&&x.length<80).slice(0,3):null;
@@ -2468,7 +2523,7 @@ async function send(text,opt={}){
     const want=dm[1].trim().slice(0,500);
     if(want&&creditsLeft()>=imgCost(want)){
      try{bot.status="";bot.drawing=true;renderChat();
-      bot.image=await makeImage(await smartImgPrompt(want),{},imgTier(want),autoShape(want));bot.alt=want;bot.imgTop=true;spend(imgCost(want));
+      bot.image=await makeImage(await smartImgPrompt(want),{},imgTier(want),autoShape(want));bot.alt=want;bot.imgTop=true;spend(imgCost(want),"Pictures");
       gdb.put({id:uid(),src:bot.image,prompt:want,style:S.imgStyle,size:S.imgSize,t:Date.now()}).catch(()=>{});
      }catch{}
      bot.drawing=false;
@@ -2485,8 +2540,8 @@ async function send(text,opt={}){
   else if(k==="stopped"){if(!bot.content)bot.content="*(Stopped)*"}
   else if(k==="edit"){bot.content=e.message+" 🖼️";bot.failed=true}
   else if(!bot.content){
-   if(k==="userlimit")bot.content=`You've used your share of today's free AI power, so there's enough for everyone. It refills at 6 PM Central (**${untilRefill()}** from now).`;
-   else if(k==="daily")bot.content=(tool==="image"||tool==="edit"?"Orthosie's free picture power for today is used up.":"Orthosie's free AI power for today is used up.")+` It refills at 6 PM Central (**${untilRefill()}** from now). 😴\n\nTip: quick questions like the date, time, jokes and greetings still work instantly.`;
+   if(k==="userlimit")bot.content=`You've used your share of today's free credits, so there's enough for everyone. They refill at 6 PM Central (**${untilRefill()}** from now).`;
+   else if(k==="daily")bot.content=(tool==="image"||tool==="edit"?"Orthosie's shared picture credits for today are used up.":"Orthosie's shared credits for today are used up.")+` They refill at 6 PM Central (**${untilRefill()}** from now). 😴\n\nTip: quick questions like the date, time, jokes and greetings still work instantly.`;
    else if(k==="blocked")bot.content="I can't make that picture. Try a different idea!";
    else if(tool==="image"&&(k==="busy"||k==="cooldown"||k==="server"||k==="timeout"))bot.content="The picture maker didn't answer in time. Press **Retry** to try again.";
    else bot.content={cooldown:"Phobos needs a short break on the free plan. Wait about a minute, then press **Retry**.",busy:"Phobos is very busy right now. 😅 Wait a few seconds, then press **Retry**.",timeout:"Phobos took too long to answer. Press **Retry** to try again.",offline:"I couldn't connect. Check your internet connection, then press **Retry**.",empty:"Phobos didn't send an answer. Press **Retry** to try again."}[k]||"Something went wrong. Press **Retry** to try again.";
@@ -2652,7 +2707,7 @@ function ttsAdd(text){
  const t=speakable(text);if(!t)return;
  for(const piece of ttsSplit(t)){
   const lang=userLang()||detectLang(piece);
-  TTS.q.push({text:piece,lang,url:(lang==="en"||lang==="es")&&TTS.server&&OWN_IMG?ttsFetch(piece,lang).catch(()=>{TTS.server=false;return null}):Promise.resolve(null)});
+  TTS.q.push({text:piece,lang,url:(lang==="en"||lang==="es")&&TTS.server&&OWN_IMG&&!deviceVoices(lang).length?ttsFetch(piece,lang).catch(()=>{TTS.server=false;return null}):Promise.resolve(null)});
  }
  if(!TTS.playing)ttsNext(TTS.gen);
 }
@@ -2922,7 +2977,7 @@ function closeVoice(){
 $("#voiceBtn")?.remove();
 // HD pictures: bigger drawing AI, takes longer, best quality
 function renderHD(){const b=$("#stHD");if(b)b.setAttribute("aria-pressed",S.imgHD?"true":"false")}
-$("#stHD").onclick=()=>{S.imgHD=!S.imgHD;saveS();renderHD();renderStudio();toast(S.imgHD?"HD on: best quality, takes a bit longer (15 credits)":"HD off: fast pictures (5 credits)")};
+$("#stHD").onclick=()=>{S.imgHD=!S.imgHD;saveS();renderHD();renderStudio();toast(S.imgHD?"HD on: best quality, takes a bit longer (40 credits)":"HD off: fast pictures (10 credits)")};
 renderHD();
 function renderTwo(){const b=$("#stTwo");if(b)b.setAttribute("aria-pressed",S.imgTwo?"true":"false")}
 $("#stTwo").onclick=()=>{S.imgTwo=!S.imgTwo;saveS();renderTwo();renderStudio();toast(S.imgTwo?"Making 2 versions each time. Pick your favorite!":"Making 1 picture at a time")};
@@ -3134,11 +3189,11 @@ async function studioCreate(){
   const ok=[await drawBest(p,()=>{},tier)];
   const items=ok.map((src,k)=>({id:uid(),src,prompt:p,full,style:S.imgStyle,size:S.imgSize,t:Date.now()+k}));
   for(const it of items){try{await gdb.put(it)}catch{toast("Couldn't save to your gallery")}}
-  spend(imgCost(p)*ok.length);stPending=null;await renderGallery();
+  spend(imgCost(p)*ok.length,"Pictures");stPending=null;await renderGallery();
   if(items.length>1)toast("2 versions made! Tap the one you like best.");else openLightbox(items[0]);
  }catch(e){
   stPending=null;renderGallery();
-  if(e.kind!=="stopped"){$("#stErr").hidden=false;$("#stErr").textContent=e.kind==="daily"?"Today's free picture power is used up. It refills at 6 PM Central. 😴":e.kind==="blocked"?"That picture isn't allowed. Try a different idea!":e.kind==="credits"?"You're out of credits for today. They refill at midnight.":"The picture maker didn't respond. Please try again."}
+  if(e.kind!=="stopped"){$("#stErr").hidden=false;$("#stErr").textContent=e.kind==="daily"?"Today's shared picture credits are used up. They refill at 6 PM Central. 😴":e.kind==="blocked"?"That picture isn't allowed. Try a different idea!":e.kind==="credits"?"You're out of credits for today. They refill at midnight.":"The picture maker didn't respond. Please try again."}
  }finally{stBusy=false;stCtl=null;renderStudio()}
 }
 function openLightbox(g){
@@ -3875,19 +3930,44 @@ async function brSearch(q){
  return `<button type="button" class="btn brai" data-brai><svg class="i"><use href="#i-spark"/></svg>Let ${esc(nm())} answer this</button>`+r.map(brRow).join("");
 }
 async function brRead(u){
- const p=await withTimeout(fetch(`${OWN_IMG}/read?links=1&url=${encodeURIComponent(u)}`).then(r=>r.json()),12000);
- if(!p.text)return `<p><b>${esc(p.error||"This page has no text I can read")}.</b></p><p class="sub">Some sites only work in a normal tab.</p><p><a class="btn pri" href="${esc(u)}" target="_blank" rel="noopener">Open ${esc(new URL(u).hostname.replace(/^www\./,""))}</a></p>`;
+ const host=new URL(u).hostname.replace(/^www\./,"");
+ const p=await withTimeout(fetch(`${OWN_IMG}/read?links=1&page=1&url=${encodeURIComponent(u)}`).then(r=>r.json()),15000);
+ // some sites are apps that only run in a real tab
+ if(!p.text||p.text.length<160)return `<div class="brapp"><img src="https://icons.duckduckgo.com/ip3/${esc(host)}.ico" alt="" width="56" height="56"><h3>${esc(p.title||host)}</h3><p class="sub">This site is an app, so it needs its own tab to work.</p><a class="btn pri" href="${esc(u)}" target="_blank" rel="noopener">Open ${esc(host)}</a></div>`;
  BR.page=p;$("#brIn").value=p.url;
- const text=p.text.split("\n").map(l=>l.startsWith("## ")?`<h4>${esc(l.slice(3))}</h4>`:l.startsWith("- ")?`<p class="brli">${esc(l.slice(2))}</p>`:`<p>${esc(l)}</p>`).join("");
- return `<h3>${esc(p.title)}</h3><p class="sub">${esc(new URL(p.url).hostname.replace(/^www\./,""))}</p>${text}${p.links?.length?`<h4>Links on this page</h4><div class="brlinks">${p.links.map(l=>`<button type="button" data-br="${esc(l.u)}">${esc(l.t)}</button>`).join("")}</div>`:""}`;
+ if(BR.plain||!p.page)return brText(p);
+ setTimeout(()=>brFrame(p),0);
+ return `<div class="brview"><button type="button" class="btn" data-brplain>Text only</button></div><iframe id="brFrame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${esc(p.title)}"></iframe>`;
 }
+function brText(p){
+ const text=p.text.split("\n").map(l=>l.startsWith("## ")?`<h4>${esc(l.slice(3))}</h4>`:l.startsWith("- ")?`<p class="brli">${esc(l.slice(2))}</p>`:`<p>${esc(l)}</p>`).join("");
+ return `<div class="brview">${p.page?'<button type="button" class="btn" data-brplain>Show the real page</button>':""}</div><h3>${esc(p.title)}</h3><p class="sub">${esc(new URL(p.url).hostname.replace(/^www\./,""))}</p>${text}${p.links?.length?`<h4>Links on this page</h4><div class="brlinks">${p.links.map(l=>`<button type="button" data-br="${esc(l.u)}">${esc(l.t)}</button>`).join("")}</div>`:""}`;
+}
+// Shows the page in a locked box: none of the site's own code can run (only our little helper with the secret nonce),
+// it can't see Orthosie, and password boxes are taken out. Links and search boxes keep working inside the panel.
+function brFrame(p){
+ const f=$("#brFrame");if(!f)return;const n=[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16)).join("");
+ const helper=`(()=>{const go=u=>{try{const x=new URL(u,document.baseURI);if(/^https?:$/.test(x.protocol))parent.postMessage({brgo:x.href},"*")}catch{}};
+document.addEventListener("click",e=>{const a=e.target.closest("a[href]");if(!a)return;const h=a.getAttribute("href");e.preventDefault();if(h[0]==="#"){document.getElementById(decodeURIComponent(h.slice(1)))?.scrollIntoView();return}go(h)},true);
+document.addEventListener("submit",e=>{e.preventDefault();const f=e.target;if((f.method||"get").toLowerCase()!=="get")return;const u=new URL(f.getAttribute("action")||"",document.baseURI);u.search=new URLSearchParams(new FormData(f)).toString();go(u.href)},true);
+document.querySelectorAll("img").forEach(i=>{const d=i.dataset,s=d.src||d.lazySrc||d.original||d.lazy;if(s&&(!i.getAttribute("src")||/^data:/.test(i.getAttribute("src"))))i.src=s;const t=d.srcset||d.lazySrcset;if(t&&!i.srcset)i.srcset=t});})()`;
+ const csp=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${n}'; style-src https: http: 'unsafe-inline'; img-src https: http: data:; font-src https: data:; media-src https:; form-action 'none'; base-uri *">`;
+ const base=`<base href="${esc(p.url)}">`,end=`<style>html{overflow:auto!important}body{overflow:auto!important;min-width:0}</style><script nonce="${n}">${helper}<\/script>`;
+ let d=p.page.replace(/^\s*<!doctype[^>]*>/i,"");d=/<head[^>]*>/i.test(d)?d.replace(/<head[^>]*>/i,m=>m+csp+base):csp+base+d;d=/<\/body>/i.test(d)?d.replace(/<\/body>(?![\s\S]*<\/body>)/i,()=>end+"</body>"):d+end;
+ f.srcdoc="<!doctype html>"+d;
+}
+window.addEventListener("message",e=>{const f=$("#brFrame");if(f&&e.source===f.contentWindow&&typeof e.data?.brgo==="string"&&/^https?:\/\//.test(e.data.brgo))brGo(e.data.brgo)});
+{let x0=0,y0=0,on=0,w=1,open0=false;const sd=$("#side");
+ addEventListener("touchstart",e=>{on=0;if(innerWidth>820||e.touches.length>1||document.querySelector(".modal:not([hidden])"))return;x0=e.touches[0].clientX;y0=e.touches[0].clientY;open0=sd.classList.contains("open");if(open0||x0<28){on=1;w=sd.offsetWidth}},{passive:true});
+ addEventListener("touchmove",e=>{if(!on)return;const dx=e.touches[0].clientX-x0,dy=e.touches[0].clientY-y0;if(on===1){if(Math.abs(dy)>Math.abs(dx)||(open0&&dx>0)){if(Math.abs(dy)>8||open0)on=0;return}if(Math.abs(dx)<8)return;on=2;sd.style.transition="none"}const p=Math.max(-w,Math.min(0,(open0?0:-w)+dx));sd.style.transform=`translate3d(${p}px,0,0)`;on=3;sd._p=p},{passive:true});
+ addEventListener("touchend",()=>{if(on===3){sd.style.transition="";sd.style.transform="";const show=sd._p>(open0?-w*.25:-w*.65);if(show!==open0){if(show)$(".menu")?.click();else closeSide()}}on=0})}
 $("#browserBtn").onclick=()=>{openBrowser();closeSide()};
 $("#brClose").onclick=closeBrowser;
 $("#brForm").onsubmit=e=>{e.preventDefault();brGo($("#brIn").value)};
 $("#brBack").onclick=()=>{if(BR.at>0)brGo(BR.hist[--BR.at],true)};
 $("#brFwd").onclick=()=>{if(BR.at<BR.hist.length-1)brGo(BR.hist[++BR.at],true)};
 $("#brOut").onclick=()=>{if(BR.page?.url)window.open(BR.page.url,"_blank","noopener")};
-$("#brBody").addEventListener("click",e=>{const b=e.target.closest("[data-br],[data-brq]");if(b){brGo(b.dataset.br||b.dataset.brq);return}if(e.target.closest("[data-brai]")){askSearch("");return}if(e.target.closest("[data-folder]")){FOLDER?showFolder():pickFolder();return}const f=e.target.closest("[data-ff]");if(f)openFromFolder(FOLDER.files[+f.dataset.ff])});
+$("#brBody").addEventListener("click",e=>{const b=e.target.closest("[data-br],[data-brq]");if(b){brGo(b.dataset.br||b.dataset.brq);return}if(e.target.closest("[data-brai]")){askSearch("");return}if(e.target.closest("[data-brplain]")){BR.plain=!BR.plain;if(BR.page?.text){$("#brBody").innerHTML=BR.plain?brText(BR.page):`<div class="brview"><button type="button" class="btn" data-brplain>Text only</button></div><iframe id="brFrame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Page"></iframe>`;if(!BR.plain)brFrame(BR.page)}return}if(e.target.closest("[data-folder]")){FOLDER?showFolder():pickFolder();return}const f=e.target.closest("[data-ff]");if(f)openFromFolder(FOLDER.files[+f.dataset.ff])});
 $("#brBody").addEventListener("submit",e=>{if(e.target.id==="brBig"){e.preventDefault();brGo(e.target.querySelector("input").value)}});
 $("#brBody").addEventListener("error",e=>{if(e.target.classList?.contains("fav"))e.target.remove();else if(e.target.closest?.(".brpics"))e.target.closest("a").remove()},true);
 function askSearch(q){if(busy){toast("Wait for Phobos to finish");return}const t=BR.page?.q||$("#brIn").value;if(innerWidth<=820)closeBrowser();send(q?`${q} (about: ${t})`:t,{forceWeb:true})}
@@ -3913,11 +3993,25 @@ function folderMatch(t){
  return best&&(sc>=2||sc===ws.length||sc>=3)?best:null;
 }
 // "open youtube", "play a video about sharks", "search for red pandas in the browser": done right away, no AI power
+const SITES={youtube:"www.youtube.com",google:"www.google.com",roblox:"www.roblox.com/home",minecraft:"www.minecraft.net",spotify:"open.spotify.com",discord:"discord.com/app",netflix:"www.netflix.com",amazon:"www.amazon.com",gmail:"mail.google.com","google docs":"docs.google.com","google drive":"drive.google.com","google classroom":"classroom.google.com",classroom:"classroom.google.com","google slides":"slides.google.com","google sheets":"sheets.google.com","google maps":"www.google.com/maps",maps:"www.google.com/maps",whatsapp:"web.whatsapp.com",twitch:"www.twitch.tv",tiktok:"www.tiktok.com",instagram:"www.instagram.com",reddit:"www.reddit.com",github:"github.com",chatgpt:"chatgpt.com",claude:"claude.ai",scratch:"scratch.mit.edu","khan academy":"www.khanacademy.org",kahoot:"kahoot.it",quizlet:"quizlet.com",duolingo:"www.duolingo.com",canva:"www.canva.com",steam:"store.steampowered.com","epic games":"store.epicgames.com",fortnite:"www.fortnite.com",xbox:"www.xbox.com/play","xbox cloud gaming":"www.xbox.com/play",disney:"www.disneyplus.com","disney plus":"www.disneyplus.com",hulu:"www.hulu.com",pinterest:"www.pinterest.com",wikipedia:"en.wikipedia.org",nasa:"www.nasa.gov",zoom:"app.zoom.us",teams:"teams.microsoft.com",outlook:"outlook.live.com",onedrive:"onedrive.live.com",office:"www.office.com",word:"www.office.com/launch/word",excel:"www.office.com/launch/excel",powerpoint:"www.office.com/launch/powerpoint",chess:"www.chess.com",ebay:"www.ebay.com",facebook:"www.facebook.com",twitter:"x.com",x:"x.com",speedtest:"www.speedtest.net",cloudflare:"dash.cloudflare.com",soundcloud:"soundcloud.com"};
+// apps that are installed on the computer (the browser asks first, that's its rule)
+const APPS={spotify:"spotify:",discord:"discord://",roblox:"roblox://",steam:"steam://open/main",minecraft:"minecraft://",whatsapp:"whatsapp://",zoom:"zoommtg://",xbox:"xbox:",vscode:"vscode://","vs code":"vscode://",slack:"slack://",telegram:"tg://"};
+const WIN_APPS={calculator:"calculator:",settings:"ms-settings:","windows settings":"ms-settings:",store:"ms-windows-store:","microsoft store":"ms-windows-store:",photos:"ms-photos:",clock:"ms-clock:",camera:"microsoft.windows.camera:",calendar:"outlookcal:","snipping tool":"ms-screenclip:"};
+function openThing(to){
+ if(/^https:/.test(to)){const t=window.open(to,"_blank");if(t){try{t.opener=null}catch{}return true}return false}
+ const a=document.createElement("a");a.href=to;document.body.append(a);a.click();a.remove();return true;
+}
 function browserCommand(t){
  const x=t.trim().replace(/[.!?]+$/,"").replace(/^(hey |yo |ok |okay |bro |phobos |can you |could you |please |pls |i want you to |i want to )+/i,"");if(x.length>120||/\n/.test(x))return null;let m;
  if(/^(open|launch|start|show)( me)?( up)? (the |your |a |my )?(web ?)?browser$/i.test(x))return["","Here's the browser! 🌐 Search for anything, or tell me what to look for."];
  if(/^(open|show)( me)? (a |my |the )?folder$/i.test(x))return["folder",""];
  if(m=x.match(/^(?:open|go to|visit|take me to|pull up)\s+((?:https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/\S*)?)$/i))return[m[1],`Opening **${m[1].replace(/^https?:\/\/(www\.)?/,"")}** 🌐`];
+ if(m=x.match(/^(?:open|launch|start|run|go to|pull up|take me to|bring up)\s+(?:up )?(?:the |my )?([a-z0-9 ]{1,22}?)( app| application| desktop app| website| site)?(?: for me| on my (?:computer|pc|laptop))?$/i)){
+  const k=m[1].toLowerCase().trim(),app=/app/i.test(m[2]||"")||/on my (computer|pc|laptop)/i.test(x),win=/Windows/.test(navigator.userAgent),nice=k.replace(/\b\w/g,c=>c.toUpperCase()).replace("Youtube","YouTube").replace("Tiktok","TikTok").replace("Whatsapp","WhatsApp").replace("Github","GitHub").replace("Chatgpt","ChatGPT").replace("Powerpoint","PowerPoint").replace(/^Vs ?code$/,"VS Code");
+  const inst=win&&Object.hasOwn(WIN_APPS,k)?WIN_APPS[k]:app&&Object.hasOwn(APPS,k)?APPS[k]:"",site=Object.hasOwn(SITES,k)?"https://"+SITES[k]:"";
+  if(inst)return["app:"+inst,`Opening **${nice}** on your computer! 🚀 If your browser asks, press **Open**.${site?` Nothing happened? It might not be installed. Use [the website](${site}).`:""}`];
+  if(site&&!app)return["tab:"+site,`Opening **${nice}** in a new tab! 🚀${Object.hasOwn(APPS,k)?` For the one on your computer, say "open the ${k} app".`:""}`,`Your browser blocked the new tab. Tap here: **[Open ${nice}](${site})** 🚀`];
+ }
  if(m=x.match(/^(?:open|go to|visit|take me to|pull up)\s+(?:up )?(youtube|google|wikipedia|roblox|minecraft|scratch|khan academy|amazon|netflix|spotify|reddit|github|bing|nasa)$/i)){const k=m[1].toLowerCase();return[k==="youtube"?"v:trending for kids":/google|bing/.test(k)?"":"https://"+({wikipedia:"en.wikipedia.org/wiki/Main_Page",scratch:"scratch.mit.edu","khan academy":"www.khanacademy.org",minecraft:"www.minecraft.net",nasa:"www.nasa.gov"}[k]||"www."+k+".com"),`Opening **${m[1]}** 🌐`]}
  if(m=x.match(/^(?:play|watch|open|show|find|search|put on|pull up)(?: me)?(?: up)?\s+(?:a |an |some |the )?(?:(funny|good|short|cool|youtube) )?(?:videos?|clips?|trailers?)\s+(?:of|about|on|for|with|where|showing)\s+(.+)$/i))return["v:"+((m[1]&&!/youtube/i.test(m[1])?m[1]+" ":"")+m[2]+(/trailer/i.test(x)?" trailer":"")),`Here are some videos about **${m[2]}** 🎬`];
  if(m=x.match(/^(?:play|watch|show(?: me)?|find(?: me)?|put on|search(?: for)?)\s+(.{2,70}?)\s+(?:videos?|trailers?|on youtube|youtube videos?|music video)$/i))return["v:"+m[1]+(/trailer/i.test(x)?" trailer":""),`Here you go, **${m[1]}** 🎬`];
@@ -4478,8 +4572,24 @@ document.addEventListener("click",e=>{
  const df=e.target.closest("[data-pjdelfile]");if(df&&projEditing){projEditing.files.splice(+df.dataset.pjdelfile,1);saveFolders();renderProjectBits();return}
  const dm=e.target.closest("[data-pjdelmem]");if(dm&&projEditing){projEditing.memory.splice(+dm.dataset.pjdelmem,1);saveFolders();renderProjectBits()}
 });
+// settings and admin are full pages inside Orthosie, with a menu on the left
+const PAGES={settings:[["look","Look","image",["sTheme","sAccent","sFont","sSize"]],["ai","Phobos","spark",["sAiName","sLength","sLang","sEmoji","sKnow","sThink","sTypeFx","sCustom"]],["memory","Memory","bookmark",["sMemory","memList"]],["credits","Credits","star",["creditPage"]],["account","Account","shield",["setAccount","sProfile","sEnter"]],["data","Privacy & data","folder",["sExport","sClear"]],["more","More","gear",["dev:Developer tools","keys:Keyboard"]]],
+ admin:[["now","Overview","flag",["adminNums"]],["test","Testing","check",["healthGo","examGo"]],["teach","Teach him","bookmark",["adminLessons"]],["people","Admins","shield",["adminPeople"]],["browser","This browser","gear",["adminStats","aPlan","aCredits","aBanner","aReset","aLock"]]]};
+function buildPage(n){
+ const M=$("#m-"+n),card=M.querySelector(".mcard");if(M.dataset.built)return;M.dataset.built=1;M.classList.add("page");
+ const title=card.querySelector("h2"),nav=document.createElement("nav"),main=document.createElement("div");nav.className="pgnav";main.className="pgmain";
+ nav.innerHTML=`<button type="button" class="pgback" data-close><svg class="i" style="transform:rotate(90deg)"><use href="#i-down"/></svg>Back to chat</button><h2 id="${title.id}">${title.textContent}</h2><div class="pgtabs" role="tablist">${PAGES[n].map(([k,l,ic],i)=>`<button type="button" role="tab" class="pgtab${i?"":" on"}" data-pg="${n}:${k}" aria-selected="${!i}"><svg class="i"><use href="#i-${ic}"/></svg>${l}</button>`).join("")}</div>`;
+ for(const [k,l,,ids] of PAGES[n]){
+  const sec=document.createElement("section");sec.className="pgsec";sec.dataset.sec=k;sec.hidden=k!==PAGES[n][0][0];sec.innerHTML=`<h3 class="pgh">${l}</h3>`;
+  for(const id of ids){const [d,txt]=id.split(":"),el=txt?card.querySelector(`[data-open="${d}"]`):card.querySelector("#"+id);if(!el)continue;const row=el.closest(".srow");if(row){sec.append(row);continue}
+   const g=el.closest("[data-grp]");sec.append(g||el)}
+  main.append(sec);
+ }
+ title.remove();card.querySelector(".mclose")?.remove();card.querySelectorAll(".set,#adminPanel").forEach(x=>{x.style.display="none"});card.prepend(nav);nav.after(main);
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-pg]");if(!b)return;const [n,k]=b.dataset.pg.split(":"),M=$("#m-"+n);M.querySelectorAll(".pgtab").forEach(x=>{const on=x===b;x.classList.toggle("on",on);x.setAttribute("aria-selected",on)});M.querySelectorAll(".pgsec").forEach(x=>x.hidden=x.dataset.sec!==k);M.querySelector(".pgmain").scrollTop=0;b.scrollIntoView({block:"nearest",inline:"center",behavior:"smooth"})});
 function openModal(n){
- closeModals();closeSide();
+ closeModals();closeSide();if(PAGES[n])buildPage(n);
  if(n==="dev")renderDev();
  if(n==="plans")renderPlans();
  if(n==="settings")renderSettings();
@@ -4549,7 +4659,13 @@ $("#sAiName").onchange=()=>toast(`Your AI is now called ${nm()}`);
 $("#sProfile").onchange=e=>{const P=store.get("profiles",{}),p=P[e.target.value];if(!p)return;Object.assign(S,p);S.profile=e.target.value;saveS();applySettings();renderSettings();renderPersona?.();toast("Profile: "+e.target.value)};
 $("#sProfSave").onclick=()=>{const n=(prompt("Name this profile (like School, Coding or Night):",S.profile||"")||"").trim().slice(0,30);if(!n)return;const P=store.get("profiles",{});if(!P[n]&&Object.keys(P).length>=12){toast("You can have up to 12 profiles");return}P[n]=Object.fromEntries(PROFILE_KEYS.filter(k=>S[k]!==undefined).map(k=>[k,S[k]]));store.set("profiles",P);S.profile=n;saveS();renderCustom();toast("Saved profile "+n)};
 $("#sProfDel").onclick=()=>{const P=store.get("profiles",{});if(!S.profile||!P[S.profile]||!confirm(`Delete the profile "${S.profile}"?`))return;delete P[S.profile];store.set("profiles",P);toast("Deleted "+S.profile);S.profile="";saveS();renderCustom()};
-function renderSettings(){
+function renderCreditPage(){
+ const b=$("#creditPage");if(!b)return;const l=creditLimit(),c=creditState(),by=Object.entries(c.by||{}).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...by.map(x=>x[1])),f=Math.round(fairShare()*100);
+ b.innerHTML=`<div class="card"><h4>${l===Infinity?"Unlimited credits":`${creditsLeft()} of ${l} left today`}</h4>${l===Infinity?"":`<div class="meter"><i style="width:${Math.round(creditsLeft()/l*100)}%"></i></div>`}${by.length?`<div class="whybars">${by.map(([k,v])=>`<div><span>${esc(k)}</span><i style="width:${Math.max(4,v/mx*100)}%"></i><b>${v}</b></div>`).join("")}</div>`:`<p class="sub">Nothing used yet today.</p>`}</div>
+ ${l===Infinity?"":`<div class="card"><h4>Your fair share: ${f}%</h4><p class="sub">Use Orthosie and you earn 10% more each day, up to 150%. After a week away it drops to 50%, then grows back 10% every day you return.</p></div>`}
+ <div class="card"><h4>What things cost</h4>${[["Instant answers, browser and videos","Free"],["A message","1"],["Hard thinking","3 to 4"],["A picture",IMAGE_COST],["Redo or edit",REDO_COST],["A new game or website",GAME_COST]].map(([a,b])=>`<div class="hrow"><span>${a}</span><b>${b}</b></div>`).join("")}</div>`;
+}
+function renderSettings(){renderCreditPage();
  $("#setAccount").innerHTML=user
   ?`<div class="srow"><div class="t"><b>${esc(user.name)}</b><span>${esc(user.email)} · ${esc(planName())} plan</span></div><button class="btn" id="logout">Log out</button></div>${sess()?`<div class="srow"><div class="t"><b>Sync</b><span>Your chats, memory and settings are saved to your account and show up on every device you log in on.</span></div><button class="btn danger" id="delAcct">Delete account</button></div>`:""}`
   :`<div class="srow"><div class="t"><b>Not signed in</b><span>Create a free account to save your name and plan</span></div><button class="btn pri" data-auth="signup">Sign up</button></div>`;
@@ -4757,13 +4873,14 @@ $("#authForm").onsubmit=async e=>{
 // ================= visitor count and bad-answer reports =================
 const sendStat=o=>fetch(OWN_IMG+"/stat",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(o)});
 // one count per browser per day. Only "someone visited" is sent: no name, no ID. The owner isn't counted.
+{const id=[...crypto.getRandomValues(new Uint8Array(14))].map(x=>(x%36).toString(36)).join(""),here=()=>{if(OWN_IMG&&!document.hidden)sendStat({e:"here",id}).catch(()=>{})};setTimeout(here,4000);setInterval(here,150000)}
 setTimeout(()=>{const d=new Date().toISOString().slice(0,10),last=store.get("seenDay","");if(!OWN_IMG||last===d||isOwner())return;sendStat({e:"visit",isNew:!last&&!chats.length}).then(r=>{if(r.ok)store.set("seenDay",d)}).catch(()=>{})},4000);
 let downI=-1;
 document.addEventListener("click",e=>{
- const b=e.target.closest("[data-down]");if(b&&!b.disabled){downI=+b.dataset.down;$("#downText").textContent="Your question and this answer will be sent, without your name.";openModal("down");return}
+ const b=e.target.closest("[data-down]");if(b&&!b.disabled){downI=+b.dataset.down;$("#downText").textContent="Only the reason you pick gets sent. Your question stays private.";openModal("down");return}
  const w=e.target.closest("[data-why]");if(!w)return;
  const m=cur?.messages[downI],q=cur?.messages[downI-1];closeModals();if(!m)return;
- sendStat({e:"down",why:w.dataset.why,q:String(q?.content||"").slice(0,600),a:String(m.content||"").slice(0,2000),model:m.model||""}).then(r=>{if(!r.ok)throw 0;m.down=1;saveChats();renderChat();toast("Sent. Thanks for helping Phobos get better")}).catch(()=>toast("Couldn't send that. Try again later"));
+ sendStat({e:"down",why:w.dataset.why,model:m.model||""}).then(r=>{if(!r.ok)throw 0;m.down=1;saveChats();renderChat();toast("Sent. Thanks for helping Phobos get better")}).catch(()=>toast("Couldn't send that. Try again later"));
 });
 // ================= admin =================
 const num=(t,n)=>new RegExp("(^|[^\\d.])"+String(n).replace(".","\\.")+"(?![\\d]|\\.\\d)").test(t.replace(/,/g,""));
@@ -4814,13 +4931,24 @@ async function renderNumbers(){
  const dead=r.rows.filter(x=>x.day===D&&x.k.startsWith("dead:"));
  box.innerHTML=`${dead.length?`<div class="deadb"><b>A brain isn't answering</b>${dead.map(x=>esc(x.k.slice(5))).join(", ")} failed today, so a backup is answering. Tell Claude about this.</div>`:""}<div class="pw${left<20?" low":""}"><div class="pwt"><b>About ${left}% power left</b><span>Refills in ${untilRefill()}</span></div><div class="meter"><i style="width:${left}%"></i></div><small>Roughly ${pw.toLocaleString()} of ${DAY_POWER.toLocaleString()} used. This is an estimate.</small></div>
  <div class="srow"><div class="t"><b>Second battery: Groq</b><span>${r.batteries?.groq?`On. It answered ${g(D,"groq")} question${g(D,"groq")===1?"":"s"} today without using Cloudflare's power.`:"Off. A parent can turn it on with a free Groq key."}</span></div></div>
- <div class="stats">${[[g(D,"visitors"),"Visitors today"],[g(D,"newbies"),"New today"],[g(D,"answers"),"Answers today"],[g(D,"pictures"),"Pictures today"]].map(([v,l])=>`<div class="stat"><b>${v.toLocaleString()}</b><span>${l}</span></div>`).join("")}</div>
- ${pw?`<p class="sub">Where today's power went: ${[["chats","p:fast"],["thinking","p:deep"],["games and code","p:pro"],["pictures","p:pic"],["looking at pictures","p:vision"]].map(([n,k])=>[n,g(D,k)+(k==="p:pro"?g(D,"p:code"):0)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`${n} ${Math.round(v/pw*100)}%`).join(", ")||"not enough data yet"}</p>`:""}
+ <div class="stats">${[[r.online||0,"Online now"],[g(D,"visitors"),"Visitors today"],[g(D,"newbies"),"New today"],[g(D,"answers"),"Answers today"],[g(D,"pictures"),"Pictures today"]].map(([v,l])=>`<div class="stat"><b>${v.toLocaleString()}</b><span>${l}</span></div>`).join("")}</div>
+ ${pw?`<p class="sub">Where today's power went: ${[["chats","p:fast"],["thinking","p:deep"],["games and code","p:pro"],["pictures","p:pic"],["looking at pictures","p:vision"],["speaking","p:voice"]].map(([n,k])=>[n,g(D,k)+(k==="p:pro"?g(D,"p:code"):0)]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`${n} ${Math.round(v/pw*100)}%`).join(", ")||"not enough data yet"}</p>`:""}
  <div class="vch" role="img" aria-label="Visitors in the last 14 days: ${vs.join(", ")}">${vs.map((v,i)=>`<div title="${days[i]}: ${v} visitor${v===1?"":"s"}"><i style="height:${v?Math.max(6,v/mx*100):2}%"></i></div>`).join("")}</div><p class="sub vcl"><span>14 days ago</span><span>Visitors per day (most: ${Math.max(...vs)})</span><span>Today</span></p>
- <h3 class="fbh">Bad answers people reported (${r.feedback.length})</h3>${r.feedback.length?r.feedback.map(f=>`<details class="fb"><summary><b>${esc(f.why||"Bad answer")}</b><span>${esc(String(f.q||"").slice(0,90))}</span></summary><p><b>Question</b>${esc(f.q)}</p><p><b>Answer</b>${esc(f.a)}</p><p class="sub">${new Date(f.t).toLocaleString()} · ${esc(f.model||"")}</p><textarea class="teach" rows="2" maxlength="600" placeholder="Write the right answer" aria-label="The right answer"></textarea><button type="button" class="btn pri" data-teach="${f.id}" data-q="${esc(String(f.q||"").slice(0,300))}">Teach Phobos</button> <button type="button" class="btn" data-fbdone="${f.id}">Remove</button></details>`).join(""):`<p class="sub">None yet.</p>`}${r.lessons?.length?`<h3 class="fbh">Things you taught him (${r.lessons.length})</h3>${r.lessons.map(l=>`<details class="fb"><summary><span>${esc(l.q)}</span></summary><p>${esc(l.fix)}</p><button type="button" class="btn" data-unteach="${l.id}">Forget this</button></details>`).join("")}`:""}`;
+ <h3 class="fbh">Thumbs down, by reason</h3>${r.feedback.length?`<div class="whybars">${r.feedback.map(f=>`<div><span>${esc(f.why||"Other")}</span><i style="width:${Math.max(6,f.n/r.feedback[0].n*100)}%"></i><b>${f.n}</b></div>`).join("")}</div>`:`<p class="sub">None. Nice!</p>`}<p class="sub">Nobody's questions are ever shown here. Privacy first.</p>`;
+ const lb=$("#adminLessons");if(lb)lb.innerHTML=`<form id="teachForm"><input class="sin wide" name="q" maxlength="300" placeholder="Question he gets wrong" aria-label="Question" required><textarea class="teach" name="fix" rows="3" maxlength="600" placeholder="The right answer" aria-label="The right answer" required></textarea><button class="btn pri">Teach ${esc(nm())}</button></form>${(r.lessons||[]).map(l=>`<details class="fb"><summary><span>${esc(l.q)}</span></summary><p>${esc(l.fix)}</p><button type="button" class="btn" data-unteach="${l.id}">Forget this</button></details>`).join("")||`<p class="sub">Nothing taught yet.</p>`}`;
 }
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-teach],[data-unteach]");if(!b)return;const t=b.parentElement.querySelector(".teach");b.disabled=true;const r=await api("/admin/lesson",{method:"POST",body:JSON.stringify(b.dataset.unteach?{del:+b.dataset.unteach}:{id:+b.dataset.teach,q:b.dataset.q,fix:t.value})}).catch(()=>null);if(r?.ok){toast(b.dataset.unteach?"Forgotten":"Got it, Phobos learned that");renderNumbers()}else{b.disabled=false;toast(r?.error||"That didn't work. Try again.")}});
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-fbdone]");if(!b)return;b.disabled=true;const r=await api("/admin/feedback/done",{method:"POST",body:JSON.stringify({id:+b.dataset.fbdone})}).catch(()=>null);if(r?.ok)b.closest(".fb").remove();else{b.disabled=false;toast("Couldn't remove it")}});
+document.addEventListener("submit",async e=>{if(e.target.id!=="teachForm")return;e.preventDefault();const f=new FormData(e.target),r=await api("/admin/lesson",{method:"POST",body:JSON.stringify({q:f.get("q"),fix:f.get("fix")})}).catch(()=>null);if(r?.ok){toast("Got it, he learned that");renderNumbers()}else toast(r?.error||"That didn't work. Try again.")});
+// health check: tries every part of Orthosie and shows what works. Uses almost no power
+async function healthCheck(){
+ const box=$("#healthBox"),J=(u,o)=>withTimeout(fetch(OWN_IMG+u,o).then(async r=>{if(!r.ok)throw new Error(r.status);return r.json()}),12000);
+ const T=[["Server",async()=>(await J("/")).ok],["Web search",async()=>(await J("/search?q=red+panda")).results?.length>0],["Fresh news",async()=>(await J("/search?q=lincoln+nebraska+news+this+week")).results?.length>2],["Videos",async()=>(await J("/videos?q=red+panda")).videos?.length>0],["Reading web pages",async()=>(await J("/read?url="+encodeURIComponent("https://en.wikipedia.org/wiki/Red_panda"))).text?.length>500],["What's happening list",async()=>(await J("/now")).items?.length>5],["Accounts and database",async()=>!!(await api("/auth/me"))?.ok],["Instant answers",async()=>/Lincoln/.test(know("capital of nebraska"))],["The brain (small test)",async()=>{const r=await withTimeout(fetch(TEXT_API,{method:"POST",headers:{"Content-Type":"application/json",...myKey()},body:JSON.stringify({mode:"fast",max_tokens:12,messages:[{role:"user",content:"Reply with only the word OK"}]})}),20000);return r.ok&&/ok/i.test(await r.text())}]];
+ box.innerHTML=T.map(([n],i)=>`<div class="hrow" id="hc${i}"><span>${n}</span><b class="shimmer">Testing…</b></div>`).join("");let good=0;
+ await Promise.all(T.map(async([n,f],i)=>{const t=performance.now();let ok=false;try{ok=await f()}catch{}if(ok)good++;$("#hc"+i).innerHTML=`<span>${n}</span><b class="${ok?"yes":"no"}">${ok?"Works":"Not working"}<small>${Math.round(performance.now()-t)} ms</small></b>`}));
+ box.insertAdjacentHTML("afterbegin",`<p class="grade"><b>${good}/${T.length}</b><span>${good===T.length?"Everything works":"Something needs fixing"}</span></p>`);
+}
+document.addEventListener("click",e=>{if(e.target.closest("#healthGo"))healthCheck()});
 async function renderAdmins(){
  const box=$("#adminPeople");if(!box)return;
  if(!sess()){box.innerHTML=`<p class="sub">Sign in with your Google account to manage admins.</p>`;return}

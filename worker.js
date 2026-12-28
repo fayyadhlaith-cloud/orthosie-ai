@@ -61,7 +61,7 @@ function friendlyError(e) {
 // Counts in memory (resets each day at midnight UTC). Pictures cost far more than chat, so they get a share of the day.
 const PIC_UNITS = { fast: 1, hd: 13, max: 28, edit: 28, edit_hd: 16 }; // matches the real daily power: HD ~13x a fast picture, best ~30x
 const PIC_DAY_TOTAL = 60;      // all users together (~4,000 of the 10,000 daily power, so chat keeps working)
-const PIC_DAY_PER_USER = 45;   // one person (by network address)
+const PIC_DAY_PER_USER = 15;   // one person (by network address)
 const PIC_DOWNGRADE_AT = 25;   // after this, best-quality pictures use the cheaper model
 const usage = { day: "", all: 0, users: new Map() };
 // The last 30% of every day is kept for the owner, so the person who made Orthosie can always use it.
@@ -83,10 +83,11 @@ async function picGate(req, kind, env) {
   if (db) { const p = await powerUsed(db, day);
     if (p >= OWNER_SAVED_AFTER || mine + 30 > PIC_DAY_PER_USER || usage.all + 30 > PIC_DAY_TOTAL) {
       if (await isTheOwner(req, env, db)) { const k = kind === "max" || kind === "edit" ? "hd" : kind; await bump(db, day, { pictures: 1, power: PIC_POWER[kind === "edit" ? "edit_hd" : k] || 105, "p:pic": PIC_POWER[kind === "edit" ? "edit_hd" : k] || 105 }).catch(() => {}); return { kind: kind === "edit" ? "edit_hd" : k }; }
-      if (p >= OWNER_SAVED_AFTER) return { block: { code: "pic_paused", status: 429, error: "Today's power for pictures is used up. It comes back at 6 PM Central." } };
+      if (p >= OWNER_SAVED_AFTER) return { block: { code: "pic_paused", status: 429, error: "Today's shared picture credits are used up. They come back at 6 PM Central." } };
     } }
   let k = kind;
   if ((k === "max" || k === "edit") && (usage.all >= PIC_DOWNGRADE_AT || mine >= PIC_DAY_PER_USER - 5)) k = k === "edit" ? "edit_hd" : "hd";
+  if (mine + (PIC_UNITS[k] || 2) > PIC_DAY_PER_USER || usage.all + (PIC_UNITS[k] || 2) > PIC_DAY_TOTAL) k = "fast"; // use the quick model instead of saying no
   const cost = PIC_UNITS[k] || 2;
   if (mine + cost > PIC_DAY_PER_USER) return { block: { code: "pic_user_limit", status: 429, error: "You've made a lot of pictures today! Picture making refills at 6 PM Central. Chat still works." } };
   if (usage.all + cost > PIC_DAY_TOTAL) return { block: { code: "pic_paused", status: 429, error: "Pictures are resting for today so chat keeps working for everyone. They come back at 6 PM Central." } };
@@ -101,7 +102,7 @@ async function picGate(req, kind, env) {
 
 // ---- fair use: one person can't use up everybody's daily power ----
 // Counted in real power. One person is only stopped when they used more than half of the day AND the whole site is nearly out.
-const CHAT_DAY_PER_USER = 5000, CHAT_ALMOST_OUT = 8000, CHAT_PER_MINUTE = 30;
+const CHAT_DAY_PER_USER = 1500, CHAT_ALMOST_OUT = 5000, CHAT_PER_MINUTE = 30;
 const minute = new Map();
 const chatCost = (mode, letters, low) => { const pw = CHAT_POWER[mode] || CHAT_POWER.fast; return Math.max(1, Math.round(letters * pw[0] / 1e6 + pw[1] * (low ? 0.35 : 1))); };
 async function chatGate(req, mode, env, ctx, letters = 0, low = false) {
@@ -116,8 +117,8 @@ async function chatGate(req, mode, env, ctx, letters = 0, low = false) {
     const row = await db.prepare("SELECT units FROM usage WHERE day = ? AND who = ?").bind(day, who).first();
     const cost = chatCost(mode, letters, low);
     const used = await powerUsed(db, day);
-    if (used >= OWNER_SAVED_AFTER && !(await isTheOwner(req, env, db))) return { code: "daily_limit", error: "Orthosie's free power for today is used up. It resets at 6 PM Central." };
-    if ((row?.units || 0) + cost > CHAT_DAY_PER_USER && used > CHAT_ALMOST_OUT - 2000 && !(await isTheOwner(req, env, db))) return { code: "chat_user_limit", error: "You've used your share of today's free AI power." };
+    if (used >= OWNER_SAVED_AFTER && !(await isTheOwner(req, env, db))) return { code: "daily_limit", error: "Orthosie's shared credits for today are used up. They refill at 6 PM Central." };
+    if ((row?.units || 0) + cost > CHAT_DAY_PER_USER && used > CHAT_ALMOST_OUT - 2000 && !(await isTheOwner(req, env, db))) return { code: "chat_user_limit", error: "You've used your share of today's free credits." };
     const job = db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, who, cost).run().catch(() => {});
     const note = bump(db, day, { answers: 1, power: cost, ["p:" + (CHAT_POWER[mode] ? mode : "fast")]: cost }).catch(() => {});
     if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
@@ -138,6 +139,14 @@ const today = () => new Date().toISOString().slice(0, 10);
 async function handleStat(req, env, cors) {
   let b; try { b = JSON.parse((await req.text()).slice(0, 60000)); } catch { return json({ error: "Bad data" }, 400, cors); }
   const db = await dbReady(env); if (!db) return json({ ok: false }, 200, cors);
+  // people online: a random number that changes every visit, nothing about who it is
+  if (b.e === "here") {
+    if (!/^[a-z0-9]{12,20}$/.test(b.id || "")) return json({ ok: false }, 400, cors);
+    await db.prepare("CREATE TABLE IF NOT EXISTS online (id TEXT PRIMARY KEY, t INTEGER NOT NULL)").run();
+    const c = (await db.prepare("SELECT COUNT(*) AS n FROM online").first())?.n || 0; if (c > 3000) return json({ ok: false }, 200, cors);
+    await db.batch([db.prepare("INSERT INTO online (id, t) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET t = excluded.t").bind(b.id, Date.now()), db.prepare("DELETE FROM online WHERE t < ?").bind(Date.now() - 200000)]);
+    return json({ ok: true }, 200, cors);
+  }
   const who = "s:" + (req.headers.get("CF-Connecting-IP") || "anon"), day = today();
   const n = (await db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, 1) ON CONFLICT(day, who) DO UPDATE SET units = units + 1 RETURNING units").bind(day, who).first())?.units || 1;
   if (n > 60) return json({ ok: false }, 429, cors); // a whole family or class fits, a robot doesn't
@@ -145,7 +154,8 @@ async function handleStat(req, env, cors) {
   if (b.e === "down") {
     await db.prepare("CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, q TEXT, a TEXT, why TEXT, model TEXT)").run();
     const cut = (x, m) => String(x || "").slice(0, m);
-    await db.prepare("INSERT INTO feedback (t, q, a, why, model) VALUES (?, ?, ?, ?, ?)").bind(Date.now(), cut(b.q, 600), cut(b.a, 2000), cut(b.why, 40), cut(b.model, 40)).run();
+    // only the reason is kept: what people ask stays between them and Phobos
+    await db.prepare("INSERT INTO feedback (t, q, a, why, model) VALUES (?, '', '', ?, ?)").bind(Date.now(), cut(b.why, 40), cut(b.model, 40)).run();
     await db.prepare("DELETE FROM feedback WHERE t < ? OR id NOT IN (SELECT id FROM feedback ORDER BY id DESC LIMIT 200)").bind(Date.now() - 30 * 864e5).run();
     await bump(db, day, { downs: 1 }); return json({ ok: true }, 200, cors);
   }
@@ -321,9 +331,10 @@ async function handleAccount(req, url, env, cors) {
     if (path === "/admin/stats" && req.method === "GET") {
       const since = new Date(Date.now() - 13 * 864e5).toISOString().slice(0, 10);
       const rows = (await db.prepare("SELECT day, k, n FROM stats WHERE day >= ?").bind(since).all().catch(() => ({}))).results || [];
-      const fb = (await db.prepare("SELECT id, t, q, a, why, model FROM feedback ORDER BY id DESC LIMIT 50").all().catch(() => ({}))).results || [];
+      const fb = (await db.prepare("SELECT why, COUNT(*) AS n FROM feedback GROUP BY why ORDER BY n DESC LIMIT 12").all().catch(() => ({}))).results || [];
       const ls = (await db.prepare("SELECT id, q, fix FROM lessons ORDER BY id DESC LIMIT 200").all().catch(() => ({}))).results || [];
-      return json({ day: today(), rows, feedback: fb, lessons: ls, batteries: { groq: !!env.GROQ_KEY } }, 200, cors);
+      const on = (await db.prepare("SELECT COUNT(*) AS n FROM online WHERE t > ?").bind(Date.now() - 200000).first().catch(() => null))?.n || 0;
+      return json({ day: today(), rows, online: on, feedback: fb, lessons: ls, batteries: { groq: !!env.GROQ_KEY } }, 200, cors);
     }
     if (path === "/admin/lesson" && req.method === "POST") { // only admins get this far
       const b = await req.json().catch(() => ({})); lessonBox.t = 0;
@@ -634,6 +645,7 @@ async function chatCore(body, env, cors) {
 async function handleSpeak(url, env, cors) {
   const text = (url.searchParams.get("text") || "").replace(/\s+/g, " ").trim().slice(0, 600);
   if (!text) return json({ error: "Missing text" }, 400, cors);
+  { const db = await dbReady(env); if (db) { const c = Math.round(text.length * 2.73); await bump(db, today(), { power: c, "p:voice": c }).catch(() => {}); } } // this voice is very expensive, so count it
   const v = (url.searchParams.get("voice") || "thalia").toLowerCase();
   let r;
   if (url.searchParams.get("lang") === "es") {
@@ -670,7 +682,7 @@ async function handleEdit(req, url, env, cors) {
   const prompt = imgs.length > 1
     ? `${ask}. Use the reference images exactly as asked; keep each person's face and identity, and keep everything not mentioned the same.`
     : `Edit this image: ${ask}. Keep everything else exactly the same: the same subject, face and identity, pose, framing, background and style, unless the request changes them. Make the edit look natural and realistic.`;
-  const chain = fast ? [IMAGE_MODEL] : cheap ? [HD_IMAGE_MODEL, IMAGE_MODEL] : [MAX_IMAGE_MODEL, HD_IMAGE_MODEL, IMAGE_MODEL];
+  const chain = fast || gate.kind === "fast" ? [IMAGE_MODEL] : cheap ? [HD_IMAGE_MODEL, IMAGE_MODEL] : [MAX_IMAGE_MODEL, HD_IMAGE_MODEL, IMAGE_MODEL];
   let out, lastErr;
   for (const model of chain) {
     const f = new FormData();
@@ -764,21 +776,26 @@ async function handleSearch(url, env, cors) {
   const q = keywordsOf((url.searchParams.get("q") || "").trim().slice(0, 200));
   const news = url.searchParams.get("type") === "news";
   if (!q) return json({ results: [] }, 200, cors);
-  const newsy = news || /\b(news|latest|today|yesterday|this week|score|won|winner|happened|breaking)\b/i.test(url.searchParams.get("q") || "");
+  const newsy = news || /\b(news|latest|today|yesterday|this week|this weekend|score|won|winner|happened|happening|going on|breaking|events?)\b/i.test(url.searchParams.get("q") || "");
+  // "whats happening in lincoln nebraska this week" is really about "lincoln nebraska"
+  const core = newsy ? q.replace(/\b(news|latest|today|yesterday|this|week|weekend|month|whats|happened|happening|going|on|breaking|recent|now|currently|town|city)\b/gi, " ").replace(/\s+/g, " ").trim() || q : q;
   const get = (u, ms = 7000) => fetch(u, { headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9" }, cf: { cacheTtl: news ? 600 : 3600 }, signal: AbortSignal.timeout(ms) }).then(r => r.ok ? r.text() : "").catch(() => "");
-  const e = encodeURIComponent(q), words = q.toLowerCase().split(/\s+/).filter(x => x.length > 1);
+  const e = encodeURIComponent(q), words = core.toLowerCase().split(/\s+/).filter(x => x.length > 1);
   // the web and the news are searched at the same time, then sorted by how well they match the question
-  const jobs = [get(`https://www.bing.com/news/search?q=${e}&format=rss&setlang=en&adlt=strict`)];
+  const jobs = [get(`https://www.bing.com/news/search?q=${encodeURIComponent(core)}&format=rss&setlang=en&adlt=strict`)];
   if (!news) jobs.push(get(`https://www.bing.com/search?q=${e}&format=rss&setlang=en&count=10&adlt=strict`));
+  const gnews = newsy ? get(`https://news.google.com/rss/search?q=${encodeURIComponent(core + " when:14d")}&hl=en-US&gl=US&ceid=US:en`, 5000) : null;
   const lists = await Promise.all(jobs);
   let results = lists.flatMap((x, i) => parseRss(x).map(r => ({ ...r, news: i === 0 })));
+  if (gnews) results = results.concat(parseRss(await gnews).slice(0, 12).map(r => ({ ...r, news: true })));
   const good = l => l.filter(r => relevance(r, words) >= 0.5);
-  if (good(results).length < 3) results = results.concat(parseRss(await get(`https://news.google.com/rss/search?q=${e}&hl=en-US&gl=US&ceid=US:en`)).map(r => ({ ...r, news: true })));
+  if (!gnews && good(results).length < 3) results = results.concat(parseRss(await get(`https://news.google.com/rss/search?q=${e}&hl=en-US&gl=US&ceid=US:en`)).map(r => ({ ...r, news: true })));
   if (!news && good(results).length < 3) results = results.concat(parseBingHtml(await get(`https://www.bing.com/search?q=${e}&setlang=en&count=10&adlt=strict`)));
   results = results.filter(r => !ADULT.test(r.url)).map(r => ({ ...r, score: Math.round(relevance(r, words) * 100) / 100 })).filter(r => r.score >= 0.4).sort((x, y) => (newsy ? 0 : (x.news ? 1 : 0) - (y.news ? 1 : 0)) || y.score - x.score);
   const seen = new Set();
   results = results.filter(r => { const k = r.url.replace(/[#?].*$/, ""); if (seen.has(k)) return false; seen.add(k); return true; });
   if (!newsy) { let n = 0; const web = results.filter(r => !r.news).length; results = results.filter(r => !r.news || ++n <= Math.max(3, 8 - web)); }
+  if (newsy) { const age = r => { const d = Date.parse(r.date || ""); return isNaN(d) ? 30 : (Date.now() - d) / 864e5; }; const fresh = results.filter(r => age(r) <= 60); if (fresh.length >= 3) results = fresh; results.sort((x, y) => (y.score - Math.min(age(y), 30) / 30) - (x.score - Math.min(age(x), 30) / 30)); }
   results = results.slice(0, 10);
   return new Response(JSON.stringify({ results }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": `public, max-age=${news ? 600 : 3600}` } });
 }
@@ -827,7 +844,7 @@ async function handleRead(url, env, cors) {
     if (!r.ok) return json({ error: `This site said no (${r.status})` }, 502, cors);
     const type = r.headers.get("content-type") || "";
     if (!/text\/(html|plain)|xhtml/.test(type)) return json({ error: "That link isn't a web page" }, 415, cors);
-    const html = (await r.text()).slice(0, 600000);
+    const html = (await r.text()).slice(0, url.searchParams.get("page") === "1" ? 1500000 : 600000);
     const title = unesc((html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || at.hostname).replace(/\s+/g, " ").trim().slice(0, 200);
     let body = html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(head|script|style|noscript|svg|nav|footer|form|template|iframe)\b[\s\S]*?<\/\1>/gi, " ");
     const main = body.match(/<(article|main)\b[\s\S]*<\/\1>/i);
@@ -844,7 +861,12 @@ async function handleRead(url, env, cors) {
     }
     const text = unesc(body.replace(/<h[1-4]\b[^>]*>/gi, "\n## ").replace(/<li\b[^>]*>/gi, "\n- ").replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|section|table)>/gi, "\n").replace(TAG, " "))
       .replace(/[ \t\u00a0]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n(?:##|-)\s*(?=\n)/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 20000);
-    return new Response(JSON.stringify({ url: at.toString(), title, text, ...(links.length ? { links } : {}) }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=900" } });
+    // the page itself, without any of its code, to show it the way it really looks
+    let page = "";
+    if (url.searchParams.get("page") === "1") page = html
+      .replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|template|object|embed|iframe|frame|frameset|portal)\b[\s\S]*?<\/\1\s*>/gi, "").replace(/<(script|object|embed|iframe|frame|base|portal)\b[^>]*>/gi, "")
+      .replace(/<meta\b[^>]*http-equiv[^>]*>/gi, "").replace(/<\/?noscript[^>]*>/gi, "").replace(/<input\b[^>]*type\s*=\s*["']?password[^>]*>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/<link\b[^>]*rel=["']?(preload|modulepreload|prefetch|manifest)[^>]*>/gi, "");
+    return new Response(JSON.stringify({ url: at.toString(), title, text, ...(page ? { page } : {}), ...(links.length ? { links } : {}) }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=900" } });
   } catch { return json({ error: "Couldn't open that page" }, 502, cors); }
 }
 

@@ -104,7 +104,7 @@ async function picGate(req, kind, env) {
 // Counted in real power. One person is only stopped when they used more than half of the day AND the whole site is nearly out.
 const CHAT_DAY_PER_USER = 1500, CHAT_ALMOST_OUT = 5000, CHAT_PER_MINUTE = 30;
 const minute = new Map();
-const chatCost = (mode, letters, low) => { const pw = CHAT_POWER[mode] || CHAT_POWER.fast; return Math.max(1, Math.round(letters * pw[0] / 1e6 + pw[1] * (low ? 0.35 : 1))); };
+const chatCost = (mode, letters, low) => { const pw = CHAT_POWER[mode] || CHAT_POWER.fast; return Math.max(1, Math.round(letters * pw[0] / 1e6 + pw[1] * (low ? (mode === "pro" || mode === "code" ? 0.75 : 0.35) : 1))); };
 async function chatGate(req, mode, env, ctx, letters = 0, low = false) {
   const who = "p:" + (req.headers.get("CF-Connecting-IP") || "anon"), now = Date.now(), day = new Date().toISOString().slice(0, 10);
   if (minute.size > 5000) minute.clear();
@@ -434,7 +434,7 @@ async function handleImage(url, env, cors, req) {
 }
 
 // Turns Workers AI's stream ({"response":"..."}) into OpenAI-style chunks the app already understands.
-function toOpenAIStream(stream) {
+function toOpenAIStream(stream, max = 0) {
   const enc = new TextEncoder(), dec = new TextDecoder();
   let buf = "", thinking = false, thought = "";
   const visible = text => { // moves Qwen's <think>...</think> notes out of the answer (they're sent separately as "reasoning")
@@ -465,6 +465,8 @@ function toOpenAIStream(stream) {
           thought = "";
           if (rs) ctrl.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { reasoning: rs } }] }) + "\n\n"));
           if (text) ctrl.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n"));
+          // "length" means the answer hit its limit, so the app knows it has to go on
+          if (j.choices?.[0]?.finish_reason === "length" || (max && j.usage?.completion_tokens >= max - 1)) ctrl.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: {}, finish_reason: "length" }] }) + "\n\n"));
         } catch { /* ignore partial lines */ }
       }
     },
@@ -484,7 +486,7 @@ async function collectSSE(stream) {
   for (;;) { const { done, value } = await rd.read(); if (done) break; buf += dec.decode(value, { stream: true });
     let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!line.startsWith("data:")) continue; const d = line.slice(5).trim(); if (d === "[DONE]") continue;
-      try { const j = JSON.parse(d); if (j.error) bad = true; out += j.choices?.[0]?.delta?.content || ""; } catch {} } }
+      try { const j = JSON.parse(d); if (j.error || j.choices?.[0]?.finish_reason === "length") bad = true; out += j.choices?.[0]?.delta?.content || ""; } catch {} } }
   return bad ? "" : out;
 }
 async function handleChat(req, env, cors, ctx) {
@@ -497,7 +499,7 @@ async function handleChat(req, env, cors, ctx) {
   if (db) {
     try {
       await db.prepare("CREATE TABLE IF NOT EXISTS answers (k TEXT PRIMARY KEY, body TEXT NOT NULL, t INTEGER NOT NULL)").run();
-      key = await sha256hex(JSON.stringify([body.mode || "fast", body.max_tokens || 0, msgs.map(m => [m.role, m.content])]));
+      key = await sha256hex(JSON.stringify([body.mode || "fast", body.max_tokens || 0, msgs.map(m => [m.role, body.fact === 1 ? m.content : m.content.replace(/Today is [A-Z][a-z]+, [A-Z][a-z]+ \d+, \d{4}\./, "")])]));
       const hit = await db.prepare("SELECT body FROM answers WHERE k = ? AND t > ?").bind(key, Date.now() - (body.fact === 1 ? 3 * 36e5 : 7 * 864e5)).first();
       if (hit && hit.body) return new Response(sseFromText(hit.body), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Cache": "hit" } });
     } catch { key = null; }
@@ -508,7 +510,7 @@ async function handleChat(req, env, cors, ctx) {
   if (res.headers.get("X-Phobos-Battery") === "groq") { const back = (async () => { const d = await dbReady(env); if (!d) return; await bump(d, today(), { groq: 1 }); await d.prepare("UPDATE stats SET n = MAX(0, n - ?) WHERE day = ? AND k IN ('power', ?)").bind(chatCost(body.mode, letters, body.effort === "low"), today(), "p:" + (CHAT_POWER[body.mode] ? body.mode : "fast")).run(); })().catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(back); else await back; }
   if (!key || !res.ok || !res.body || !/event-stream/.test(res.headers.get("Content-Type") || "")) return res;
   const [a, b] = res.body.tee();
-  const job = collectSSE(b).then(text => text.length > 40 ? db.prepare("INSERT OR REPLACE INTO answers (k, body, t) VALUES (?, ?, ?)").bind(key, text.slice(0, 40000), Date.now()).run() : null)
+  const job = collectSSE(b).then(text => text.length > 40 && text.length < 60000 && (text.match(/```/g) || []).length % 2 === 0 ? db.prepare("INSERT OR REPLACE INTO answers (k, body, t) VALUES (?, ?, ?)").bind(key, text, Date.now()).run() : null)
     .then(() => Math.random() < 0.02 ? db.prepare("DELETE FROM answers WHERE t < ?").bind(Date.now() - 7 * 864e5).run() : null).catch(() => {});
   if (ctx && ctx.waitUntil) ctx.waitUntil(job);
   return new Response(a, { status: res.status, headers: res.headers });
@@ -625,21 +627,21 @@ async function chatCore(body, env, cors) {
   const ask = parseInt(body.max_tokens, 10) || 0, cap = (d, top) => Math.min(top, Math.max(64, ask || d));
   const effort = body.effort === "low" ? "low" : "";
   // thinking questions use Groq first when it's on, so Cloudflare's power is left for chats and pictures
-  const hard = mode === "deep" || mode === "pro" || mode === "code", max = hard ? cap(4000, 8192) : mode === "lite" ? cap(900, 1200) : cap(1400, 2048);
+  const hard = mode === "deep" || mode === "pro" || mode === "code", max = hard ? cap(7000, 12000) : mode === "lite" ? cap(900, 1200) : cap(2400, 3200);
   let out = hard && !hasImage ? await askGroq(env, "think", messages, max, 0.4, effort) : null;
   if (!out) try {
     out = hasImage || mode === "vision" ? await think(env, VISION_MODELS, messages, 2048, 0.5, false)
       : mode === "lite" ? await think(env, [BACKUP_CHAT_MODEL, GEMMA], messages, max, 0.7, false)
       : mode === "code" ? await think(env, CODE_MODELS, messages, max, 0.3, true, effort)
       : mode === "pro" ? await think(env, PRO_MODELS, messages, max, 0.5, true, effort)
-      : mode === "deep" ? await think(env, [...DEEP_MODELS, BACKUP_CHAT_MODEL], messages, Math.min(max, 4096), 0.4, true, effort)
+      : mode === "deep" ? await think(env, [...DEEP_MODELS, BACKUP_CHAT_MODEL], messages, Math.min(max, 8000), 0.4, true, effort)
       : await think(env, [...FAST_MODELS, BACKUP_CHAT_MODEL], messages, max, 0.6, false);
   } catch (e) { // Cloudflare is empty: keep chatting on the second battery
     out = outOfPower(e) && !hasImage ? await askGroq(env, "chat", messages, max, 0.6, effort) : null;
     if (!out) throw e;
   }
   const { st, model } = out;
-  return new Response(toOpenAIStream(st), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop(), ...(out.groq ? { "X-Phobos-Battery": "groq" } : {}) } });
+  return new Response(toOpenAIStream(st, max), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop(), ...(out.groq ? { "X-Phobos-Battery": "groq" } : {}) } });
 }
 
 async function handleSpeak(url, env, cors) {
@@ -707,7 +709,7 @@ async function handleListen(req, url, env, cors) {
   let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   let text = "";
   try {
-    const r = await env.AI.run(LISTEN_MODEL, lang ? { audio: btoa(bin), language: lang } : { audio: btoa(bin) });
+    const r = await env.AI.run(LISTEN_MODEL, { audio: btoa(bin), vad_filter: true, ...(lang ? { language: lang } : {}) });
     text = r.text || (r.segments || []).map(s => s.text).join(" ");
   } catch (e) {
     if (/4006|neurons/i.test(String(e && e.message))) throw e;
@@ -772,6 +774,16 @@ function relevance(r, words) {
   return words.filter(x => has(x === "winner" ? "w" + (t.includes("winner") ? "inner" : t.includes("won") ? "on" : "in") : x)).length / words.length;
 }
 const ADULT = /porn|xxx|xvideos|xnxx|xhamster|hentai|onlyfans|redtube|chaturbate|brazzers|rule34|nsfw|escort|casino|betting/i;
+// ideas while someone types in the Orthosie Browser. Only the typed words are passed on, nothing about the person
+async function handleSuggest(url, cors) {
+  const q = (url.searchParams.get("q") || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (q.length < 2 || NOT_FOR_KIDS.test(q)) return json({ list: [] }, 200, cors);
+  const get = u => fetch(u, { headers: { "User-Agent": UA }, cf: { cacheTtl: 86400, cacheEverything: true }, signal: AbortSignal.timeout(2500) }).then(r => r.ok ? r.json() : null).catch(() => null);
+  let j = await get("https://duckduckgo.com/ac/?type=list&kl=us-en&q=" + encodeURIComponent(q)), list = Array.isArray(j?.[1]) ? j[1] : [];
+  if (!list.length) { j = await get("https://api.bing.com/osjson.aspx?query=" + encodeURIComponent(q)); list = Array.isArray(j?.[1]) ? j[1] : []; }
+  list = list.map(x => String(x).toLowerCase().trim()).filter(x => x && x.length < 90 && !NOT_FOR_KIDS.test(x) && !ADULT.test(x)).slice(0, 8);
+  return new Response(JSON.stringify({ list }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" } });
+}
 async function handleSearch(url, env, cors) {
   const q = keywordsOf((url.searchParams.get("q") || "").trim().slice(0, 200));
   const news = url.searchParams.get("type") === "news";
@@ -845,6 +857,7 @@ async function handleRead(url, env, cors) {
     const type = r.headers.get("content-type") || "";
     if (!/text\/(html|plain)|xhtml/.test(type)) return json({ error: "That link isn't a web page" }, 415, cors);
     const html = (await r.text()).slice(0, url.searchParams.get("page") === "1" ? 1500000 : 600000);
+    if (url.searchParams.get("src") === "1") return json({ url: at.toString(), src: html.slice(0, 400000) }, 200, cors);
     const title = unesc((html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || at.hostname).replace(/\s+/g, " ").trim().slice(0, 200);
     let body = html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(head|script|style|noscript|svg|nav|footer|form|template|iframe)\b[\s\S]*?<\/\1>/gi, " ");
     const main = body.match(/<(article|main)\b[\s\S]*<\/\1>/i);
@@ -890,6 +903,7 @@ export default {
       if (url.pathname === "/now" && req.method === "GET") return await handleNow(env, cors);
       if (url.pathname === "/docs" && req.method === "GET") return await handleDocs(url, env, cors);
       if (url.pathname === "/news" && req.method === "GET") return await handleNews(url, env, cors);
+      if (url.pathname === "/suggest" && req.method === "GET") return await handleSuggest(url, cors);
       if (url.pathname === "/read" && req.method === "GET") return await handleRead(url, env, cors);
       if (url.pathname === "/") return json({ ok: true, name: "Orthosie AI server" }, 200, cors);
       return json({ error: "Not found" }, 404, cors);

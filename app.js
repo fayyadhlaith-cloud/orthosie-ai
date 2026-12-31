@@ -829,7 +829,7 @@ const chatStarted=()=>(cur?.messages||[]).filter(m=>m.role==="assistant"&&m.cont
 const talk=t=>{let x=t.toLowerCase().replace(/[’']/g,"").replace(/[^\p{L}\p{N}\s?]/gu," ").replace(/([a-z])\1{2,}/g,"$1$1").replace(/\b(yo|bro|hey|hi|sup|lol|haha|no|so|omg|bye|ok|ay)(?:[a-z])*?\b/g,m=>({yoo:"yo",broo:"bro",heyy:"hey",hii:"hi",supp:"sup",loll:"lol",noo:"no",soo:"so",byee:"bye",okk:"ok",ayy:"ay"})[m]||m).replace(/\?/g," ").replace(/\s+/g," ").trim();
  let prev;do{prev=x;x=x.replace(/^(yo|hey|ok|okay|so|um|well|bro|man|dude|phobos|orthosie) (?=\S)/,"").replace(/(?<=\S) (bro|man|dude|habibi|buddy|phobos|orthosie|please|pls|lol|haha|now|today|rn|mate|fam|my friend)$/,"")}while(x!==prev);return x};
 const HOW2=["What's going on?","What's new with you?","What's the plan?","What are we building today?","What's the best part of your day so far?","Learn something, make something, or just talk?","Got a question for me?","Want to make something cool?","What's up?","How's everything?","Anything exciting going on?","What do you feel like doing?","Tell me something good.","What are you curious about?","Homework, fun, or both?","What's the mission today?","Where do we start?","How's life?","What's cooking?","Got a wild idea? I'm in.","Need help with something, or just saying hi?","What's been happening?","How's it going so far today?","What can we figure out together?","What are you working on?","Any big plans?","What's something you want to know?","Should we draw, code or chat?","Ready when you are.","I'm all ears.","So, what's the story?","How are things?"];
-const NICE=["Good to see you.","Glad you're here.","Nice to have you here.","Happy you stopped by.","Perfect timing.","Always nice when you show up.","You picked a good moment.","I was hoping someone would say hi.","Great to hear from you.","This just got better.","I'm ready for anything.","Let's make today a good one.","I've got plenty of energy.","I'm in a great mood.","It's a good day to learn something.","Hope today is treating you well.","Hope you're having a good one.","Hope your day is going smoothly.","I missed having someone to talk to.","I'm all warmed up.","Pull up a chair.","Welcome in.","You made it.","Fresh start, let's go."];
+const NICE=["Good to see you.","Glad you're here.","Nice to have you here.","Happy you stopped by.","Perfect timing.","Always nice when you show up.","You picked a good moment.","I was hoping someone would say hi.","Great to hear from you.","This just got better.","I'm ready for anything.","Let's make today a good one.","I've got plenty of energy.","I'm in a great mood.","It's a good day to learn something.","Hope today is treating you well.","Hope you're having a good one.","Hope your day is going smoothly.","I'm all warmed up.","Pull up a chair.","Welcome in.","You made it.","Fresh start, let's go."];
 const HEYS=["Hey","Hi","Hello","Hey there","Hi there","Hello there","Heyyy","Hiya","Well hello","Oh hey","Oh, hi","Hey hey","Hi hi","Heya","There you are","Look who's here","Well, hi","Hey you","Hello hello","Welcome","Ah, hello","Hi, friend","Hey, friend","Greetings"],YOS=["Yo","Yooo","Ayy","What's good","Hey hey","Yo yo","Ayyy","Yo, what's up","Sup","Yo, there you are","Look who it is","Yooo, welcome","Aye","Yo, good timing","What's happening","Heyo","Yo, you're here","Whaddup","Yo, hello","Well, yo"];
 const EMO_HI=["😄","😊","👋","🙌","✨","🔥","💙","😁","🌟","🎉","☀️","🤗","😎","🚀",""];
 // Facts keep the same truth but never the same words around it
@@ -1318,12 +1318,13 @@ TALK.push(
 function quickReply(text){const t=text.trim();
  if(!rpsOn&&!/^(help|what can you do)\W*$/i.test(t)){const s=smallTalk(t);if(s)return s}
  for(const q of [...MEM_SKILLS,...GAMES,...SKILLS,...QUICK])if(q.re.test(t)&&(!q.test||q.test())){const r=q.r(t);if(!/rock|paper|scissor|rps/i.test(t))rpsOn=false;return r}
- rpsOn=false;const a=convert(t)||randomNumber(t)||tryMath(t)||know(t);if(a)return vary(a);
+ rpsOn=false;if(/^(what is |whats |what was )?9\/11\??$/i.test(t.trim()))return "";const c0=window.ORT_CALC?window.ORT_CALC(t):"";if(c0)return c0;
+ const a=convert(t)||randomNumber(t)||tryMath(t)||know(t);if(a)return vary(a);
  const b=window.ORT_MORE?window.ORT_MORE(t,talk(t),{credits:creditsLeft(),started:chatStarted(),name:myName(),know}):"";
  // safety, health and private stuff is said straight, with nothing silly around it
  return !b||/911|adult|\bvet\b|parent|password|scam|🛡️|💙|🔒|🔐|CDC|cover your head|thunder/i.test(b)?b:vary(b)}
 // The big pile of everyday answers lives in its own file, loaded right after the page is ready
-setTimeout(()=>{const s=document.createElement("script");s.src="answers.js?v=101";s.async=true;document.head.appendChild(s)},600);
+setTimeout(()=>{const s=document.createElement("script");s.src="answers.js?v=102";s.async=true;document.head.appendChild(s)},600);
 
 // ================= markdown =================
 function mdBlock(t){
@@ -3684,9 +3685,9 @@ function renderList(){
  if(rest.length)out.push(...(pinned.length||folders.length?[`<div class="lab">Recent</div>`]:[]),...rest.map(c=>itemHTML(c,q)));
  $("#list").innerHTML=out.join("");
 }
-function closeCtx(){$("#ctx").hidden=true;$("#ctx").innerHTML="";$("#attachBtn")?.setAttribute("aria-expanded","false")}
+function closeCtx(){$("#ctx").hidden=true;$("#ctx").classList.remove("plus");$("#ctx").innerHTML="";$("#attachBtn")?.setAttribute("aria-expanded","false")}
 function openCtx(anchor,items){
- const m=$("#ctx");
+ const m=$("#ctx");m.classList.remove("plus");
  m.innerHTML=items.map(it=>it==="-"?`<hr>`:`<button type="button" data-act="${it[0]}"${it[3]?` class="danger"`:""}>${it[2]?`<svg><use href="#i-${it[2]}"/></svg>`:"<i></i>"}${esc(it[1])}</button>`).join("");
  m.hidden=false;
  const r=anchor.getBoundingClientRect(),w=m.offsetWidth,h=m.offsetHeight;
@@ -4146,7 +4147,7 @@ const brQuiet=t=>String(t||"").replace(/\[\[[\s\S]*?\]\]/g,"").trim();
 // answers he knows by himself: math, units, time, dates, capitals, words and the big pile in answers.js
 function brKnow(q){
  try{const t=q.trim(),day=/^(whats |what is |what's )?(the )?(time|date|todays date|today's date|day)( is it)?( today| now)?\??$/i.test(t);
-  return brQuiet(convert(t)||tryMath(t)||know(t)||(window.ORT_MORE?window.ORT_MORE(t,talk(t),{credits:creditsLeft(),started:true,name:myName(),know}):"")||(day?`It's **${new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"})}** on ${new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"})}.`:""))}catch{return ""}
+  return brQuiet((window.ORT_CALC?window.ORT_CALC(t):"")||convert(t)||tryMath(t)||know(t)||(window.ORT_MORE?window.ORT_MORE(t,talk(t),{credits:creditsLeft(),started:true,name:myName(),know}):"")||(day?`It's **${new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"})}** on ${new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"})}.`:""))}catch{return ""}
 }
 const brCard=(html,from,url)=>`<section class="brans"><div class="branstop"><svg><use href="#logo"/></svg>${esc(from||nm())}</div><div class="bransbody">${html}</div>${url?`<button type="button" class="brfrom" data-br="${esc(url)}"><img class="fav" src="https://icons.duckduckgo.com/ip3/${esc(brHost(url))}.ico" alt="">${esc(brHost(url))}</button>`:""}</section>`;
 // what the search is about, without the question words
@@ -4691,7 +4692,7 @@ function takeFiles(){
 function fileChipsHTML(files){return `<div class="mfiles">${files.map(f=>`<span class="fchip sm"><span class="fic">${f.kind==="image"&&f.thumb?`<img src="${f.thumb}" alt="">`:f.kind==="pdf"?"PDF":esc((f.name.split(".").pop()||"TXT").slice(0,4).toUpperCase())}</span><span class="fn"><b>${esc(f.name)}</b><small>${fmtSize(f.size)}${f.pages?` · ${f.pages} page${f.pages>1?"s":""}`:""}</small></span></span>`).join("")}</div>`}
 // the + button: one tidy menu for adding things
 function openPlusMenu(){
- const m=$("#ctx"),b=$("#attachBtn");
+ const m=$("#ctx"),b=$("#attachBtn");m.classList.add("plus");
  const items=[["files","clip","Photos & files","Pictures, PDFs, code"],...(folderOK()?[["folder","folder",FOLDER?"Folder: "+FOLDER.name:"Open a folder","Let me read files you pick"]]:[]),["camera","image","Take a photo","Use your camera"],["image","spark",imgMode?"Stop making a picture":"Create image","Draw anything"],["rbxfix","code","Fix a Roblox error","Paste the red Output error"],["rbxkit","folder","Roblox starter kit","A whole game system as a ZIP"],["prompts","bookmark","Saved prompts","Reuse your favorites"],["agent","flag","Agents & tone","Pick who helps you"]];
  m.innerHTML=`<div class="pm">${items.filter(([k])=>k!=="camera"||matchMedia("(pointer:coarse)").matches).map(([k,ic,l,d])=>`<button type="button" data-plus="${k}"><svg><use href="#i-${ic}"/></svg><b>${l}</b><small>${d}</small></button>`).join("")}</div>`;
  placeCtx(b);b.setAttribute("aria-expanded","true");

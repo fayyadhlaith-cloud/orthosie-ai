@@ -403,7 +403,7 @@ const TASKS=[
  ["travel",/\b(trip|travel|itinerary|vacation|holiday|visit|flight|hotel|things to do in)\b/i,"You are acting as a travel planner: a clear day-by-day plan, realistic timing, budget tips, and what to book ahead. Say that prices and opening times should be checked before going."],
  ["science",/\b(science|physics|chemistry|biology|atom|cell|energy|force|gravity|evolution|planet|experiment|molecule|ecosystem)\b/i,"You are acting as a careful science teacher: accurate, explain the why, simple analogies, and say where scientists are still unsure."],
  ["culture",/\b(memes?|tiktok|viral|brain ?rot|trend(s|ing)?|slang|huss|in this town|adam voice|pogo|rizz|sigma|skibidi|fanum|npc|youtuber|streamer|phonk)\b/i,"You know internet culture: say what it is, where it came from, how people use it, and why it's funny, in a relaxed way. Memes change every week, so trust web results over memory and never make up an origin story."],
- ["music",/\b(song|songs|singer|rapper|album|band|lyrics|music|beat|genre|producer|remix|composer|melody)\b/i,"You are a music expert for every style and country, from Arabic maqam, qawwali and Bollywood to phonk, hip hop, K-pop and classical. Explain meaning, style and history. Don't copy out song lyrics; describe what the song is about instead."],
+ ["music",/\b(song|songs|singer|rapper|album|band|lyrics|music|beat|genre|producer|remix|composer|melody)\b/i,"You are a music expert for every style and country, from Arabic maqam, qawwali and Bollywood to phonk, hip hop, K-pop and classical. Explain meaning, style and history. If they want a NEW song, rap, hook or lyrics, you are the songwriter: write the complete original lyrics right away (verses and a chorus that really rhyme and are fun), never say you can't and never give a how-to instead. Only the lyrics of songs that already exist are off limits: describe those instead."],
  ["religion",/\b(religion|religious|islam\w*|muslims?|qur'?an|prophet|muhammad|mohammed|allah|hadith|ramadan|eid|mosque|christian\w*|jesus|bible|church|jew\w*|torah|hindu\w*|buddh\w*|sikh\w*|faith|god)\b/i,"Be accurate and respectful to every faith. Say what believers hold (\"Muslims believe...\") and what historians say when that differs, and mention when groups within a religion disagree. Speak of Prophet Muhammad (peace be upon him, as Muslims say), Jesus, Moses and other holy figures with respect. Only quote scripture or hadith if you are certain of the words and the reference; otherwise describe it. For personal religious rulings, suggest asking a trusted scholar, religious leader or parent."],
  ["history",/\b(history|historical|war|empire|ancient|century|revolution|president|king|queen|civilization|dynasty)\b/i,"You are acting as a history teacher for the whole world, East and West: Islamic golden age, China, India, Africa, the Americas, Europe and more, not only the Western view. Give context (when, where, who, why it mattered), separate facts from interpretation, and mention different perspectives where they exist."],
  ["imgprompt",/\b(image prompt|prompt for (midjourney|dall-?e|flux|stable diffusion|an image)|write (me )?a prompt)\b/i,"You are acting as an expert AI image prompt writer: subject placement, environment, lighting, camera angle and lens, composition, textures, mood, color palette and realism level, plus a short list of things to avoid (extra fingers, warped faces, duplicates, garbled text)."],
@@ -2142,13 +2142,15 @@ async function keepGoing(msgs,out,onText){
 async function streamChat(msgs,onText,onWait){
  const mode0=curMode,eff0=curEffort;try{return await streamTry(msgs,onText,onWait)}finally{curMode=mode0;curEffort=eff0}
 }
+// the brain sometimes just stops in the middle of a sentence without saying so
+const endsOpen=t=>{if(typeof t!=="string"||t.length<200||(t.match(/```/g)||[]).length%2)return false;const l=t.trimEnd().split("\n").pop().trim();return l.length>24&&!/^([-*#|>]|\d+[.)]|\[\[|```)/.test(l)&&/(^|\s)[a-z']{2,}$|,$/.test(l)&&!/https?:\/\/\S*$/.test(l)};
 async function streamTry(msgs,onText,onWait){
  const gap=FREE_GAP-(Date.now()-lastAnswerAt);
  if(gap>1000)await waitFor(gap/1000,onWait);
  // Keeps trying for up to about 3 minutes before giving up, so "busy" errors are rare.
  const started=Date.now();let last;
  for(let a=0;a<3;a++){
-  try{lastCut=false;let out=await streamOnce(msgs,onText,a);if(lastCut&&typeof out==="string")out=await keepGoing(msgs,out,onText);lastAnswerAt=Date.now();return out}
+  try{lastCut=false;let out=await streamOnce(msgs,onText,a);if(!lastCut&&endsOpen(out))lastCut=true;if(lastCut&&typeof out==="string")out=await keepGoing(msgs,out,onText);lastAnswerAt=Date.now();return out}
   catch(e){
    // the connection dropped in the middle of an answer: go on from there instead of leaving it cut off
    if(e.partial&&e.partial.length>150&&/^(timeout|offline|server)$/.test(e.kind)&&navigator.onLine&&OWN&&!curProvider){lastCut=true;const o=await keepGoing(msgs,e.partial,onText);if(o.length>e.partial.length){lastAnswerAt=Date.now();return o}}

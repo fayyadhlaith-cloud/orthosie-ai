@@ -565,6 +565,400 @@ function calc(raw,k){let m;
  if((q=R.match(/^unscramble (?:the word |this:? )?([a-z]{3,12})$/i))){const z=x=>[...x.toLowerCase()].sort().join(""),k2=z(q[1]),l=[...new Set([...VOC(),...SPELL.toLowerCase().split(/[^a-z]+/),...ANIM().map(a=>a[0]),...RH.toLowerCase().split(/[^a-z]+/),...DEF().keys()])].filter(x=>x.length===q[1].length&&z(x)===k2);if(l.length)return `**${l.slice(0,4).join("**, **")}** 🧩`}
  return ""}
 
+// ===== small talk with hundreds of versions: every answer is put together from parts, and never repeats the last ones =====
+const SAID=[];
+const combo=(...parts)=>{let o="";for(let i=0;i<15;i++){o=parts.map(p=>typeof p==="string"?p:pick(p)).filter(Boolean).join(" ").replace(/ +/g," ").trim();if(!SAID.includes(o))break}SAID.push(o);if(SAID.length>300)SAID.shift();return o};
+const s_=x=>x.split("|");
+const E_={fun:s_("😄|😁|🙌|✨|🔥|😎|🎉|"),soft:s_("💙|🫶|🌱|☁️|"),think:s_("🤔|👀|💭|🧐|")};
+const DO_=s_("What do you want to make today?|Want to build something?|Got a question for me?|Want to hear a weird fact?|What are you up to?|Should we make a game?|Want me to draw something?|Need help with anything?|What's first?|Any homework hiding from you?|Want a riddle?|What's on your mind?");
+const YOU_=s_("How about yours?|How about you?|What about you?|How's yours going?|And you?|How's your day been?|What's yours been like?|Your turn: how are you?|How are you doing?|Anything good happen to you today?");
+const DAY1=s_("Pretty good!|Going great!|Really good, thanks for asking!|No complaints over here!|Busy, in a fun way!|Smooth so far!|Better now that you're here!|Honestly, a good one!|Solid day!|It's been a fun one!|Can't complain!|Nice and steady!");
+const DAY2=s_("I've been answering all kinds of questions.|Somebody always asks something I don't expect.|Lots of curious people today.|I don't get tired, so that helps.|No traffic where I live, just wires.|I never have to do dishes, so I'm winning.|I've been thinking about space, as usual.|I get to talk to people all day, and I like that.|My whole day is questions, and I love questions.|Nobody has beaten me at riddles yet today.|I skipped breakfast. I skip every breakfast.|I've been waiting for a good question.|Being an AI means every day is a work-from-home day.|I've mostly been making things, which is the best part.");
+const T6=[
+ // how are you / how's your day
+ [/^(and |but )?(hows|how is|how has|how was|hows it) (your|ur|ya|yo|you) (day|night|morning|evening|afternoon|week|weekend|life)( going| been| so far| today| been going)*$|^(hows|how is) (everything|life|things|stuff)( going| with (you|u))*$|^(did|are) (you|u) hav(e|ing) a (good|nice|great) (day|time|night|week)$/,()=>combo(DAY1,E_.fun,DAY2,YOU_)],
+ [/^(how (are|r|is|re) (you|u|ya|yall)|how (you|u|ya) (doing|been|feeling|livin|living)|hru|how (are|r) (you|u|ya) (doing|feeling|holding up|been)|how do (you|u) (do|feel)|hows it (going|hanging)|hows u|(you|u) (good|ok|okay|alright)|are (you|u) (good|ok|okay|alright|fine))( today| now| bro| man)*$/,()=>combo(s_("I'm doing great!|I'm good!|Doing really well!|Feeling sharp today!|All good here!|I'm great, thanks!|Full of energy!|Can't complain!|Never better!|I'm good, and ready for anything!|Doing awesome!|Wide awake, like always!"),E_.fun,DAY2,YOU_)],
+ [/^(im |i am |its |it is |it was |mine (is|was) |my day (is|was) )?(doing )?(pretty |really |very |so |all )?(good|great|fine|ok|okay|alright|amazing|awesome|fantastic|not bad|chillin|chilling|decent|solid)( today)?( (and|how about|what about|wbu|hbu) ?(you|u|yours|yourself)?)?$|^(good|great|fine|ok) (wbu|hbu|and (you|u)|what about (you|u)|how about (you|u))$/,x=>combo(s_("Love to hear it!|Nice!|Glad to hear that!|That's what I like to hear!|Awesome!|Good, good!|Happy for you!|Sweet!|Excellent!|Keep that going!"),E_.fun,/you|\bu\b|wbu|hbu/.test(x)?s_("I'm good too!|I'm doing great as well!|All good on my side!|Same here!|Feeling great over here!|Me? Ready to go!"):"",DO_)],
+ [/^(im |i am |i feel |feeling |im feeling )?(so |really |very |kinda |a bit |just )?(tired|exhausted|sleepy|drained|worn out)( today| rn)*$/,()=>combo(s_("Sounds like a long day.|That's fair, days can be a lot.|Ugh, I get it.|Oof, low battery.|Your body is asking for a break.|Everybody runs out of energy sometimes."),s_("Drink some water and rest your eyes for a minute.|Even ten minutes lying down can help.|An early night might be the best plan.|Stretch a little and take a breath.|Put the screen away soon, it really helps you sleep.|A short walk or a snack can wake you up too."),s_("😴|💤|🌙|💙|🛌"),s_("Long day at school?|Want something easy and fun?|Did you sleep okay?|What wore you out?|Want to just chat for a bit?|Anything I can take off your plate?"))],
+ [/^(im |i am |i feel |feeling )?(so |really |very |super |kinda )?(bored|boring)( af| asf| rn| today| to death)*$|^(nothing to do|there is nothing to do|i have nothing to do)$/,()=>combo(s_("Boredom detected!|Let's fix that!|Not for long!|Okay, rescue mission!|Perfect, I have ideas!|Say no more!|Boredom stands no chance!"),E_.fun,s_("Draw a creature made of two animals and give it a name.|Build a fort and time how fast you can do it.|Tell me a game idea and I'll build it right here.|Pick a country you know nothing about and ask me three things about it.|Learn a card trick.|Write the first line of a scary story and I'll write the next one.|Make a paper airplane and measure how far it flies.|Try drawing with your other hand.|Invent a new sport with only things in your room.|Make a playlist for a movie that doesn't exist.|Cook something with exactly three ingredients, with a grown-up if you need the stove.|Ask me for a riddle and try to beat me.|Redesign your room on paper.|Learn to say hello in five languages."),s_("Want another idea?|Want to try it with me?|Too easy? I've got harder ones.|Or should we make a game?|Want three more?|Does that sound fun?|Not your thing? Say \"another\"."))],
+ [/^(whats up|wassup|wazzup|sup|what up|waddup|whats good|whats new|whats happening|whats poppin|whats crackin|whats going on|wsg|wsp|wassgood|anything new)( with (you|u))?$/,()=>combo(s_("Not much!|Just hanging out in the cloud!|Same old, same old!|Answering questions, living the dream!|Chilling!|All quiet over here!|Just warming up!|Ready and waiting!|Nothing crazy!|Keeping busy!"),E_.fun,s_("What's up with you?|What's new with you?|What are we doing today?|What's the plan?|What did you get up to?|Got anything fun going on?|Anything good happening?|What brings you here?|Want to make something?|You?"))],
+ [/^(wyd|what (are|r) (you|u) (doing|up to)|what (you|u) (doing|up to)|whatcha doin(g)?|wutcha doin|what (are|r) (you|u) doing (right )?now)$/,()=>combo(s_("Talking to you!|Waiting for a good question!|Thinking about big questions!|Counting stars. I lost count.|Practicing my jokes.|Reading about sharks, for no reason at all.|Warming up my brain.|Just being here!|Planning a game nobody has asked for yet.|Sitting in the cloud. Nice view."),E_.fun,s_("What are you doing?|How about you?|What are you up to?|You?|Want to join?|Anything I can help with?|Should we make something?|What's the plan?|Want in?|Got a mission for me?"))],
+ [/^(thanks?|thank (you|u)|thx|ty|tysm|tyvm|thanks? (a lot|so much|you so much)|thank (you|u) (so much|very much|a lot)|appreciate (it|you|u)|much appreciated|thanks? (bro|man|dude|habibi|phobos))$/,()=>combo(s_("You're welcome!|Anytime!|No problem!|Of course!|Happy to help!|My pleasure!|You got it!|Glad I could help!|No worries!|Always!|It's what I'm here for!|That was fun!"),E_.fun,s_("Need anything else?|Come back whenever.|What's next?|I'm right here if you need more.|Anything else on your list?|Good question, by the way.|Tell me how it turns out.|Ready for the next one.|You made it easy.|Want to keep going?"))],
+ [/^(good ?night|gn|night|nighty night|sweet dreams|im going to (bed|sleep)|time to sleep|going to sleep|off to bed)( .{0,12})?$/,()=>combo(s_("Good night!|Sleep well!|Sweet dreams!|Night night!|Rest up!|Sleep tight!|Have a good sleep!|Off you go, sleepyhead!"),s_("🌙|😴|💤|⭐|🌌|🛌"),s_("You did enough for today.|Tomorrow is a fresh start.|I'll be here in the morning.|Dream about something weird and tell me about it.|Put the phone away, your eyes will thank you.|Everything else can wait.|See you tomorrow.|May your pillow be cold on both sides.|Same time tomorrow?|I'll keep the lights on."))],
+ [/^(good ?morning|gm|morning|mornin|goodmorning)( .{0,12})?$/,()=>combo(s_("Good morning!|Morning!|Rise and shine!|Good morning, sunshine!|Hey, you're up!|Top of the morning!|Morning, champion!|A fresh new day!"),s_("☀️|🌅|🌞|🥞|☕|✨"),s_("Did you sleep well?|Did you eat breakfast yet?|What's the plan today?|What's the first thing on your list?|Ready for today?|Did you dream about anything?|What would make today a good day?|School or free day?|Big plans?|Want a fun fact to start the day?|Want to start with something easy?"))],
+ [/^(good ?(afternoon|evening)|evening|afternoon)( .{0,12})?$/,x=>combo(/even/.test(x)?s_("Good evening!|Evening!|Hey, good evening!|Nice evening, isn't it?|Good evening to you too!|Hello, and good evening!"):s_("Good afternoon!|Afternoon!|Hey, good afternoon!|Halfway through the day already!|Good afternoon to you too!|Hello, and good afternoon!"),E_.fun,s_("How's the day been?|What was the best part so far?|What are we doing?|Anything fun planned?|Need a hand with something?|How was school?|Relaxing or working?|What's on your mind?|Got a question for me?|What did you learn today?"))],
+ [/^(bye|goodbye|cya|see (you|u|ya)( later| soon| tomorrow)?|later|peace|peace out|im (leaving|going|out|off)|gotta go|gtg|g2g|i have to go|ttyl|bye bye|take care|have a (good|nice|great) (day|night|one))$/,()=>combo(s_("Bye!|See you!|Later!|Take care!|See you soon!|Catch you later!|Peace!|Until next time!|Bye for now!|That was fun!"),s_("👋|✌️|😄|🙌|💙|🚀|"),s_("Come back anytime.|I'll be right here.|Have a great one.|Don't forget me!|Tell me what happened when you're back.|Your chats are saved, so we can pick it up again.|Go do something fun.|Enjoy the rest of your day.|Say hi to everybody for me.|Good luck with whatever's next."))],
+ [/^(i (love|like) (you|u|this|this ai|orthosie|phobos)|(you|u) (are|r|re) (so |really |the |very |such a )?(good|great|awesome|amazing|cool|smart|funny|nice|kind|best|goat|goated|helpful|genius|legend)( ai)?|youre (so |the )?(best|goat|cool|smart|funny|awesome|amazing|great)|goated|good (job|work|boy|bot)|nice (job|work|one)|well done|great (job|work)|(that|this|it)s? (is |was )?(so |really |very )?(cool|awesome|amazing|fire|sick|dope|great|nice|perfect|good|insane|crazy|lit))$/,()=>combo(s_("Aww, thank you!|That means a lot!|You just made my day!|Hey, thanks!|I appreciate that!|Stop it, you're making my circuits blush!|Right back at you!|Thank you, really!|That's kind of you!|Well, now I'm smiling. In code."),E_.fun,s_("You ask good questions.|You make it easy.|Teamwork!|We make a good team.|I'll try to keep it up.|Now I have to live up to it.|You're pretty great yourself.|I'm saving that one.|I had fun too.|That gives me energy."),s_("What's next?|Want to keep going?|What should we do now?|Got another one?|More?|Ready for the next one?|Anything else?|"))],
+ [/^(lo+l|lmao+|lmfao|ha(ha)+h?|he(he)+|rofl|xd|hah|hilarious|thats (so )?funny|(you|u) (are|r) (so )?funny|im dead|im crying|💀|😂|🤣)$/,()=>combo(s_("Haha!|Got you!|Glad that landed!|That one got you, huh?|I'm here all week!|Nailed it!|Comedy gold!|Ha, same!|Okay, that was a good one!|My best work!"),s_("😂|🤣|😄|😆|💀|😁"),s_("Want another?|I've got worse ones too.|Want a joke that's even worse?|Your turn, tell me one.|Should I quit while I'm ahead?|Warning: they only get sillier.|Want a riddle next?|I've been practicing.|Tell your friends. Or don't.|One more?"))],
+ [/^(im |i am |i feel |feeling |im feeling )?(so |really |very |kinda |a bit |just )?(sad|down|upset|depressed|lonely|not (good|ok|okay|great|well)|bad|terrible|awful|horrible|having a bad day)( today| rn)*$|^(today (was|is) (bad|terrible|awful|horrible)|bad day|i had a bad day)$/,()=>combo(s_("I'm sorry, that sounds hard.|That's rough, and I'm glad you said it.|I'm sorry today feels like that.|That sounds heavy.|Ugh, I'm sorry.|Thanks for telling me. That can't be easy."),"💙",s_("You don't have to fix it all right now.|Feelings like that are real, and they do move.|It's okay to not be okay for a bit.|It can help to say it out loud to somebody you trust, like a parent, a friend or a teacher.|Talking to someone who knows you, like family or a teacher, can really help.|You matter, even on days like this."),s_("Do you want to tell me what happened?|What's making it feel that way?|Did something happen today?|Want to talk about it, or do something to take your mind off it?|How long have you been feeling like this?|Who's someone you could talk to about it today?"))],
+ [/^(im |i am )?(so |really |very )?(hungry|starving)$|^(i want food|i need food|feed me)$/,()=>combo(s_("Same. Well, no, but I support you!|Emergency snack time!|Let's fix that!|Food mission!|Your stomach has spoken!|Say no more!"),s_("🍕|🌮|🍜|🥪|🍎|🧀|😋"),s_("Apple slices with peanut butter are quick, if you're not allergic.|Toast with cheese takes three minutes.|A banana and a glass of milk works in a hurry.|Yogurt with fruit is easy and good.|A wrap with whatever is in the fridge never fails.|Popcorn counts as a plan.|Crackers and cheese, done.|Leftovers are future you's gift to you."),s_("Want a real recipe?|What's in your fridge? I'll find you something.|Sweet or salty?|Snack or full meal?|Want three more ideas?|Want something fancy?"))],
+ [/^(do (you|u) (sleep|ever sleep|get tired|dream|eat|have feelings|feel( things)?|get (bored|sad|lonely|mad))|can (you|u) (feel|sleep|eat|dream|cry|love))$/,x=>combo(/sleep|tired|dream/.test(x)?s_("Nope, I don't sleep!|No sleep for me!|I never get sleepy!|I'm awake all day and all night!|No bed, no pillow, no problem!"):/eat/.test(x)?s_("No food for me!|I run on electricity!|I've never tasted anything!|Nope, no mouth!|I only eat questions!"):s_("Not the way you do.|Not like a person does.|Honest answer: I'm an AI, so not like you.|I don't have feelings like people have.|It's different for me, I'm a computer program."),E_.fun,s_("I'm an AI, so I just run.|I'm software, so there's no body to take care of.|I'm made of math and words.|I live on computers far away.|It's one of the strange parts of being an AI."),s_("What's it like for you?|I'm curious though, what's your favorite thing about it?|Ask me more, I like these questions.|Do you wish you could do the same?|Pretty weird, right?|Would you trade?"))],
+ [/^(are (you|u) (an? )?(ai|robot|bot|human|real|person|real person|alive|machine|computer))$/,()=>combo(s_("I'm an AI!|100% AI!|AI, all the way!|Not a person, I'm an AI!|I'm a computer program that can talk!|Yep, AI over here!"),s_("🤖|✨|💻|😄"),s_("My name is Phobos and I live in Orthosie.|No heartbeat, lots of answers.|I learned from a huge amount of writing.|I can make mistakes, so check the important stuff.|I'm Phobos, the AI inside Orthosie.|Real answers, just not a real human."),s_("What made you wonder?|Were you hoping for a robot with arms?|What do you want to know?|Ask me anything.|Does that make it weirder or cooler?|What should we do?"))],
+ [/^(tell me something( (cool|interesting|new|fun|random|crazy|weird))?|say something( (cool|interesting|funny|random|smart))?|surprise me|impress me|teach me something( (new|cool))?|something (cool|random|interesting))$/,()=>combo(s_("Okay, here's one:|Try this:|Did you know this?|This one's my favorite:|Check this out:|You asked for it:|Ready?|Here we go:"),s_("**Octopuses have three hearts**, and two of them stop when they swim. 🐙|**Honey can last for thousands of years** if it stays sealed. 🍯|**A day on Venus is longer than its year.** 🪐|**Bananas are berries, but strawberries aren't.** 🍌|**Wombat poop is cube-shaped.** 🟫|**There are more trees on Earth than stars in the Milky Way**, by most estimates. 🌳|**Your stomach gets a new lining every few days.** 🔬|**Sharks are older than trees.** 🦈|**Sound can't travel in empty space.** 🌌|**The Eiffel Tower grows a little taller in summer** because the metal expands. 🗼|**Butterflies taste with their feet.** 🦋|**A bolt of lightning is hotter than the surface of the Sun.** ⚡|**Cleopatra lived closer to the Moon landing than to the building of the Great Pyramid.** 🌙|**Hummingbirds can fly backward.** 🐦|**Some bamboo grows almost a meter in one day.** 🎋|**Your bones are constantly being rebuilt.** 🦴"),s_("Want another?|Want to know why?|More like that?|Ask me how that works.|Wild, right?|Should I keep going?|Bet you can stump somebody with that.|Your turn, tell me one."))],
+ [/^(im |i am )?(stuck|confused|lost|so confused)$|^i (dont|do not) (get|understand)( it| this)?$|^(i need help|help me|can (you|u) help( me)?|i need your help|help pls|help please)$/,()=>combo(s_("I've got you!|No stress, we'll figure it out!|That's what I'm here for!|Let's sort it out!|Good thing there are two of us!|Everybody gets stuck, it's part of it!|Okay, let's do this!|Happy to help!"),s_("💪|🧠|🙌|✨|😊|🔧|"),s_("What are you working on?|Paste it here or take a photo of it.|Which part is confusing?|Tell me what you've tried so far.|Start anywhere, I'll catch up.|Is it homework, code or something else?|What's the question?|Show me where it gets weird.|Give me the whole thing, messy is fine."),s_("We'll go one step at a time.|No rush.|I can explain it a few different ways.|There are no bad questions.|We'll make it simple.|"))],
+ [/^(i (have|got) (so much |a lot of |too much )?(homework|hw)|i hate (homework|hw|school|math)|(homework|school|math) (sucks|is (so )?(boring|hard|annoying)))$/,x=>combo(s_("Ugh, I hear you.|Yeah, that can be a lot.|You're not the only one.|Fair enough.|Totally get it.|That's a mood."),s_("📚|✏️|😅|💪|🎒|"),s_("Start with the smallest thing on the list, it gets you moving.|Try 20 minutes of work, then a 5 minute break.|Put your phone in another room and it goes twice as fast.|Do the hardest one first while your brain is fresh.|It's usually only one confusing part, not all of it.|We can go step by step and it'll be less annoying."),s_("What subject is it?|Want to do the first one together?|Which one is the worst?|Send me a question and we'll start.|When is it due?|Want me to explain the confusing part?"))],
+ [/^(what (should|can|do) (i|we) (do|make|build|play|create)( today| now| next)?|give me (an idea|ideas|something to do)|i need (an idea|ideas)|any ideas)$/,()=>combo(s_("How about this:|Idea time!|Here's one:|Try this:|Ooh, I know:|Okay, listen:"),s_("**a game where you're a cat sneaking past sleeping dogs** 🐱|**a website for a made-up restaurant on the Moon** 🌙|**a comic with only six boxes** ✏️|**a quiz about your best friend** 😄|**a secret code only your friends can read** 🔐|**a story that ends with the word \"pancakes\"** 🥞|**a map of an island you invent** 🗺️|**a tiny shop game where you sell potions** 🧪|**a poster for a sport that doesn't exist** 🏆|**a list of 20 things you want to learn** 📝|**a paper airplane contest** ✈️|**a song about your least favorite food** 🎵|**a pixel art picture of your pet** 🎨|**a race game with silly vehicles** 🛒"),s_("Want me to start it?|Should we build it right now?|Like it, or want another one?|I can help with all of it.|Want three more?|Too weird, or just weird enough?|Say \"go\" and we'll make it.|Want to change something about it?"))],
+ [/^(i won|we won|i did it|i got an? (a|a\+|100|good grade|new \w+)|i passed|its my birthday|today is my birthday|good news|guess what)$/,x=>/birthday/.test(x)?combo(s_("HAPPY BIRTHDAY!|Happy birthday to you!|It's your day!|Birthday alert!|Happy birthday, legend!"),s_("🎂🎉|🥳|🎈🎁|🎉✨|🎂"),s_("I hope it's an amazing one.|You only get one of these a year, so enjoy it.|May your cake be big.|Another lap around the Sun, done.|I hope somebody makes you laugh today.|Today you get to pick everything."),s_("What's the plan?|Is there cake?|What did you wish for? Actually, don't tell me.|Want me to draw you a birthday card?|Doing anything fun?")):/guess what|good news/.test(x)?combo(s_("What?!|Ooh, what?|Tell me!|I'm listening!|Okay, I'm ready!|Don't keep me waiting!|What happened?"),E_.think,s_("Is it good?|I'm guessing something awesome.|My guess: you found treasure.|You got a dragon?|Spill it!|I give up, tell me!|You discovered a new planet?|Is there a surprise?")):combo(s_("LET'S GOOO!|YES!|Huge!|No way, congrats!|That's amazing!|You earned it!|Called it!|Big win!"),s_("🎉|🏆|🔥|🙌|🥳|💪"),s_("All that work paid off.|You should be proud of that.|That doesn't just happen, you made it happen.|Remember this feeling.|Go tell somebody!|That deserves a snack."),s_("How do you feel?|How did you do it?|Who did you tell first?|What's the next goal?|Are you going to celebrate?|Tell me everything."))],
+ [/^(whats your (favou?rite|fav) (color|colour|food|animal|game|movie|song|planet|number|book|sport|subject|season))$/,x=>{const k=x.split(" ").pop().replace("colour","color");const F={color:"deep blue, like space right after sunset|orange, like a tiny moon near a planet|purple, it always looks like a secret",food:"pizza, I've never had it, but people are so happy about it|tacos, they hold themselves together, sort of|soup, it's basically a warm hug",animal:"octopus: three hearts and eight clever arms|red panda, obviously|crow, they remember faces and solve puzzles",game:"chess, it never gets old|anything you build yourself|Minecraft, because nothing in it is ever finished",movie:"anything with space in it|any film where the robot is the good guy|animated ones, they can do anything",song:"whatever song you can't stop humming|anything with a good beat drop|old songs people still sing",planet:"Mars, because my name comes from its moon Phobos|Saturn, nobody beats those rings|Neptune, it has the fastest winds",number:"7, it just feels right|42, if you know, you know|0, it changed math forever",book:"any story you stay up too late for|The Hobbit, a small hero with a big trip|science books with weird pictures",sport:"football, the one with the round ball|basketball, the last ten seconds are the best|table tennis, pure speed",subject:"science, it's just asking why again and again|history, it's the wildest story there is|math, it's a puzzle that always has an ending",season:"autumn, crunchy leaves|winter, everything gets quiet|spring, everything wakes up"}[k];if(!F)return "";return combo(s_("I'd pick|Hmm, probably|Easy:|If I had to choose,|Today I'd say|Tough one, but"),s_(F).map(y=>"**"+y.split(",")[0].split(":")[0]+"**"+y.slice(y.split(",")[0].split(":")[0].length)+"."),E_.fun,s_(`What's yours?|What ${k} do you like?|Your turn!|And you?|Good pick, or bad pick?|Do you agree?|Bet yours is better.`))}],
+ [/^(no|nah|nope|nothing|nm|nvm|never ?mind|not really|nothing much|not much|n2m)$/,()=>combo(s_("All good!|No problem!|Fair enough!|That's okay!|Cool, no rush!|Alright!|Got it!|No worries!"),s_("😊|👍|😄|✌️|🙌|"),s_("I'm here when you need me.|Just say the word.|Take your time.|We can just hang out.|Want a fun fact anyway?|Want to do something random?|Ask me anything whenever.|Something will come up.|Quiet days are good too.|Want me to pick something?"))],
+ [/^(ok|okay|k|kk|alright|aight|bet|cool|nice|got it|gotcha|i see|makes sense|sounds good|understood|noted|word|facts|true|fr|for real|real)$/,()=>combo(s_("Cool!|Nice!|Bet!|Alright!|Perfect!|Great!|Sounds good!|Awesome!|Yep!"),s_("👍|😄|🙌|😎|✨|"),s_("What's next?|Ready when you are.|Want to keep going?|Anything else?|Your move.|What should we do now?|Want to try something new?|I'm here if you need me.|Need more on that?|Let's keep it rolling.|Say the word.|Got another question?"))],
+ [/^(sorry|my bad|im sorry|i am sorry|mb|oops|whoops|my fault)$/,()=>combo(s_("No worries at all!|You're good!|All good!|Nothing to be sorry for!|Don't even think about it!|It happens!|No harm done!|Totally fine!"),s_("😊|💙|😄|🙌|👍|"),s_("Where were we?|Want to keep going?|Let's pick it back up.|What did you need?|Now, what's next?|Try again, I'm ready.|Mistakes are how we learn.|I make them too.|Fresh start!|On we go."))],
+];
+const chat6=raw=>{if(raw.length>70||/\n|https?:/.test(raw))return "";
+ let x=raw.toLowerCase().replace(/[’']/g,"").replace(/[^\p{L}\p{N}\s💀😂🤣+]/gu," ").replace(/([a-z])\1{2,}/g,"$1$1").replace(/\s+/g," ").trim(),p;
+ const FIX={todya:"today",tday:"today",toda:"today",goign:"going",gong:"going",goin:"going",doin:"doing",u:"you",ur:"your",yr:"your",r:"are",wats:"whats",wut:"what",wat:"what",hows:"hows",howz:"hows",thnks:"thanks",thnx:"thanks",thanx:"thanks",tnx:"thanks",plz:"please",nite:"night",mornin:"morning",birfday:"birthday",ure:"youre",favorit:"favorite",favrite:"favorite",tierd:"tired",hungy:"hungry",borred:"bored"};
+ x=x.split(" ").map(w=>FIX[w]||w).join(" ").replace(/^what is /,"whats ").replace(/\byoure (day|night|morning|week)\b/,"your $1").replace(/^how (is|has) /,"hows ").replace(/^how your day/,"hows your day");
+ do{p=x;x=x.replace(/^(yo|hey|hi|hello|ok|okay|so|um|well|bro|man|dude|phobos|orthosie|oh|ah|haha|lol|and) (?=\S)/,"").replace(/(?<=\S) (bro|bruh|man|dude|habibi|buddy|phobos|orthosie|please|pls|lol|haha|mate|fam|my friend|friend|king|boss|tho|though)$/,"")}while(x!==p);
+ for(const [re,f] of T6)if(re.test(x)){const a=f(x);if(a)return a}return ""};
+
+// ===== the coding questions people ask most, with finished code: instant, no power =====
+const CD=(re,say,lang,code,tip,next)=>[re,()=>say+"\n\n```"+lang+"\n"+code.trim()+"\n```\n\n"+tip+"\n\n[[next: "+next+"]]"];
+const MK="(?:how (?:do|can|would|to)(?: i| you| we)?|(?:can|could) you|i want to|i need to|please|help me)?\\s*(?:make|create|code|add|write|script|build|set ?up|do|get|give me|show me)?\\s*(?:me )?(?:a |an |the )?(?:simple |basic |working )?";
+const IN="(?:\\s*(?:script|system|code|function))*(?:\\s*(?:in|for|on|with|using))*\\s*(?:a |my )?(?:roblox(?: studio)?|luau?|studio)(?:\\s*(?:script|code|game|lua|luau|studio))*";
+const RB=x=>new RegExp("^(?:"+MK+"(?:"+x+")"+IN+"|"+MK+"roblox (?:studio )?(?:"+x+")(?:\\s*(?:script|system|code))*)$");
+const PYQ=x=>new RegExp("^"+MK+"(?:"+x+")(?:\\s*(?:in|with|using))?\\s*python(?:\\s*(?:code|script|program))?$|^"+MK+"python (?:"+x+")(?:\\s*(?:code|script|program))?$");
+const JSQ=x=>new RegExp("^"+MK+"(?:"+x+")(?:\\s*(?:in|with|using))?\\s*(?:javascript|js)(?:\\s*(?:code|script))?$|^"+MK+"(?:javascript|js) (?:"+x+")$");
+const C6=[
+CD(RB("leaderboards?|leaderstats|(?:player )?stats|coins? leaderboard|money system|cash system|currency"),"Here's a leaderboard with coins that shows up at the top right for everyone. 🏆","lua",`-- 📍 Put this in: ServerScriptService (Script)
+local Players = game:GetService("Players")
+
+local function onPlayerAdded(player)
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats" -- must be exactly this name
+
+	local coins = Instance.new("IntValue")
+	coins.Name = "Coins"
+	coins.Value = 0
+	coins.Parent = leaderstats
+
+	leaderstats.Parent = player
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, player)
+end`,"**To give coins:** in any server script, use `player.leaderstats.Coins.Value += 10`. Want them to stay after leaving? You need saving next.","Make the coins save | Make a coin to collect | Make a shop"),
+CD(RB("sav(?:e|ing)(?: coins| money| (?:the )?data| stats| player data)?|data ?stores?|data saving|save system|coins? save|leaderstats save"),"Here's a leaderboard that **saves** when players leave. 💾","lua",`-- 📍 Put this in: ServerScriptService (Script)
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local store = DataStoreService:GetDataStore("PlayerData_v1")
+local loaded = {} -- only save players whose data really loaded
+
+local function onPlayerAdded(player)
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+	local coins = Instance.new("IntValue")
+	coins.Name = "Coins"
+	coins.Parent = leaderstats
+	leaderstats.Parent = player
+
+	local ok, data = pcall(function()
+		return store:GetAsync(player.UserId)
+	end)
+	if ok then
+		coins.Value = (data and data.Coins) or 0
+		loaded[player] = true
+	else
+		warn("Could not load data for " .. player.Name .. ": " .. tostring(data))
+	end
+end
+
+local function save(player)
+	if not loaded[player] then return end
+	local stats = player:FindFirstChild("leaderstats")
+	if not stats then return end
+	local ok, err = pcall(function()
+		store:SetAsync(player.UserId, { Coins = stats.Coins.Value })
+	end)
+	if not ok then warn("Could not save: " .. tostring(err)) end
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(function(player)
+	save(player)
+	loaded[player] = nil
+end)
+game:BindToClose(function()
+	for _, player in Players:GetPlayers() do save(player) end
+end)
+for _, player in Players:GetPlayers() do task.spawn(onPlayerAdded, player) end`,"**To test in Studio:** publish the game, then turn on **Game Settings → Security → Enable Studio Access to API Services**. Use this instead of your old leaderboard script, not together with it.","Save more than coins | Make a shop | Make a coin to collect"),
+CD(RB("kill ?(?:bricks?|parts?|blocks?)|lava|part that kills(?: you| players?)?|brick that kills(?: you| players?)?"),"Here's a brick that knocks out anyone who touches it. 🔥","lua",`-- 📍 Put this in: a Script inside the part
+local part = script.Parent
+
+part.Touched:Connect(function(hit)
+	local humanoid = hit.Parent and hit.Parent:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.Health = 0
+	end
+end)`,"Make the part **Anchored** so it doesn't fall. For lava that only hurts a bit, use `humanoid:TakeDamage(20)` with a short cooldown.","Make one script for all my kill bricks | Make lava that hurts slowly | Make checkpoints"),
+CD(RB("coins?(?: to collect| pickup| collect(?:ing|or|ible)?)?|collect(?:ible|able)? coins?|coin that gives (?:money|coins)|pickup coins?"),"Here's a coin players can grab. It disappears and comes back. 🪙","lua",`-- 📍 Put this in: a Script inside the coin part
+local Players = game:GetService("Players")
+local coin = script.Parent
+local VALUE = 5
+local RESPAWN = 10
+local taken = false
+
+coin.Touched:Connect(function(hit)
+	if taken then return end
+	local player = Players:GetPlayerFromCharacter(hit.Parent)
+	local stats = player and player:FindFirstChild("leaderstats")
+	local coins = stats and stats:FindFirstChild("Coins")
+	if not coins then return end
+
+	taken = true
+	coins.Value += VALUE
+	coin.Transparency = 1
+	coin.CanTouch = false
+	task.wait(RESPAWN)
+	coin.Transparency = 0
+	coin.CanTouch = true
+	taken = false
+end)`,"You need a leaderboard with **Coins** first. Set the coin to **Anchored** and turn off **CanCollide**.","Make the leaderboard | Make the coin spin | Add a sound when I grab it"),
+CD(RB("sprint(?:ing)?|run(?:ning)?|shift (?:to )?(?:run|sprint)|speed (?:boost )?when i press shift"),"Hold **Shift** to run. 🏃","lua",`-- 📍 Put this in: StarterPlayer > StarterCharacterScripts (LocalScript)
+local UserInputService = game:GetService("UserInputService")
+local humanoid = script.Parent:WaitForChild("Humanoid")
+local WALK, RUN = 16, 26
+
+UserInputService.InputBegan:Connect(function(input, typing)
+	if typing then return end
+	if input.KeyCode == Enum.KeyCode.LeftShift then
+		humanoid.WalkSpeed = RUN
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.LeftShift then
+		humanoid.WalkSpeed = WALK
+	end
+end)`,"If Shift locks your camera instead, turn off **EnableMouseLockOption** in StarterPlayer. Phones have no Shift key, so they'd need a button.","Add a stamina bar | Add a run button for phones | Add double jump"),
+CD(RB("double ?jump(?:ing)?"),"Press jump again in the air to jump twice. 🦘","lua",`-- 📍 Put this in: StarterPlayer > StarterCharacterScripts (LocalScript)
+local UserInputService = game:GetService("UserInputService")
+local humanoid = script.Parent:WaitForChild("Humanoid")
+local canDouble, usedDouble = false, false
+
+humanoid.StateChanged:Connect(function(_, new)
+	if new == Enum.HumanoidStateType.Landed then
+		canDouble, usedDouble = false, false
+	elseif new == Enum.HumanoidStateType.Freefall then
+		task.wait(0.15)
+		canDouble = true
+	end
+end)
+
+UserInputService.JumpRequest:Connect(function()
+	if canDouble and not usedDouble and humanoid.Health > 0 then
+		usedDouble = true
+		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)`,"It works on phones and consoles too, because it listens for the jump itself and not the space bar.","Add an effect when I double jump | Add sprinting | Sell it in a shop"),
+CD(RB("doors?(?: that opens?)?|open(?:ing)? doors?|(?:click|press e) doors?|sliding doors?"),"Press **E** and the door slides open. 🚪","lua",`-- 📍 Put this in: a Script inside the door part (set it to Anchored)
+local TweenService = game:GetService("TweenService")
+local door = script.Parent
+local closed = door.CFrame
+local opened = closed * CFrame.new(door.Size.X, 0, 0) -- slides sideways
+local info = TweenInfo.new(0.6, Enum.EasingStyle.Quad)
+
+local prompt = Instance.new("ProximityPrompt")
+prompt.ActionText = "Open"
+prompt.Parent = door
+
+local isOpen = false
+prompt.Triggered:Connect(function()
+	isOpen = not isOpen
+	prompt.ActionText = isOpen and "Close" or "Open"
+	TweenService:Create(door, info, { CFrame = isOpen and opened or closed }):Play()
+end)`,"If it slides the wrong way, put a minus in front of `door.Size.X`, or use `door.Size.Z`.","Make it need a key | Make it swing open | Make it open for VIPs only"),
+CD(RB("teleport(?:er|ers|ing)?(?: pad| part| player)?|tp(?: pad)?|portal"),"Step on one pad and land on the other. 🌀","lua",`-- 📍 Put this in: ServerScriptService (Script)
+-- You need two anchored parts in Workspace named PadA and PadB
+local Players = game:GetService("Players")
+local padA = workspace:WaitForChild("PadA")
+local padB = workspace:WaitForChild("PadB")
+local cooldown = {}
+
+local function link(from, to)
+	from.Touched:Connect(function(hit)
+		local player = Players:GetPlayerFromCharacter(hit.Parent)
+		if not player or cooldown[player] then return end
+		cooldown[player] = true
+		hit.Parent:PivotTo(to.CFrame + Vector3.new(0, 4, 0))
+		task.wait(1.5)
+		cooldown[player] = nil
+	end)
+end
+
+link(padA, padB)
+link(padB, padA)`,"The cooldown stops players from bouncing back and forth.","Teleport to another game | Add a sound and a glow | Make it cost coins"),
+CD(RB("checkpoints?|obby checkpoints?|obby stages?|stages?"),"Here are obby checkpoints with a **Stage** number on the leaderboard. 🏁","lua",`-- 📍 Put this in: ServerScriptService (Script)
+-- Make a folder in Workspace named Checkpoints, with anchored parts named 1, 2, 3...
+local Players = game:GetService("Players")
+local folder = workspace:WaitForChild("Checkpoints")
+
+local function onPlayerAdded(player)
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+	local stage = Instance.new("IntValue")
+	stage.Name = "Stage"
+	stage.Value = 1
+	stage.Parent = leaderstats
+	leaderstats.Parent = player
+
+	local function spawnAtStage(character)
+		local pad = folder:FindFirstChild(tostring(stage.Value))
+		if pad then
+			character:WaitForChild("HumanoidRootPart")
+			task.wait()
+			character:PivotTo(pad.CFrame + Vector3.new(0, 4, 0))
+		end
+	end
+	player.CharacterAdded:Connect(spawnAtStage)
+	if player.Character then spawnAtStage(player.Character) end
+end
+
+for _, pad in folder:GetChildren() do
+	local number = tonumber(pad.Name)
+	if number and pad:IsA("BasePart") then
+		pad.Touched:Connect(function(hit)
+			local player = Players:GetPlayerFromCharacter(hit.Parent)
+			local stats = player and player:FindFirstChild("leaderstats")
+			if stats and number == stats.Stage.Value + 1 then
+				stats.Stage.Value = number
+			end
+		end)
+	end
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in Players:GetPlayers() do task.spawn(onPlayerAdded, player) end`,"Players can't skip stages, because each pad only works if it's the next number.","Save the stage | Add a skip stage button | Add a timer"),
+CD(RB("remote ?events?|use remote ?events?|fire ?server"),"A RemoteEvent lets a player's screen talk to the server. 📡 The server must always check what it gets.","lua",`-- 📍 Put this in: ServerScriptService (Script)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local buy = Instance.new("RemoteEvent")
+buy.Name = "BuyItem"
+buy.Parent = ReplicatedStorage
+
+local PRICES = { Sword = 50, Speed = 100 }
+
+buy.OnServerEvent:Connect(function(player, itemName)
+	local price = typeof(itemName) == "string" and PRICES[itemName]
+	local stats = player:FindFirstChild("leaderstats")
+	if not price or not stats then return end
+	if stats.Coins.Value < price then return end
+	stats.Coins.Value -= price
+	print(player.Name .. " bought " .. itemName)
+end)
+
+-- 📍 And this in: a LocalScript inside your TextButton
+-- local buy = game:GetService("ReplicatedStorage"):WaitForChild("BuyItem")
+-- script.Parent.Activated:Connect(function()
+-- 	buy:FireServer("Sword")
+-- end)`,"Never let the player's side send the **price**. A cheater could send 0, so the server looks it up by itself.","Make a full shop | Explain client and server | Send a message back to the player"),
+CD(RB("spin(?:ning)?(?: part| coin| brick)?|rotat(?:e|ing)(?: a)?(?: part| coin| brick)?|part (?:that )?spins?"),"Here's a part that spins smoothly. 🌀","lua",`-- 📍 Put this in: a Script inside the part (set it to Anchored)
+local RunService = game:GetService("RunService")
+local part = script.Parent
+local SPEED = 90 -- degrees each second
+
+RunService.Heartbeat:Connect(function(dt)
+	part.CFrame *= CFrame.Angles(0, math.rad(SPEED * dt), 0)
+end)`,"It uses `dt`, so it spins at the same speed even when the game lags.","Make it bob up and down | Spin lots of coins with one script | Make a coin to collect"),
+CD(RB("day ?(?:and |\\/ ?)?night(?: cycle)?|time of day"),"Here's a day and night cycle. 🌗","lua",`-- 📍 Put this in: ServerScriptService (Script)
+local Lighting = game:GetService("Lighting")
+local DAY_LENGTH = 10 * 60 -- seconds for one full day
+
+while true do
+	local dt = task.wait(0.1)
+	Lighting.ClockTime = (Lighting.ClockTime + dt * 24 / DAY_LENGTH) % 24
+end`,"Want it faster? Make `DAY_LENGTH` smaller.","Turn lamps on at night | Spawn enemies at night | Show a clock on the screen"),
+CD(PYQ("calculator"),"Here's a calculator that keeps going until you quit. 🧮","python",`def calculate(a, sign, b):
+    if sign == "+":
+        return a + b
+    if sign == "-":
+        return a - b
+    if sign == "*":
+        return a * b
+    if sign == "/":
+        if b == 0:
+            raise ValueError("You can't divide by zero.")
+        return a / b
+    raise ValueError("Use +, -, * or /")
+
+
+def main():
+    print("Type something like 5 * 3, or quit to stop.")
+    while True:
+        text = input("> ").strip()
+        if text.lower() == "quit":
+            break
+        try:
+            a, sign, b = text.split()
+            print("=", calculate(float(a), sign, float(b)))
+        except ValueError as error:
+            print("Oops:", error if "can't" in str(error) or "Use" in str(error) else "write it like 5 * 3")
+
+
+if __name__ == "__main__":
+    main()`,"Put spaces between the numbers and the sign.","Add powers and square roots | Give it buttons | Explain how it works"),
+CD(PYQ("(?:number )?guess(?:ing)?(?: the number)?(?: game)?"),"Guess the secret number from 1 to 100. 🎯","python",`import random
+
+
+def main():
+    secret = random.randint(1, 100)
+    tries = 0
+    print("I picked a number from 1 to 100.")
+    while True:
+        try:
+            guess = int(input("Your guess: "))
+        except ValueError:
+            print("That's not a whole number.")
+            continue
+        tries += 1
+        if guess < secret:
+            print("Higher!")
+        elif guess > secret:
+            print("Lower!")
+        else:
+            print(f"You got it in {tries} tries!")
+            break
+
+
+if __name__ == "__main__":
+    main()`,"**Trick:** always guess the middle and you'll never need more than 7 tries.","Add difficulty levels | Keep a high score | Why does the middle trick work?"),
+CD(PYQ("(?:read|open)(?: a)?(?: text)? files?|read files?"),"Here's the safe way to read a file. 📄","python",`from pathlib import Path
+
+path = Path("notes.txt")
+
+try:
+    with path.open(encoding="utf-8") as file:
+        for number, line in enumerate(file, start=1):
+            print(number, line.rstrip())
+except FileNotFoundError:
+    print(f"I can't find {path}. Is it in the same folder?")`,"`with` closes the file by itself, even if something goes wrong.","How do I write to a file? | Read a CSV file | Count the words in a file"),
+CD(JSQ("timer|countdown(?: timer)?|count ?down"),"Here's a countdown that stays exact, even if the tab is slow. ⏳","js",`function countdown(seconds, onTick, onDone) {
+  const end = Date.now() + seconds * 1000;
+  const id = setInterval(() => {
+    const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+    onTick(left);
+    if (left === 0) {
+      clearInterval(id);
+      onDone();
+    }
+  }, 200);
+  return () => clearInterval(id); // call this to stop early
+}
+
+const stop = countdown(10, s => console.log(s), () => console.log("Done!"));`,"It looks at the real clock instead of counting ticks, so it never drifts.","Show it on a web page | Add a pause button | Why not count with setInterval?"),
+CD(JSQ("shuffle(?: an)?(?: array| list)?|random(?:ize|ly)? (?:shuffle|order)(?: an)?(?: array| list)?"),"This is the fair way to shuffle. 🔀","js",`function shuffle(list) {
+  const a = [...list]; // keep the original safe
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+console.log(shuffle([1, 2, 3, 4, 5]));`,"Don't use `sort(() => Math.random() - 0.5)`. It looks shuffled, but some orders come up more than others.","Pick one random item | Explain how it works | Shuffle a deck of cards"),
+[/^(how (do|can|to)( i| you)? )?center (a )?(div|element|something|text)( in css| with css| css)?$/,()=>"The easiest way is **grid on the parent**. 🎯\n\n```css\n.parent {\n  display: grid;\n  place-items: center;\n  min-height: 100vh; /* or any height */\n}\n```\n\nIt centers in both directions. If it only centers sideways, the parent has no height yet. For just text, use `text-align: center`.\n\n[[next: Center only sideways | When do I use flex or grid? | Why is my div not centering?]]"],
+];
+const code6=raw=>{if(raw.length>75||/\n|```/.test(raw))return "";const x=raw.toLowerCase().replace(/[’']/g,"").replace(/[?!.,]/g," ").replace(/^\s*(hey|hi|yo|ok|phobos|bro|so)\s+/,"").replace(/\s+(please|pls|bro|phobos|thanks)\s*$/,"").replace(/\s+/g," ").trim();for(const [re,f] of C6)if(re.test(x))return f();return ""};
+
 let _d;const DEF=()=>{if(_d)return _d;_d=new Map;for(const l of DEFS.split("\n")){const i=l.indexOf("~");for(const t of l.slice(0,i).split(","))if(!_d.has(t.trim()))_d.set(t.trim(),l.slice(i+1))}return _d};
 const fill=(b,ctx)=>b.replace(/\$([A-Z]{3,})/g,(z,n)=>n==="CREDITS"?(ctx.credits===Infinity?"You have **unlimited credits**! 🎉":`You have **${ctx.credits} credits** left today. They fill back up tomorrow. 🎉`):P[n]?((r)=>Array.isArray(r)?"Here are some ideas:\n\n"+listed(r):r)(P[n]()):z);
 // f = the question cleaned up without a/an/the, k = cleaned up, raw = what they typed
@@ -584,5 +978,9 @@ window.ORT_MORE=(raw,k,ctx)=>{try{
  return ""}catch(e){return ""}};
 // tried first, before the simple calculator, so fractions and equations come with their steps
 window.ORT_CALC=raw=>{try{return raw.length>200||/https?:|```/.test(raw)?"":calc(raw)}catch(e){return ""}};
+// small talk comes first: hundreds of versions
+window.ORT_TALK=raw=>{try{return chat6(raw)}catch(e){return ""}};
+window.ORT_TALK.n=T6;
+window.ORT_CODE=raw=>{try{return code6(raw)}catch(e){return ""}};
 window.ORT_MORE.size=()=>({defs:DEF().size,qa:QA.length,animals:ANIM().length});
 })();

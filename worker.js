@@ -66,7 +66,7 @@ const PIC_DOWNGRADE_AT = 25;   // after this, best-quality pictures use the chea
 const usage = { day: "", all: 0, users: new Map() };
 // The last 30% of every day is kept for the owner, so the person who made Orthosie can always use it.
 // "Owner" comes from the server's own check of the Google sign-in, never from what the browser says.
-const OWNER_SAVED_AFTER = 7000;
+const OWNER_SAVED_AFTER = 7000; // for pictures. Chat has its own, softer steps (powerRule)
 const powerUsed = async (db, day) => (await db.prepare("SELECT n FROM stats WHERE day = ? AND k = 'power'").bind(day).first().catch(() => null))?.n || 0;
 async function isTheOwner(req, env, db) { const me = await sessionUser(req, db).catch(() => null); return !!me && (await roleFor(me, env, db).catch(() => "user")) === "owner"; }
 async function picGate(req, kind, env) {
@@ -100,32 +100,47 @@ async function picGate(req, kind, env) {
   return { kind: k };
 }
 
-// ---- fair use: one person can't use up everybody's daily power ----
-// Counted in real power. One person is only stopped when they used more than half of the day AND the whole site is nearly out.
-const CHAT_DAY_PER_USER = 1500, CHAT_ALMOST_OUT = 5000, CHAT_PER_MINUTE = 30;
+// ---- fair use: everybody gets answers all day ----
+// Counted in real power. Nobody is stopped early: when power gets low, answers move to the cheap quick brain first.
+// Every device counts by itself, so a friend or brother on the same Wi-Fi has his own share.
+const DEVICE_BIG = 1500, DEVICE_MAX = 2600, HOME_MAX = 5200; // after BIG: quick brain only. After MAX: back tomorrow
+const SAVE_MODE_AT = 7000, NEW_ONLY_AT = 9000, FULL_AT = 9750, CHAT_PER_MINUTE = 30; // 7000: quick brain for all. 9000: kept for people who barely used it today
 const minute = new Map();
 const chatCost = (mode, letters, low) => { const pw = CHAT_POWER[mode] || CHAT_POWER.fast; return Math.max(1, Math.round(letters * pw[0] / 1e6 + pw[1] * (low ? (mode === "pro" || mode === "code" ? 0.75 : 0.35) : 1))); };
-async function chatGate(req, mode, env, ctx, letters = 0, low = false) {
-  const who = "p:" + (req.headers.get("CF-Connecting-IP") || "anon"), now = Date.now(), day = new Date().toISOString().slice(0, 10);
+// the rule by itself: power used by all, this device, this home -> "ok", "save" (quick brain) or the reason it stops
+function powerRule(used, mine, home, owner) {
+  if (owner) return "ok";
+  if (used >= FULL_AT || (used >= NEW_ONLY_AT && mine > 150)) return "daily_limit";
+  if ((mine >= DEVICE_MAX || home >= HOME_MAX) && used > 3000) return "chat_user_limit";
+  return used >= SAVE_MODE_AT || (mine >= DEVICE_BIG && used > 3000) ? "save" : "ok";
+}
+const LIMIT_TEXT = { daily_limit: "Orthosie's shared credits for today are used up. They refill at 6 PM Central.", chat_user_limit: "You've used your share of today's free credits." };
+// returns { error } when it has to stop, or { mode, max } for how to answer
+async function chatGate(req, body, env, ctx, letters = 0, low = false) {
+  const ip = req.headers.get("CF-Connecting-IP") || "anon", did = /^[a-z0-9]{10,24}$/.test(body.did || "") ? body.did : "", home = "h:" + ip, who = did ? "d:" + ip + ":" + did : home, now = Date.now(), day = today();
+  let mode = CHAT_POWER[body.mode] ? body.mode : "fast", max = 0;
   if (minute.size > 5000) minute.clear();
   const hits = (minute.get(who) || []).filter(t => now - t < 60000);
-  if (hits.length >= CHAT_PER_MINUTE) return { code: "slow_down", error: "That's a lot of messages at once. Retry after 20s" };
+  if (hits.length >= CHAT_PER_MINUTE) return { error: { code: "slow_down", error: "That's a lot of messages at once. Retry after 20s" } };
   hits.push(now); minute.set(who, hits);
   const db = await dbReady(env).catch(() => null);
-  if (!db) return null;
+  if (!db) return { mode, max };
   try {
-    const row = await db.prepare("SELECT units FROM usage WHERE day = ? AND who = ?").bind(day, who).first();
-    const cost = chatCost(mode, letters, low);
-    const used = await powerUsed(db, day);
-    if (used >= OWNER_SAVED_AFTER && !(await isTheOwner(req, env, db))) return { code: "daily_limit", error: "Orthosie's shared credits for today are used up. They refill at 6 PM Central." };
-    if ((row?.units || 0) + cost > CHAT_DAY_PER_USER && used > CHAT_ALMOST_OUT - 2000 && !(await isTheOwner(req, env, db))) return { code: "chat_user_limit", error: "You've used your share of today's free credits." };
-    const job = db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, who, cost).run().catch(() => {});
-    const note = bump(db, day, { answers: 1, power: cost, ["p:" + (CHAT_POWER[mode] ? mode : "fast")]: cost }).catch(() => {});
+    const rows = (await db.prepare("SELECT who, units FROM usage WHERE day = ? AND who IN (?, ?)").bind(day, who, home).all()).results || [];
+    const of = k => rows.find(x => x.who === k)?.units || 0, used = await powerUsed(db, day);
+    let rule = powerRule(used, of(who), of(home), false);
+    if (rule !== "ok" && await isTheOwner(req, env, db)) rule = "ok";
+    if (rule === "save") { if (mode !== "lite" && mode !== "vision") mode = "fast"; max = 1600; }
+    else if (rule !== "ok") return hasBattery(env) ? { mode, max: 1600, battery: true } : { error: { code: rule, error: LIMIT_TEXT[rule] } };
+    const cost = chatCost(mode, letters, low), names = who === home ? [home] : [who, home];
+    const note = Promise.all([
+      db.batch(names.map(n => db.prepare("INSERT INTO usage (day, who, units) VALUES (?, ?, ?) ON CONFLICT(day, who) DO UPDATE SET units = units + excluded.units").bind(day, n, cost))),
+      bump(db, day, { answers: 1, power: cost, ["p:" + mode]: cost }),
+      Math.random() < 0.02 ? db.prepare("DELETE FROM usage WHERE day < ?").bind(day).run() : null,
+    ]).catch(() => {});
     if (ctx && ctx.waitUntil) ctx.waitUntil(note); else await note;
-    if (Math.random() < 0.02) await db.prepare("DELETE FROM usage WHERE day < ?").bind(day).run();
-    if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
   } catch {}
-  return null;
+  return { mode, max };
 }
 // ---- numbers for the admin panel: only daily totals, never who did what ----
 async function bump(db, day, adds) {
@@ -334,7 +349,7 @@ async function handleAccount(req, url, env, cors) {
       const fb = (await db.prepare("SELECT why, COUNT(*) AS n FROM feedback GROUP BY why ORDER BY n DESC LIMIT 12").all().catch(() => ({}))).results || [];
       const ls = (await db.prepare("SELECT id, q, fix FROM lessons ORDER BY id DESC LIMIT 200").all().catch(() => ({}))).results || [];
       const on = (await db.prepare("SELECT COUNT(*) AS n FROM online WHERE t > ?").bind(Date.now() - 200000).first().catch(() => null))?.n || 0;
-      return json({ day: today(), rows, online: on, feedback: fb, lessons: ls, batteries: { groq: !!env.GROQ_KEY } }, 200, cors);
+      return json({ day: today(), rows, online: on, feedback: fb, lessons: ls, batteries: Object.fromEntries(BATTERIES.map(b => [b.id, !!env[b.key]])) }, 200, cors);
     }
     if (path === "/admin/lesson" && req.method === "POST") { // only admins get this far
       const b = await req.json().catch(() => ({})); lessonBox.t = 0;
@@ -500,18 +515,21 @@ async function handleChat(req, env, cors, ctx) {
     try {
       await db.prepare("CREATE TABLE IF NOT EXISTS answers (k TEXT PRIMARY KEY, body TEXT NOT NULL, t INTEGER NOT NULL)").run();
       key = await sha256hex(JSON.stringify([body.mode || "fast", body.max_tokens || 0, msgs.map(m => [m.role, body.fact === 1 ? m.content : m.content.replace(/Today is [A-Z][a-z]+, [A-Z][a-z]+ \d+, \d{4}\./, "")])]));
-      const hit = await db.prepare("SELECT body FROM answers WHERE k = ? AND t > ?").bind(key, Date.now() - (body.fact === 1 ? 3 * 36e5 : 7 * 864e5)).first();
+      const hit = await db.prepare("SELECT body FROM answers WHERE k = ? AND t > ?").bind(key, Date.now() - (body.fact === 1 ? 3 * 36e5 : 30 * 864e5)).first();
       if (hit && hit.body) return new Response(sseFromText(hit.body), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Cache": "hit" } });
     } catch { key = null; }
   }
-  const letters = msgs.reduce((n, m) => n + (typeof m?.content === "string" ? m.content.length : 2000), 0), gate = await chatGate(req, body.mode, env, ctx, letters, body.effort === "low"); if (gate) return json(gate, 429, cors); // saved answers above are free, so they don't count
+  const letters = msgs.reduce((n, m) => n + (typeof m?.content === "string" ? m.content.length : 2000), 0), gate = await chatGate(req, body, env, ctx, letters, body.effort === "low"); if (gate.error) return json(gate.error, 429, cors); // saved answers above are free, so they don't count
+  const askedMode = body.mode; body.mode = gate.mode; if (gate.max) body.max_tokens = Math.min(parseInt(body.max_tokens, 10) || gate.max, gate.max); body.onlyBattery = !!gate.battery;
+  if (askedMode !== gate.mode || gate.max || gate.battery) key = null; // a shorter, low-power answer is never saved for other people
   await addLessons(body, env).catch(() => {});
   const res = await chatCore(body, env, cors);
-  if (res.headers.get("X-Phobos-Battery") === "groq") { const back = (async () => { const d = await dbReady(env); if (!d) return; await bump(d, today(), { groq: 1 }); await d.prepare("UPDATE stats SET n = MAX(0, n - ?) WHERE day = ? AND k IN ('power', ?)").bind(chatCost(body.mode, letters, body.effort === "low"), today(), "p:" + (CHAT_POWER[body.mode] ? body.mode : "fast")).run(); })().catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(back); else await back; }
+  if (res.headers.get("X-Phobos-Battery") && gate.battery) { const n = dbReady(env).then(d => d && bump(d, today(), { answers: 1, groq: 1 })).catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(n); else await n; }
+  else if (res.headers.get("X-Phobos-Battery")) { const back = (async () => { const d = await dbReady(env); if (!d) return; await bump(d, today(), { groq: 1 }); await d.prepare("UPDATE stats SET n = MAX(0, n - ?) WHERE day = ? AND k IN ('power', ?)").bind(chatCost(body.mode, letters, body.effort === "low"), today(), "p:" + (CHAT_POWER[body.mode] ? body.mode : "fast")).run(); })().catch(() => {}); if (ctx && ctx.waitUntil) ctx.waitUntil(back); else await back; }
   if (!key || !res.ok || !res.body || !/event-stream/.test(res.headers.get("Content-Type") || "")) return res;
   const [a, b] = res.body.tee();
   const job = collectSSE(b).then(text => text.length > 40 && text.length < 60000 && (text.match(/```/g) || []).length % 2 === 0 ? db.prepare("INSERT OR REPLACE INTO answers (k, body, t) VALUES (?, ?, ?)").bind(key, text, Date.now()).run() : null)
-    .then(() => Math.random() < 0.02 ? db.prepare("DELETE FROM answers WHERE t < ?").bind(Date.now() - 7 * 864e5).run() : null).catch(() => {});
+    .then(() => Math.random() < 0.02 ? db.prepare("DELETE FROM answers WHERE t < ?").bind(Date.now() - 30 * 864e5).run() : null).catch(() => {});
   if (ctx && ctx.waitUntil) ctx.waitUntil(job);
   return new Response(a, { status: res.status, headers: res.headers });
 }
@@ -569,24 +587,31 @@ async function handleNow(env, cors) {
   if (db) await db.prepare("INSERT OR REPLACE INTO kv (k, v, t) VALUES ('now', ?, ?)").bind(JSON.stringify(items), Date.now()).run().catch(() => {});
   return json({ items }, 200, cors);
 }
-// ===== second battery: Groq (free, another company). Off until a parent adds the secret GROQ_KEY in Cloudflare =====
-// Each Groq model has its own daily limit, so there are really three small batteries.
+// ===== extra batteries: other companies with free power. Each one is off until a parent adds its key in Cloudflare as a secret =====
+// GROQ_KEY (free every day), OPENROUTER_KEY (free every day), CEREBRAS_KEY (starter credit)
 const GROQ = { think: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"], chat: ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-120b"] };
-const GROQ_MINUTE = 7600; // words-pieces (tokens) one request may use, just under Groq's limit per minute
-async function askGroq(env, kind, messages, max, temp, effort) {
-  if (!env.GROQ_KEY || messages.some(m => typeof m.content !== "string")) return null;
-  const need = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 3.6), room = GROQ_MINUTE - need;
-  if (room < Math.min(max, 900)) return null; // too long for the free plan: Cloudflare takes it
-  for (const model of GROQ[kind]) {
-    if ((resting.get("groq:" + model) || 0) > Date.now()) continue;
-    try {
-      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", signal: AbortSignal.timeout(60000), headers: { Authorization: "Bearer " + env.GROQ_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages, stream: true, temperature: temp, max_completion_tokens: Math.min(max, room), ...(/gpt-oss/.test(model) ? { reasoning_effort: effort || (kind === "chat" ? "low" : "medium") } : { reasoning_format: "parsed" }) }) });
-      if (r.ok && r.body) return { st: r.body, model: "groq/" + model.split("/").pop(), groq: true };
-      const wait = parseFloat(r.headers.get("retry-after")) || (r.status === 429 ? 60 : 600);
-      resting.set("groq:" + model, Date.now() + Math.min(6 * 3600, Math.max(5, wait)) * 1000);
-      if (r.status === 401 || r.status === 403) { for (const m of [...GROQ.think]) resting.set("groq:" + m, Date.now() + 1800e3); try { const db = await dbReady(env); if (db) await bump(db, today(), { "dead:groq-key": 1 }); } catch {} return null; }
-    } catch { resting.set("groq:" + model, Date.now() + 60000); }
+const BATTERIES = [
+  { id: "groq", key: "GROQ_KEY", url: "https://api.groq.com/openai/v1/chat/completions", models: GROQ, minute: 7600 }, // minute: word-pieces (tokens) one request may use, just under Groq's limit
+  { id: "cerebras", key: "CEREBRAS_KEY", url: "https://api.cerebras.ai/v1/chat/completions", models: { think: ["gpt-oss-120b"], chat: ["gpt-oss-120b"] }, minute: 28000 },
+  { id: "openrouter", key: "OPENROUTER_KEY", url: "https://openrouter.ai/api/v1/chat/completions", models: { think: ["openrouter/free"], chat: ["openrouter/free"] }, minute: 30000, extra: { provider: { data_collection: "deny" } } }, // only companies that don't keep what people write
+];
+const hasBattery = env => BATTERIES.some(b => env[b.key]);
+async function askBattery(env, kind, messages, max, temp, effort) {
+  if (messages.some(m => typeof m.content !== "string")) return null;
+  const need = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 3.6);
+  for (const b of BATTERIES) {
+    const room = b.minute - need; if (!env[b.key] || room < Math.min(max, 900)) continue; // too long for this one
+    for (const model of b.models[kind]) {
+      const id = b.id + ":" + model; if ((resting.get(id) || 0) > Date.now()) continue;
+      try {
+        const r = await fetch(b.url, { method: "POST", signal: AbortSignal.timeout(60000), headers: { Authorization: "Bearer " + env[b.key], "Content-Type": "application/json" },
+          body: JSON.stringify({ model, messages, stream: true, temperature: temp, [b.id === "openrouter" ? "max_tokens" : "max_completion_tokens"]: Math.min(max, room), ...(/gpt-oss/.test(model) ? { reasoning_effort: effort || (kind === "chat" ? "low" : "medium") } : b.id === "groq" ? { reasoning_format: "parsed" } : {}), ...(b.extra || {}) }) });
+        if (r.ok && r.body) return { st: r.body, model: b.id + "/" + model.split("/").pop(), battery: b.id };
+        const wait = parseFloat(r.headers.get("retry-after")) || (r.status === 429 ? 60 : 600);
+        resting.set(id, Date.now() + Math.min(6 * 3600, Math.max(5, wait)) * 1000);
+        if (r.status === 401 || r.status === 403 || r.status === 402) { for (const m of b.models.think) resting.set(b.id + ":" + m, Date.now() + 1800e3); try { const db = await dbReady(env); if (db) await bump(db, today(), { ["dead:" + b.id + "-key"]: 1 }); } catch {} break; }
+      } catch { resting.set(id, Date.now() + 60000); }
+    }
   }
   return null;
 }
@@ -628,7 +653,8 @@ async function chatCore(body, env, cors) {
   const effort = body.effort === "low" ? "low" : "";
   // thinking questions use Groq first when it's on, so Cloudflare's power is left for chats and pictures
   const hard = mode === "deep" || mode === "pro" || mode === "code", max = hard ? cap(7000, 12000) : mode === "lite" ? cap(900, 1200) : cap(2400, 3200);
-  let out = hard && !hasImage ? await askGroq(env, "think", messages, max, 0.4, effort) : null;
+  let out = (hard || body.onlyBattery) && !hasImage ? await askBattery(env, hard ? "think" : "chat", messages, max, 0.4, effort) : null;
+  if (!out && body.onlyBattery) return json({ code: "daily_limit", error: LIMIT_TEXT.daily_limit }, 429, cors);
   if (!out) try {
     out = hasImage || mode === "vision" ? await think(env, VISION_MODELS, messages, 2048, 0.5, false)
       : mode === "lite" ? await think(env, [BACKUP_CHAT_MODEL, GEMMA], messages, max, 0.7, false)
@@ -637,11 +663,11 @@ async function chatCore(body, env, cors) {
       : mode === "deep" ? await think(env, [...DEEP_MODELS, BACKUP_CHAT_MODEL], messages, Math.min(max, 8000), 0.4, true, effort)
       : await think(env, [...FAST_MODELS, BACKUP_CHAT_MODEL], messages, max, 0.6, false);
   } catch (e) { // Cloudflare is empty: keep chatting on the second battery
-    out = outOfPower(e) && !hasImage ? await askGroq(env, "chat", messages, max, 0.6, effort) : null;
+    out = outOfPower(e) && !hasImage ? await askBattery(env, "chat", messages, max, 0.6, effort) : null;
     if (!out) throw e;
   }
   const { st, model } = out;
-  return new Response(toOpenAIStream(st, max), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop(), ...(out.groq ? { "X-Phobos-Battery": "groq" } : {}) } });
+  return new Response(toOpenAIStream(st, max), { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Phobos-Brain": model.split("/").pop(), ...(out.battery ? { "X-Phobos-Battery": out.battery } : {}) } });
 }
 
 async function handleSpeak(url, env, cors) {
@@ -784,16 +810,31 @@ async function handleSuggest(url, cors) {
   list = list.map(x => String(x).toLowerCase().trim()).filter(x => x && x.length < 90 && !NOT_FOR_KIDS.test(x) && !ADULT.test(x)).slice(0, 8);
   return new Response(JSON.stringify({ list }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" } });
 }
+// a real search company made for AIs (1,000 free searches a month). Off until a parent adds TAVILY_KEY in Cloudflare
+async function tavily(env, q, news) {
+  if (!env.TAVILY_KEY || !q || NOT_FOR_KIDS.test(q) || (resting.get("tavily") || 0) > Date.now()) return [];
+  try {
+    const r = await fetch("https://api.tavily.com/search", { method: "POST", signal: AbortSignal.timeout(6000), headers: { Authorization: "Bearer " + env.TAVILY_KEY, "Content-Type": "application/json" }, body: JSON.stringify({ query: q, max_results: 10, search_depth: "basic", topic: news ? "news" : "general" }) });
+    if (!r.ok) { resting.set("tavily", Date.now() + (r.status === 429 ? 6e4 : 36e5)); return []; }
+    return ((await r.json()).results || []).filter(x => /^https?:/.test(x.url || "") && !ADULT.test(x.url)).map(x => ({ title: String(x.title || "").slice(0, 200), url: x.url, snippet: String(x.content || "").replace(/\s+/g, " ").slice(0, 400), date: x.published_date || "", site: new URL(x.url).hostname.replace(/^www\./, ""), news: !!news, score: 1 }));
+  } catch { return []; }
+}
 async function handleSearch(url, env, cors) {
-  const q = keywordsOf((url.searchParams.get("q") || "").trim().slice(0, 200));
+  let q = keywordsOf((url.searchParams.get("q") || "").trim().slice(0, 200));
+  { const m = q.match(/^(?:best|top(?: rated)?|good|cheapest) (.+ .+)$/i); if (m) { const [, thing, rest] = m[1].match(/^(.+?)((?: (?:under|for|with|below|over|from|\d).*)?)$/i), w = thing.split(" "); q = [w.pop(), ...w].join(" ") + rest + " best"; } } // the first word counts most: "best gaming laptop" finds the Best Buy store, "laptop gaming best" finds reviews
   const news = url.searchParams.get("type") === "news";
   if (!q) return json({ results: [] }, 200, cors);
   const newsy = news || /\b(news|latest|today|yesterday|this week|this weekend|score|won|winner|happened|happening|going on|breaking|events?)\b/i.test(url.searchParams.get("q") || "");
   // "whats happening in lincoln nebraska this week" is really about "lincoln nebraska"
   const core = newsy ? q.replace(/\b(news|latest|today|yesterday|this|week|weekend|month|whats|happened|happening|going|on|breaking|recent|now|currently|town|city)\b/gi, " ").replace(/\s+/g, " ").trim() || q : q;
   const get = (u, ms = 7000) => fetch(u, { headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9" }, cf: { cacheTtl: news ? 600 : 3600 }, signal: AbortSignal.timeout(ms) }).then(r => r.ok ? r.text() : "").catch(() => "");
+  // good results are kept for a while, so the same search is instant and the search engines aren't asked twice
+  const sdb = await dbReady(env).catch(() => null), sk = "s:" + (news ? "n:" : "") + q.toLowerCase().slice(0, 150), keep = newsy ? 15 * 60e3 : 12 * 36e5;
+  if (sdb) try { const old = await sdb.prepare("SELECT v, t FROM kv WHERE k = ?").bind(sk).first(); if (old && Date.now() - old.t < keep) return new Response(old.v, { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=600" } }); } catch { await sdb.prepare("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)").run().catch(() => {}); }
   const e = encodeURIComponent(q), words = core.toLowerCase().split(/\s+/).filter(x => x.length > 1);
   // the web and the news are searched at the same time, then sorted by how well they match the question
+  const real = await tavily(env, (url.searchParams.get("q") || "").trim().slice(0, 200), news || /\b(news|headlines|breaking)\b/i.test(url.searchParams.get("q") || ""));
+  if (real.length >= 3) { const out = JSON.stringify({ results: real }); if (sdb) await sdb.prepare("INSERT OR REPLACE INTO kv (k, v, t) VALUES (?, ?, ?)").bind(sk, out, Date.now()).run().catch(() => {}); return new Response(out, { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "public, max-age=600" } }); }
   const jobs = [get(`https://www.bing.com/news/search?q=${encodeURIComponent(core)}&format=rss&setlang=en&adlt=strict`)];
   if (!news) jobs.push(get(`https://www.bing.com/search?q=${e}&format=rss&setlang=en&count=10&adlt=strict`));
   const gnews = newsy ? get(`https://news.google.com/rss/search?q=${encodeURIComponent(core + " when:14d")}&hl=en-US&gl=US&ceid=US:en`, 5000) : null;
@@ -802,14 +843,19 @@ async function handleSearch(url, env, cors) {
   if (gnews) results = results.concat(parseRss(await gnews).slice(0, 12).map(r => ({ ...r, news: true })));
   const good = l => l.filter(r => relevance(r, words) >= 0.5);
   if (!gnews && good(results).length < 3) results = results.concat(parseRss(await get(`https://news.google.com/rss/search?q=${e}&hl=en-US&gl=US&ceid=US:en`)).map(r => ({ ...r, news: true })));
+  const asked = (url.searchParams.get("q") || "").trim().slice(0, 200);
+  // nothing good? Ask again with the person's own words, a moment later
+  if (!news && good(results).length < 3) { await new Promise(r => setTimeout(r, 350)); results = results.concat(parseRss(await get(`https://www.bing.com/search?q=${encodeURIComponent(asked.toLowerCase() === q.toLowerCase() ? words.slice(0, 5).join(" ") : asked)}&format=rss&setlang=en&count=10&adlt=strict`, 4000)).map(r => ({ ...r, news: false }))); }
   if (!news && good(results).length < 3) results = results.concat(parseBingHtml(await get(`https://www.bing.com/search?q=${e}&setlang=en&count=10&adlt=strict`)));
-  results = results.filter(r => !ADULT.test(r.url)).map(r => ({ ...r, score: Math.round(relevance(r, words) * 100) / 100 })).filter(r => r.score >= 0.4).sort((x, y) => (newsy ? 0 : (x.news ? 1 : 0) - (y.news ? 1 : 0)) || y.score - x.score);
+  results = results.filter(r => !ADULT.test(r.url)).map(r => ({ ...r, score: Math.round(relevance(r, words) * 100) / 100 })).filter(r => r.score >= 0.4 && !/\/(store-?(directory|locator)|stores?\/[a-z]{2}\/)|^https?:\/\/(stores?|locations?)\./i.test(words.some(w => /^(store|stores|near|location|hours|in)$/.test(w)) ? "" : r.url)).sort((x, y) => (newsy ? 0 : (x.news ? 1 : 0) - (y.news ? 1 : 0)) || y.score - x.score);
   const seen = new Set();
   results = results.filter(r => { const k = r.url.replace(/[#?].*$/, ""); if (seen.has(k)) return false; seen.add(k); return true; });
   if (!newsy) { let n = 0; const web = results.filter(r => !r.news).length; results = results.filter(r => !r.news || ++n <= Math.max(3, 8 - web)); }
   if (newsy) { const age = r => { const d = Date.parse(r.date || ""); return isNaN(d) ? 30 : (Date.now() - d) / 864e5; }; const fresh = results.filter(r => age(r) <= 60); if (fresh.length >= 3) results = fresh; results.sort((x, y) => (y.score - Math.min(age(y), 30) / 30) - (x.score - Math.min(age(x), 30) / 30)); }
   results = results.slice(0, 10);
-  return new Response(JSON.stringify({ results }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": `public, max-age=${news ? 600 : 3600}` } });
+  const fine = results.filter(r => r.score >= 0.5).length >= 3; // thin results are never kept
+  if (fine && sdb) await sdb.batch([sdb.prepare("INSERT OR REPLACE INTO kv (k, v, t) VALUES (?, ?, ?)").bind(sk, JSON.stringify({ results }), Date.now()), ...(Math.random() < 0.03 ? [sdb.prepare("DELETE FROM kv WHERE k LIKE 's:%' AND t < ?").bind(Date.now() - 864e5)] : [])]).catch(() => {});
+  return new Response(JSON.stringify({ results }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": fine ? `public, max-age=${news ? 600 : 3600}` : "no-store" } });
 }
 
 // YouTube: /yt?v=VIDEO_ID -> {title, channel, captions, text} (the video's subtitles, or its description if it has none)
